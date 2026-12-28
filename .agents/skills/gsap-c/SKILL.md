@@ -95,3 +95,7 @@ Whenever upgrading `gsap-c` (new features, optimizations, plugin additions, bug 
   - Mock DOM Batcher 5k × 60f: **2.84× total / 2.91× flush** (`31.22 ms` vs `88.52 ms`)
   - MorphSVG 32-seg: **5.45×** eval (`8.55 ms`) & **7.12×** `toPathString()` (`27.03 ms` vs `192.38 ms`)
   - ScrollTrigger 250 × 1,000f: `8.65 ms` WASM core (`0.0087 ms/f`) / `19.60 ms` JS E2E
+- **Showcase Video (`video/gsap_c_showcase.json`)**:
+  - Bilingual (`tr` default / `en`) 1080p 30fps Framewright (`olgunozoktas/rust-video-engine`) showcase scene (`23.2 s`, 5 scenes: 3D `GSAP-C` hero, animated KPI counters, benchmark bar chart, 6/6 formal verification badges + live-typed JS code card, GitHub CTA + QR + audio spectrum).
+  - Validate & render with: `framewright check video/gsap_c_showcase.json`, `framewright sheet video/gsap_c_showcase.json -o video/sheet.png`, and `framewright render video/gsap_c_showcase.json -o video/gsap_c_showcase.mp4 --locale tr` (or `--locale en`). Keep `video/*.mp4` and `video/*.png` git-ignored.
+

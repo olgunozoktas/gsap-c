@@ -15,3 +15,8 @@ bench/bench_native
 specs/tla/states/
 *.dot
 .DS_Store
+
+# Rendered video binaries & preview contact sheets (keep video/*.json tracked)
+video/*.mp4
+video/*.png
+

@@ -1,0 +1,618 @@
+{
+  "name": "GSAP-C Showcase",
+  "size": "1080p",
+  "fps": 30,
+  "locale": "tr",
+  "background": "#060914",
+  "strings": {
+    "tr": {
+      "s1_badge": "83,4 KB SIFIR-RUNTIME WASM · SIMD128 · -FLTO",
+      "s1_sub": "C11 + WebAssembly ile *80× Daha Hızlı* Animasyon Motoru",
+      "s2_title": "Official GSAP 3.15.1 Karşısında *Ölçülen Hızlanma*",
+      "s2_l1": "10.000 Hedef Bulk SoA\n(89,3× Tick · 1,51 ms)",
+      "s2_l2": "20.000 Hedef 2D Stagger\n(100×200 Grid · 53,4 ms)",
+      "s2_l3": "MorphSVG toPathString\n(C/WASM ASCII · 27,0 ms)",
+      "s2_foot": "Node.js v22 x64 · Tam Dizi Paritesi Doğrulandı (relErr ≤ 1e-16)",
+      "s3_title": "Tam Paket *Benchmark* Özeti",
+      "s3_sub": "Official GSAP 3.15.1 karşısında SIMD128 hızlanma çarpanı (daha yüksek daha iyi)",
+      "s3_note": "WASM SIMD128, saf Native C11 -O3 (14,66 ms) hızının 1,2× yakınında!",
+      "s4_title": "*6/6* Formal Doğrulama & Güvenlik",
+      "s4_b1": "TLA+ / TLC  ·  4.926.153 Durum, 0 Hata",
+      "s4_b2": "AnTT Çekirdek  ·  51 İspat Kabul, 0 Hole",
+      "s4_b3": "AnTT Polyglot v1.5  ·  91 Proved, 0 Skipped",
+      "s4_b4": "ASan + UBSan  ·  198 C11 + 684 WASM Test PASS",
+      "s4_b5": "4 Zero-Knowledge Denetim  ·  %97,5 Parite",
+      "s5_title": "*GSAP-C* Artık GitHub'da",
+      "s5_url": "github.com/olgunozoktas/gsap-c",
+      "s5_meta": "C11 · WASM SIMD128 · TLA+ · AnTT · ASan/UBSan · MIT",
+      "s5_qr": "Repoyu Tara"
+    },
+    "en": {
+      "s1_badge": "83.4 KB ZERO-RUNTIME WASM · SIMD128 · -FLTO",
+      "s1_sub": "*80× Faster* Animation Engine in C11 + WebAssembly",
+      "s2_title": "Measured Speedup vs *Official GSAP 3.15.1*",
+      "s2_l1": "10,000 Targets Bulk SoA\n(89.3× Tick · 1.51 ms)",
+      "s2_l2": "20,000 Targets 2D Stagger\n(100×200 Grid · 53.4 ms)",
+      "s2_l3": "MorphSVG toPathString\n(C/WASM ASCII · 27.0 ms)",
+      "s2_foot": "Node.js v22 x64 · Full-Array Parity Verified (relErr ≤ 1e-16)",
+      "s3_title": "Full-Suite *Benchmark* Summary",
+      "s3_sub": "GSAP-C SIMD128 speedup factor vs Official GSAP 3.15.1 (higher is better)",
+      "s3_note": "WASM SIMD128 runs within 1.2× of bare-metal Native C11 -O3 (14.66 ms)!",
+      "s4_title": "*6/6* Formal Verification & Security",
+      "s4_b1": "TLA+ / TLC  ·  4,926,153 States, 0 Errors",
+      "s4_b2": "AnTT Kernel  ·  51 Proofs Admitted, 0 Holes",
+      "s4_b3": "AnTT Polyglot v1.5  ·  91 Proved, 0 Skipped",
+      "s4_b4": "ASan + UBSan  ·  198 C11 + 684 WASM Tests PASS",
+      "s4_b5": "4 Zero-Knowledge Audits  ·  97.5% Parity",
+      "s5_title": "*GSAP-C* on GitHub",
+      "s5_url": "github.com/olgunozoktas/gsap-c",
+      "s5_meta": "C11 · WASM SIMD128 · TLA+ · AnTT · ASan/UBSan · MIT",
+      "s5_qr": "Scan Repo"
+    }
+  },
+  "layers": [
+    {
+      "type": "audio",
+      "src": "music:cinematic",
+      "volume": 0.42,
+      "fadeIn": 0.6,
+      "fadeOut": 1.4
+    },
+    {
+      "type": "series",
+      "transition": { "type": "fade", "for": 0.45 },
+      "children": [
+        {
+          "type": "group",
+          "duration": 4.6,
+          "width": 1920,
+          "height": 1080,
+          "children": [
+            {
+              "type": "backdrop",
+              "kind": "aurora",
+              "colors": ["#060914", "#0b3b2c", "#0f2547"],
+              "speed": 1.2,
+              "opacity": 0.95
+            },
+            {
+              "type": "particles",
+              "kind": "stars",
+              "count": 140,
+              "colors": ["#22c55e", "#38bdf8", "#a78bfa", "#ffffff"],
+              "speed": 0.7,
+              "size": 1.1,
+              "seed": 42
+            },
+            {
+              "type": "audio",
+              "src": "sfx:impact",
+              "start": 0.05,
+              "volume": 0.55
+            },
+            {
+              "type": "space",
+              "x": 960,
+              "y": 430,
+              "width": 1760,
+              "height": 680,
+              "light": "soft",
+              "tilt": 11,
+              "orbit": { "from": -28, "to": 14, "for": 4.4, "ease": "out-cubic" },
+              "groundShadow": 0.35,
+              "objects": [
+                {
+                  "src": "text:GSAP-C",
+                  "font": "Anton",
+                  "size": 3.5,
+                  "depth": 0.42,
+                  "bevel": 0.04,
+                  "colors": { "face": "#ffffff", "side": "#22c55e" }
+                },
+                {
+                  "src": "shape:torus",
+                  "x": -2.45,
+                  "y": 0.35,
+                  "z": 0.4,
+                  "size": 0.62,
+                  "turnY": "=t*75",
+                  "turnX": "=t*35",
+                  "color": "#38bdf8",
+                  "roughness": 0.22
+                },
+                {
+                  "src": "shape:sphere",
+                  "x": 2.45,
+                  "z": 0.5,
+                  "size": 0.52,
+                  "y": { "keys": [[0, 1.8], [0.85, 0.05, "out-bounce"], [2.4, 0.55, "in-out-sine"], [4.4, 0.1, "in-out-sine"]] },
+                  "color": "#22c55e",
+                  "roughness": 0.18
+                }
+              ]
+            },
+            {
+              "type": "group",
+              "layout": "row",
+              "padding": [14, 30],
+              "fill": "#0d2620dd",
+              "stroke": "#22c55e88",
+              "strokeWidth": 2,
+              "radius": 999,
+              "x": 960,
+              "y": 775,
+              "enter": { "type": "pop", "delay": 0.55, "duration": 0.5 },
+              "children": [
+                {
+                  "type": "text",
+                  "text": "${s1_badge}",
+                  "font": "JetBrains Mono",
+                  "size": 28,
+                  "weight": 700,
+                  "color": "#4ade80"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "${s1_sub}",
+              "font": "Space Grotesk",
+              "size": 48,
+              "weight": 700,
+              "color": "#e8eef9",
+              "accent": "#22c55e",
+              "width": 1760,
+              "x": 960,
+              "y": 895,
+              "enter": { "type": "fade-up", "delay": 0.9, "duration": 0.6 }
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "duration": 5.0,
+          "width": 1920,
+          "height": 1080,
+          "fill": "linear-gradient(145deg, #070b16, #0d1629, #091d1b)",
+          "children": [
+            {
+              "type": "audio",
+              "src": "sfx:whoosh",
+              "start": 0.0,
+              "volume": 0.45
+            },
+            {
+              "type": "audio",
+              "src": "sfx:pop",
+              "start": 0.45,
+              "volume": 0.4
+            },
+            {
+              "type": "text",
+              "text": "${s2_title}",
+              "font": "Space Grotesk",
+              "size": 74,
+              "weight": 800,
+              "color": "#ffffff",
+              "accent": "#22c55e",
+              "width": 1680,
+              "x": 960,
+              "y": 155,
+              "enter": { "type": "fade-up", "duration": 0.55 }
+            },
+            {
+              "type": "group",
+              "layout": "row",
+              "gap": 42,
+              "x": 960,
+              "y": 545,
+              "children": [
+                {
+                  "type": "group",
+                  "layout": "column",
+                  "gap": 24,
+                  "padding": [64, 40],
+                  "width": 530,
+                  "height": 395,
+                  "fill": "#10192cee",
+                  "stroke": "#22c55e88",
+                  "strokeWidth": 3,
+                  "radius": 28,
+                  "enter": { "type": "fade-up", "delay": 0.25, "duration": 0.55 },
+                  "children": [
+                    {
+                      "type": "counter",
+                      "value": { "from": 0, "to": 80.29, "at": 0.35, "for": 1.6, "ease": "out-expo" },
+                      "decimals": 2,
+                      "suffix": "×",
+                      "font": "Space Grotesk",
+                      "size": 120,
+                      "weight": 800,
+                      "color": "#22c55e"
+                    },
+                    {
+                      "type": "text",
+                      "text": "${s2_l1}",
+                      "font": "Inter",
+                      "size": 33,
+                      "weight": 600,
+                      "color": "#cbd5e1",
+                      "width": 445,
+                      "lineHeight": 1.38
+                    }
+                  ]
+                },
+                {
+                  "type": "group",
+                  "layout": "column",
+                  "gap": 24,
+                  "padding": [64, 40],
+                  "width": 530,
+                  "height": 395,
+                  "fill": "#10192cee",
+                  "stroke": "#38bdf888",
+                  "strokeWidth": 3,
+                  "radius": 28,
+                  "enter": { "type": "fade-up", "delay": 0.45, "duration": 0.55 },
+                  "children": [
+                    {
+                      "type": "counter",
+                      "value": { "from": 0, "to": 73.95, "at": 0.55, "for": 1.6, "ease": "out-expo" },
+                      "decimals": 2,
+                      "suffix": "×",
+                      "font": "Space Grotesk",
+                      "size": 120,
+                      "weight": 800,
+                      "color": "#38bdf8"
+                    },
+                    {
+                      "type": "text",
+                      "text": "${s2_l2}",
+                      "font": "Inter",
+                      "size": 33,
+                      "weight": 600,
+                      "color": "#cbd5e1",
+                      "width": 445,
+                      "lineHeight": 1.38
+                    }
+                  ]
+                },
+                {
+                  "type": "group",
+                  "layout": "column",
+                  "gap": 24,
+                  "padding": [64, 40],
+                  "width": 530,
+                  "height": 395,
+                  "fill": "#10192cee",
+                  "stroke": "#a78bfa88",
+                  "strokeWidth": 3,
+                  "radius": 28,
+                  "enter": { "type": "fade-up", "delay": 0.65, "duration": 0.55 },
+                  "children": [
+                    {
+                      "type": "counter",
+                      "value": { "from": 0, "to": 7.12, "at": 0.75, "for": 1.6, "ease": "out-expo" },
+                      "decimals": 2,
+                      "suffix": "×",
+                      "font": "Space Grotesk",
+                      "size": 120,
+                      "weight": 800,
+                      "color": "#a78bfa"
+                    },
+                    {
+                      "type": "text",
+                      "text": "${s2_l3}",
+                      "font": "Inter",
+                      "size": 33,
+                      "weight": 600,
+                      "color": "#cbd5e1",
+                      "width": 445,
+                      "lineHeight": 1.38
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "${s2_foot}",
+              "font": "JetBrains Mono",
+              "size": 30,
+              "weight": 600,
+              "color": "#94a3b8",
+              "width": 1600,
+              "x": 960,
+              "y": 910,
+              "enter": { "type": "fade", "delay": 1.1, "duration": 0.6 }
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "duration": 5.2,
+          "width": 1920,
+          "height": 1080,
+          "fill": "linear-gradient(135deg, #060a14, #10192e)",
+          "children": [
+            {
+              "type": "audio",
+              "src": "sfx:whoosh",
+              "start": 0.0,
+              "volume": 0.45
+            },
+            {
+              "type": "text",
+              "text": "${s3_title}",
+              "font": "Space Grotesk",
+              "size": 74,
+              "weight": 800,
+              "color": "#ffffff",
+              "accent": "#38bdf8",
+              "width": 1600,
+              "x": 960,
+              "y": 115,
+              "enter": { "type": "fade-up", "duration": 0.5 }
+            },
+            {
+              "type": "text",
+              "text": "${s3_sub}",
+              "font": "Inter",
+              "size": 34,
+              "weight": 500,
+              "color": "#94a3b8",
+              "width": 1600,
+              "x": 960,
+              "y": 195,
+              "enter": { "type": "fade", "delay": 0.25, "duration": 0.5 }
+            },
+            {
+              "type": "chart",
+              "kind": "bar",
+              "x": 940,
+              "y": 575,
+              "width": 1600,
+              "height": 580,
+              "max": 86,
+              "suffix": "×",
+              "font": "Space Grotesk",
+              "size": 34,
+              "color": "#e2e8f0",
+              "progress": { "from": 0, "to": 1, "at": 0.35, "for": 1.8, "ease": "out-expo" },
+              "data": [
+                { "label": "10k Bulk SoA", "value": 80.3, "color": "#22c55e" },
+                { "label": "20k 2D Stagger", "value": 74.0, "color": "#38bdf8" },
+                { "label": "50k Bulk SoA", "value": 32.3, "color": "#34d399" },
+                { "label": "MorphSVG ASCII", "value": 7.1, "color": "#a78bfa" },
+                { "label": "DOM Batcher 5k", "value": 2.8, "color": "#fbbf24" },
+                { "label": "JS Sync 10k", "value": 2.6, "color": "#f472b6" }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "${s3_note}",
+              "font": "JetBrains Mono",
+              "size": 30,
+              "weight": 600,
+              "color": "#4ade80",
+              "width": 1600,
+              "x": 960,
+              "y": 970,
+              "enter": { "type": "fade-up", "delay": 1.4, "duration": 0.5 }
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "duration": 5.6,
+          "width": 1920,
+          "height": 1080,
+          "fill": "linear-gradient(135deg, #070b15, #0f1a2c, #081c1a)",
+          "children": [
+            {
+              "type": "audio",
+              "src": "sfx:whoosh",
+              "start": 0.0,
+              "volume": 0.45
+            },
+            {
+              "type": "text",
+              "text": "${s4_title}",
+              "font": "Space Grotesk",
+              "size": 68,
+              "weight": 800,
+              "color": "#ffffff",
+              "accent": "#22c55e",
+              "width": 1680,
+              "x": 960,
+              "y": 115,
+              "enter": { "type": "fade-up", "duration": 0.5 }
+            },
+            {
+              "type": "group",
+              "layout": "column",
+              "gap": 22,
+              "align": "start",
+              "x": 85,
+              "y": 580,
+              "anchor": "left",
+              "width": 830,
+              "children": [
+                {
+                  "type": "group", "layout": "row", "padding": [22, 28], "width": 830, "fill": "#0f1d2e", "stroke": "#22c55e66", "strokeWidth": 2, "radius": 16,
+                  "enter": { "type": "fade-up", "delay": 0.25, "duration": 0.45 },
+                  "children": [{ "type": "text", "text": "${s4_b1}", "font": "JetBrains Mono", "size": 28, "weight": 700, "color": "#4ade80", "width": 770, "align": "left" }]
+                },
+                {
+                  "type": "group", "layout": "row", "padding": [22, 28], "width": 830, "fill": "#0f1d2e", "stroke": "#38bdf866", "strokeWidth": 2, "radius": 16,
+                  "enter": { "type": "fade-up", "delay": 0.45, "duration": 0.45 },
+                  "children": [{ "type": "text", "text": "${s4_b2}", "font": "JetBrains Mono", "size": 28, "weight": 700, "color": "#38bdf8", "width": 770, "align": "left" }]
+                },
+                {
+                  "type": "group", "layout": "row", "padding": [22, 28], "width": 830, "fill": "#0f1d2e", "stroke": "#a78bfa66", "strokeWidth": 2, "radius": 16,
+                  "enter": { "type": "fade-up", "delay": 0.65, "duration": 0.45 },
+                  "children": [{ "type": "text", "text": "${s4_b3}", "font": "JetBrains Mono", "size": 28, "weight": 700, "color": "#c4b5fd", "width": 770, "align": "left" }]
+                },
+                {
+                  "type": "group", "layout": "row", "padding": [22, 28], "width": 830, "fill": "#0f1d2e", "stroke": "#34d39966", "strokeWidth": 2, "radius": 16,
+                  "enter": { "type": "fade-up", "delay": 0.85, "duration": 0.45 },
+                  "children": [{ "type": "text", "text": "${s4_b4}", "font": "JetBrains Mono", "size": 28, "weight": 700, "color": "#6ee7b7", "width": 770, "align": "left" }]
+                },
+                {
+                  "type": "group", "layout": "row", "padding": [22, 28], "width": 830, "fill": "#0f1d2e", "stroke": "#fbbf2466", "strokeWidth": 2, "radius": 16,
+                  "enter": { "type": "fade-up", "delay": 1.05, "duration": 0.45 },
+                  "children": [{ "type": "text", "text": "${s4_b5}", "font": "JetBrains Mono", "size": 28, "weight": 700, "color": "#fcd34d", "width": 770, "align": "left" }]
+                }
+              ]
+            },
+            {
+              "type": "rect",
+              "x": 1395,
+              "y": 580,
+              "width": 875,
+              "height": 565,
+              "fill": "#0a1322ee",
+              "stroke": "#334155aa",
+              "strokeWidth": 2,
+              "radius": 22,
+              "enter": { "type": "fade", "delay": 0.2, "duration": 0.4 }
+            },
+            {
+              "type": "code",
+              "lang": "js",
+              "theme": "dark",
+              "lineNumbers": true,
+              "size": 25,
+              "lineHeight": 1.48,
+              "x": 1405,
+              "y": 588,
+              "width": 815,
+              "height": 500,
+              "reveal": { "from": 0, "to": 1, "at": 0.4, "for": 3.2, "ease": "linear" },
+              "typing": 0.22,
+              "keyboard": "mechanical",
+              "code": "import { createFullGsap } from './js/all.js';\n\nconst gsap = await createFullGsap(\n  './dist/gsap-simd.wasm'\n);\nconst grp = gsap.createTargetGroup(20000);\n\ngrp.to({\n  x: 500, y: 300, duration: 1.0,\n  ease: 'elastic.out',\n  stagger: { amount: 1, grid: [100, 200] }\n});\ngsap.tick(1 / 60);"
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "duration": 4.6,
+          "width": 1920,
+          "height": 1080,
+          "children": [
+            {
+              "type": "backdrop",
+              "kind": "aurora",
+              "colors": ["#060914", "#0d3b2e", "#10284c"],
+              "speed": 1.0,
+              "opacity": 0.95
+            },
+            {
+              "type": "audio",
+              "src": "sfx:success",
+              "start": 0.2,
+              "volume": 0.55
+            },
+            {
+              "type": "spectrum",
+              "kind": "bars",
+              "bands": 48,
+              "x": 960,
+              "y": 975,
+              "width": 1720,
+              "height": 160,
+              "fill": "#22c55e88",
+              "gain": 1.25
+            },
+            {
+              "type": "group",
+              "layout": "column",
+              "gap": 32,
+              "align": "start",
+              "x": 140,
+              "y": 465,
+              "anchor": "left",
+              "width": 1080,
+              "children": [
+                {
+                  "type": "text",
+                  "text": "${s5_title}",
+                  "font": "Space Grotesk",
+                  "size": 106,
+                  "weight": 800,
+                  "color": "#ffffff",
+                  "accent": "#22c55e",
+                  "width": 1080,
+                  "align": "left",
+                  "enter": { "type": "fade-up", "duration": 0.6 }
+                },
+                {
+                  "type": "group",
+                  "layout": "row",
+                  "padding": [18, 32],
+                  "fill": "#0f2238ee",
+                  "stroke": "#38bdf888",
+                  "strokeWidth": 2,
+                  "radius": 18,
+                  "enter": { "type": "pop", "delay": 0.45, "duration": 0.5 },
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "${s5_url}",
+                      "font": "JetBrains Mono",
+                      "size": 42,
+                      "weight": 700,
+                      "color": "#38bdf8"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "${s5_meta}",
+                  "font": "JetBrains Mono",
+                  "size": 30,
+                  "weight": 600,
+                  "color": "#cbd5e1",
+                  "width": 1080,
+                  "align": "left",
+                  "enter": { "type": "fade", "delay": 0.8, "duration": 0.5 }
+                }
+              ]
+            },
+            {
+              "type": "group",
+              "layout": "column",
+              "gap": 18,
+              "padding": [28, 28],
+              "fill": "#ffffff",
+              "radius": 28,
+              "x": 1545,
+              "y": 470,
+              "enter": { "type": "pop", "delay": 0.35, "duration": 0.6 },
+              "children": [
+                {
+                  "type": "qr",
+                  "text": "https://github.com/olgunozoktas/gsap-c",
+                  "width": 320,
+                  "height": 320,
+                  "color": "#060914",
+                  "fill": "#ffffff",
+                  "radius": 12
+                },
+                {
+                  "type": "text",
+                  "text": "${s5_qr}",
+                  "font": "Space Grotesk",
+                  "size": 30,
+                  "weight": 800,
+                  "color": "#060914"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
