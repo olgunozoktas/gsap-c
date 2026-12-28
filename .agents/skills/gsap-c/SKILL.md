@@ -98,4 +98,7 @@ Whenever upgrading `gsap-c` (new features, optimizations, plugin additions, bug 
 - **Showcase Video (`video/gsap_c_showcase.json`)**:
   - Bilingual (`tr` default / `en`) 1080p 30fps Framewright (`olgunozoktas/rust-video-engine`) showcase scene (`23.2 s`, 5 scenes: 3D `GSAP-C` hero, animated KPI counters, benchmark bar chart, 6/6 formal verification badges + live-typed JS code card, GitHub CTA + QR + audio spectrum).
   - Validate & render with: `framewright check video/gsap_c_showcase.json`, `framewright sheet video/gsap_c_showcase.json -o video/sheet.png`, and `framewright render video/gsap_c_showcase.json -o video/gsap_c_showcase.mp4 --locale tr` (or `--locale en`). Keep `video/*.mp4` and `video/*.png` git-ignored.
+- **Runnable Examples (`examples/`)**:
+  - 5 verified Node.js scripts (`01-basic-tweens-and-eases.mjs` .. `05-scrolltrigger-and-text.mjs`) + zero-dependency `examples/browser-demo.html` (real `dist/gsap-simd.wasm` + `js/all.js`, zero `innerHTML`). Verify all Node examples with `for f in examples/0*.mjs; do node "$f" || exit 1; done`.
+
 

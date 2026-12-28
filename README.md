@@ -84,6 +84,21 @@ node tests/test_wasm.mjs  # Run 684 Scalar + SIMD128 WASM + parity + security te
 node bench/bench_all.mjs  # Run fair full-suite benchmark vs Official GSAP 3.15.1
 ```
 
+## Examples
+
+Runnable examples using `dist/gsap-simd.wasm` + `js/all.js` live in [`examples/`](examples/README.md):
+
+```bash
+node examples/01-basic-tweens-and-eases.mjs   # Core tweens, yoyo, overwrite:auto, CustomEase/Bounce/Wiggle/ExpoScale
+node examples/02-timeline-choreography.mjs    # Timeline labels, registerEffect, reverse/seek, gsap.context().revert()
+node examples/03-bulk-soa-2d-stagger.mjs      # 20,000-target zero-copy SoA 2D grid stagger (SIMD128)
+node examples/04-morphsvg-and-motionpath.mjs  # MorphSVG ASCII, DrawSVG, MotionPath autoRotate, Physics2D, Inertia
+node examples/05-scrolltrigger-and-text.mjs   # ScrollTrigger scrub/callbacks, ScrambleText, TextPlugin, gsap.utils
+```
+
+For the live browser demo (10k SoA canvas + 2D stagger DOM grid + MorphSVG + ScrambleText), serve the repo root (`python3 -m http.server 8080`) and open `examples/browser-demo.html`.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
