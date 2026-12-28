@@ -76,19 +76,24 @@ gsap.tick(1 / 60, { syncObjects: false, syncDOM: false });
 // Read Float64Array channels directly from WASM linear memory: particles.x[i], particles.y[i]
 ```
 
-## Build, Verify & Benchmark
+## Build, Verify & Benchmark (Zero Node.js Required for Build & Deploy)
 
 ```bash
-make all                  # Build dist/gsap.wasm, dist/gsap-simd.wasm, and run native C11 tests
+make all                  # Build dist/gsap.wasm, dist/gsap-simd.wasm, and run 198 C11 tests (pure C/clang)
 make asan                 # Run native C11 tests under ASan + UBSan + float-cast-overflow
-node tests/test_wasm.mjs  # Run 684 Scalar + SIMD128 WASM + parity + security tests
+make check-supply-chain   # Zero-Node.js supply-chain gate (0 npm, 0 CDN, 0 innerHTML, strict CSP)
+make docs                 # Assemble self-contained static docs site in _site/ (0 Node.js)
+make deploy-pages         # Publish GitHub Pages cleanly via orphan gh-pages branch (0 Node.js)
+node tests/test_wasm.mjs  # Run 698 Scalar + SIMD128 WASM + parity + security tests
 ./scripts/formal-gate.sh  # Run full 6/6 TLA+/TLC + AnTT + AnTT Polyglot + ASan/UBSan + WASM gate
 node bench/bench_all.mjs  # Run fair full-suite benchmark vs Official GSAP 3.15.1
 ```
 
 ## Examples
 
-Runnable examples using `dist/gsap-simd.wasm` + `js/all.js` live in [`examples/`](examples/README.md):
+Live interactive documentation with **17 real-WASM demos** (including a **50,000-particle 3D Torus Vortex**, **CodePlugin**, and a **Live In-Browser WASM Benchmark Runner**): [https://olgunozoktas.github.io/gsap-c/](https://olgunozoktas.github.io/gsap-c/)
+
+Runnable Node.js examples using `dist/gsap-simd.wasm` + `js/all.js` live in [`examples/`](examples/README.md):
 
 ```bash
 node examples/01-basic-tweens-and-eases.mjs   # Core tweens, yoyo, overwrite:auto, CustomEase/Bounce/Wiggle/ExpoScale
@@ -96,11 +101,11 @@ node examples/02-timeline-choreography.mjs    # Timeline labels, registerEffect,
 node examples/03-bulk-soa-2d-stagger.mjs      # 20,000-target zero-copy SoA 2D grid stagger (SIMD128)
 node examples/04-morphsvg-and-motionpath.mjs  # MorphSVG ASCII, DrawSVG, MotionPath autoRotate, Physics2D, Inertia
 node examples/05-scrolltrigger-and-text.mjs   # ScrollTrigger scrub/callbacks, ScrambleText, TextPlugin, gsap.utils
+node examples/06-code-plugin.mjs              # CodePlugin zero-innerHTML O(N) tokenizer & animated code reveal
 ```
-
-For the live browser demo (10k SoA canvas + 2D stagger DOM grid + MorphSVG + ScrambleText), serve the repo root (`python3 -m http.server 8080`) and open `examples/browser-demo.html`.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
 

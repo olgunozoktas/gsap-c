@@ -304,6 +304,25 @@ async function runSuiteOnWasm(wasmPath, expectSimd) {
         for (let i = 1; i <= 500; i++) hugeSvg += ` L${i},${i}`;
         const mBig = gw.morphSVG.create(hugeSvg, "M0,0 L10,10 Z");
         check(mBig.segCount <= 128, "Oversized SVG DoS safely bounded <= 128 segs");
+
+        // CodePlugin O(N) tokenizer, animated reveal, and XSS/prototype safety
+        const jsLines = gw.code.constructor.tokenize('const x = gsap.to(el, { x: 100 }); // ok\nreturn "<script>alert(1)</script>";', "js");
+        check(jsLines.length === 2, "CodePlugin tokenizes 2 JS lines");
+        check(jsLines[0][0].type === "keyword" && jsLines[0][0].value === "const", "CodePlugin identifies JS keyword");
+        check(jsLines[0].some((t) => t.type === "comment"), "CodePlugin identifies JS line comment");
+        check(jsLines[1].some((t) => t.type === "string" && t.value.includes("<script>")), "CodePlugin keeps HTML tags inside string token without injection");
+
+        const cLines = gw.code.constructor.tokenize('#include "gsap.h"\nstatic inline double f(int n) { return n * 2.5; }', "c");
+        check(cLines.length === 2 && cLines[0][0].type === "keyword" && cLines[0][0].value === "#include", "CodePlugin tokenizes C preprocessor & keywords");
+
+        const codeTarget = { textContent: "" };
+        let revealDone = false;
+        const snippet = "const g = await createFullGsap('./dist/gsap-simd.wasm');";
+        gw.code.reveal(codeTarget, snippet, { duration: 1.0, ease: "none", onComplete: () => { revealDone = true; } });
+        gw.tick(0.5);
+        check(codeTarget.textContent.length > 10 && codeTarget.textContent.length < snippet.length, "CodePlugin.reveal animates partial code at 0.5s");
+        gw.tick(0.5);
+        check(codeTarget.textContent === snippet && revealDone, "CodePlugin.reveal completes with exact source text");
     }
 
     // Ensure Draggable symbol is wired cleanly

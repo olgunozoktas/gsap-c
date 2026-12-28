@@ -1169,4 +1169,355 @@ export class GSDevTools {
     }
 }
 
+// ============================================================================
+// 10. CodePlugin (Zero-innerHTML O(N) Syntax Highlighting & Animated Code Reveal)
+// ============================================================================
+const CODE_KEYWORDS = Object.assign(Object.create(null), {
+    js: Object.assign(Object.create(null), {
+        import: 1, export: 1, from: 1, default: 1, const: 1, let: 1, var: 1, function: 1,
+        return: 1, async: 1, await: 1, if: 1, else: 1, for: 1, while: 1, of: 1, in: 1,
+        new: 1, try: 1, catch: 1, finally: 1, throw: 1, class: 1, extends: 1, true: 1,
+        false: 1, null: 1, undefined: 1, this: 1, typeof: 1, switch: 1, case: 1, break: 1,
+    }),
+    c: Object.assign(Object.create(null), {
+        int: 1, double: 1, float: 1, void: 1, char: 1, const: 1, static: 1, inline: 1,
+        struct: 1, typedef: 1, enum: 1, return: 1, if: 1, else: 1, for: 1, while: 1,
+        switch: 1, case: 1, break: 1, continue: 1, sizeof: 1, uint32_t: 1, int32_t: 1,
+        uint64_t: 1, size_t: 1, bool: 1, true: 1, false: 1, NULL: 1,
+    }),
+    bash: Object.assign(Object.create(null), {
+        node: 1, make: 1, git: 1, clang: 1, echo: 1, export: 1, set: 1, for: 1, do: 1,
+        done: 1, if: 1, then: 1, fi: 1, python3: 1, npx: 1, npm: 1,
+    }),
+    json: Object.assign(Object.create(null), { true: 1, false: 1, null: 1 }),
+});
+
+function normalizeCodeLang(lang) {
+    const l = String(lang || "js").toLowerCase();
+    if (l === "ts" || l === "mjs" || l === "javascript" || l === "typescript") return "js";
+    if (l === "c" || l === "c11" || l === "cpp" || l === "h") return "c";
+    if (l === "sh" || l === "shell" || l === "zsh" || l === "bash") return "bash";
+    if (l === "json") return "json";
+    return "js";
+}
+
+function isIdentStart(ch) {
+    const c = ch.charCodeAt(0);
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
+}
+
+function isIdentPart(ch) {
+    const c = ch.charCodeAt(0);
+    return isIdentStart(ch) || (c >= 48 && c <= 57);
+}
+
+function isDigit(ch) {
+    const c = ch.charCodeAt(0);
+    return c >= 48 && c <= 57;
+}
+
+export class CodePlugin {
+    constructor(gsap) {
+        this._gsap = gsap;
+    }
+
+    /**
+     * Linear-time O(N) tokenizer returning an array of lines, each an array of { type, value }.
+     * Safe against ReDoS and zero innerHTML.
+     */
+    static tokenize(source, lang = "js") {
+        const text = String(source ?? "").replace(/\r\n/g, "\n");
+        const mode = normalizeCodeLang(lang);
+        const kw = CODE_KEYWORDS[mode] || CODE_KEYWORDS.js;
+        const lines = [];
+        let cur = [];
+        let i = 0;
+        const n = text.length;
+
+        const push = (type, value) => {
+            if (!value) return;
+            if (cur.length > 0 && cur[cur.length - 1].type === type) {
+                cur[cur.length - 1].value += value;
+            } else {
+                cur.push({ type, value });
+            }
+        };
+
+        while (i < n) {
+            const ch = text[i];
+            if (ch === "\n") {
+                lines.push(cur);
+                cur = [];
+                i++;
+                continue;
+            }
+            // Line comments: // (js/c) or # (bash/c preprocessor)
+            if ((mode === "js" || mode === "c") && ch === "/" && text[i + 1] === "/") {
+                let end = i + 2;
+                while (end < n && text[end] !== "\n") end++;
+                push("comment", text.slice(i, end));
+                i = end;
+                continue;
+            }
+            if (mode === "bash" && ch === "#") {
+                let end = i + 1;
+                while (end < n && text[end] !== "\n") end++;
+                push("comment", text.slice(i, end));
+                i = end;
+                continue;
+            }
+            if (mode === "c" && ch === "#") {
+                let end = i + 1;
+                while (end < n && isIdentPart(text[end])) end++;
+                push("keyword", text.slice(i, end));
+                i = end;
+                continue;
+            }
+            // Block comments /* ... */
+            if ((mode === "js" || mode === "c") && ch === "/" && text[i + 1] === "*") {
+                let end = i + 2;
+                while (end < n) {
+                    if (text[end] === "\n") {
+                        push("comment", text.slice(i, end));
+                        lines.push(cur);
+                        cur = [];
+                        i = end + 1;
+                        end = i;
+                        continue;
+                    }
+                    if (text[end] === "*" && text[end + 1] === "/") {
+                        end += 2;
+                        break;
+                    }
+                    end++;
+                }
+                push("comment", text.slice(i, end));
+                i = end;
+                continue;
+            }
+            // Strings ('...', "...", `...`)
+            if (ch === '"' || ch === "'" || (mode === "js" && ch === "`")) {
+                const quote = ch;
+                let end = i + 1;
+                while (end < n && text[end] !== "\n") {
+                    if (text[end] === "\\" && end + 1 < n) { end += 2; continue; }
+                    if (text[end] === quote) { end++; break; }
+                    end++;
+                }
+                const strVal = text.slice(i, end);
+                if (mode === "json") {
+                    let look = end;
+                    while (look < n && text[look] === " ") look++;
+                    push(text[look] === ":" ? "prop" : "string", strVal);
+                } else {
+                    push("string", strVal);
+                }
+                i = end;
+                continue;
+            }
+            // Numbers
+            if (isDigit(ch) || (ch === "-" && isDigit(text[i + 1] || "") && (i === 0 || !isIdentPart(text[i - 1])))) {
+                let end = i + 1;
+                while (end < n && (isDigit(text[end]) || text[end] === "." || text[end] === "_" || text[end] === "x" || text[end] === "e" || text[end] === "E")) {
+                    end++;
+                }
+                push("number", text.slice(i, end));
+                i = end;
+                continue;
+            }
+            // Identifiers / keywords / function calls
+            if (isIdentStart(ch)) {
+                let end = i + 1;
+                while (end < n && isIdentPart(text[end])) end++;
+                const word = text.slice(i, end);
+                if (Object.hasOwn(kw, word)) {
+                    push("keyword", word);
+                } else {
+                    let look = end;
+                    while (look < n && text[look] === " ") look++;
+                    push(text[look] === "(" ? "fn" : "plain", word);
+                }
+                i = end;
+                continue;
+            }
+            // Punctuation & operators
+            if ("{}[]().,;:+-*/=<>!&|?:".includes(ch)) {
+                push("punct", ch);
+                i++;
+                continue;
+            }
+            push("plain", ch);
+            i++;
+        }
+        lines.push(cur);
+        return lines;
+    }
+
+    /**
+     * Render syntax-highlighted code into a DOM element (zero innerHTML) or mock textContent object.
+     */
+    highlight(el, source, {
+        lang = "js",
+        lineNumbers = false,
+        highlightLines = [],
+        dimOpacity = 0.38,
+        maxChars = Infinity,
+        showCursor = false,
+    } = {}) {
+        const tokenized = CodePlugin.tokenize(source, lang);
+        const focusSet = new Set(Array.isArray(highlightLines) ? highlightLines : []);
+        const hasFocus = focusSet.size > 0;
+
+        // Headless / Node.js fallback (plain object with textContent)
+        if (!el || typeof document === "undefined" || typeof el.appendChild !== "function") {
+            let flat = String(source ?? "");
+            if (Number.isFinite(maxChars)) flat = flat.slice(0, Math.max(0, maxChars | 0));
+            if (el && "textContent" in el) el.textContent = flat;
+            return { lineCount: tokenized.length, revealedChars: flat.length };
+        }
+
+        while (el.firstChild) el.removeChild(el.firstChild);
+        const frag = document.createDocumentFragment();
+        const padDigits = String(tokenized.length).length;
+        let remaining = Number.isFinite(maxChars) ? Math.max(0, maxChars | 0) : Infinity;
+        let cursorPlaced = false;
+
+        for (let li = 0; li < tokenized.length; li++) {
+            if (remaining <= 0 && li > 0) break;
+            const lineNum = li + 1;
+            const isFocused = !hasFocus || focusSet.has(lineNum);
+
+            const row = document.createElement("span");
+            row.className = "gsap-code-line" + (hasFocus && isFocused ? " is-highlighted" : "");
+            row.dataset.line = String(lineNum);
+            if (hasFocus && !isFocused) row.style.opacity = String(dimOpacity);
+
+            if (lineNumbers) {
+                const ln = document.createElement("span");
+                ln.className = "gsap-tok-ln";
+                ln.textContent = String(lineNum).padStart(padDigits, " ") + "  ";
+                row.appendChild(ln);
+            }
+
+            const tokens = tokenized[li];
+            for (const tok of tokens) {
+                if (remaining <= 0) break;
+                const slice = tok.value.length <= remaining ? tok.value : tok.value.slice(0, remaining);
+                remaining -= slice.length;
+                if (!slice) continue;
+                const sp = document.createElement("span");
+                sp.className = `gsap-tok-${tok.type}`;
+                sp.textContent = slice;
+                row.appendChild(sp);
+            }
+
+            if (showCursor && !cursorPlaced && remaining <= 0) {
+                const curEl = document.createElement("span");
+                curEl.className = "gsap-code-cursor";
+                curEl.textContent = "▍";
+                row.appendChild(curEl);
+                cursorPlaced = true;
+            }
+
+            if (li < tokenized.length - 1) {
+                row.appendChild(document.createTextNode("\n"));
+                if (remaining > 0) remaining -= 1;
+            }
+            frag.appendChild(row);
+        }
+
+        el.appendChild(frag);
+        return { lineCount: tokenized.length };
+    }
+
+    /**
+     * Animate code reveal via GSAP-C WASM tween ("chars" typewriter or "lines" staggered entrance).
+     */
+    reveal(el, source, {
+        lang = "js",
+        duration = 1.6,
+        ease = "none",
+        mode = "chars",
+        lineNumbers = true,
+        highlightLines = [],
+        dimOpacity = 0.38,
+        cursor = true,
+        stagger = 0.08,
+        onUpdate,
+        onComplete,
+    } = {}) {
+        const text = String(source ?? "");
+        if (mode === "lines" && el && typeof document !== "undefined" && typeof el.querySelectorAll === "function") {
+            this.highlight(el, text, { lang, lineNumbers, highlightLines, dimOpacity });
+            const rows = Array.from(el.querySelectorAll(".gsap-code-line"));
+            const focusSet = new Set(Array.isArray(highlightLines) ? highlightLines : []);
+            const hasFocus = focusSet.size > 0;
+            return this._gsap.fromTo(
+                rows,
+                { x: -16, opacity: 0 },
+                {
+                    x: 0,
+                    opacity: (i) => (hasFocus && !focusSet.has(i + 1) ? dimOpacity : 1),
+                    duration: Math.max(0.25, duration * 0.45),
+                    ease: ease === "none" ? "power2.out" : ease,
+                    stagger,
+                    onUpdate,
+                    onComplete,
+                }
+            );
+        }
+
+        const total = text.length;
+        const driver = { x: 0 };
+        let lastCount = -1;
+        this.highlight(el, text, { lang, lineNumbers, highlightLines, dimOpacity, maxChars: 0, showCursor: cursor });
+
+        return this._gsap.to(driver, {
+            x: total,
+            duration,
+            ease,
+            onUpdate: () => {
+                const count = Math.round(driver.x);
+                if (count !== lastCount) {
+                    lastCount = count;
+                    this.highlight(el, text, {
+                        lang,
+                        lineNumbers,
+                        highlightLines,
+                        dimOpacity,
+                        maxChars: count,
+                        showCursor: cursor && count < total,
+                    });
+                }
+                if (onUpdate) onUpdate(count, total);
+            },
+            onComplete: () => {
+                this.highlight(el, text, { lang, lineNumbers, highlightLines, dimOpacity });
+                if (onComplete) onComplete();
+            },
+        });
+    }
+
+    /**
+     * Smoothly animate focus/dimming across specific 1-indexed lines inside a highlighted block.
+     */
+    focusLines(el, lines = [], { duration = 0.35, dimOpacity = 0.3 } = {}) {
+        if (!el || typeof el.querySelectorAll !== "function") return null;
+        const rows = Array.from(el.querySelectorAll(".gsap-code-line"));
+        const focusSet = new Set(Array.isArray(lines) ? lines : []);
+        const hasFocus = focusSet.size > 0;
+        for (const r of rows) {
+            const ln = parseInt(r.dataset.line || "0", 10);
+            r.classList.toggle("is-highlighted", hasFocus && focusSet.has(ln));
+        }
+        return this._gsap.to(rows, {
+            opacity: (i) => (!hasFocus || focusSet.has(i + 1) ? 1 : dimOpacity),
+            duration,
+            ease: "power2.out",
+            overwrite: "auto",
+        });
+    }
+}
+
 export { ScrollTriggerManager };
+

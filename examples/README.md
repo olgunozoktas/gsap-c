@@ -10,6 +10,7 @@ node examples/02-timeline-choreography.mjs
 node examples/03-bulk-soa-2d-stagger.mjs
 node examples/04-morphsvg-and-motionpath.mjs
 node examples/05-scrolltrigger-and-text.mjs
+node examples/06-code-plugin.mjs
 ```
 
 | File | Topics Covered |
@@ -19,6 +20,7 @@ node examples/05-scrolltrigger-and-text.mjs
 | `03-bulk-soa-2d-stagger.mjs` | Zero-copy `TargetGroup` SoA engine driving **20,000 targets** on a `100×200` 2D grid with `elastic.out` + Euclidean center stagger |
 | `04-morphsvg-and-motionpath.mjs` | `MorphSVGPlugin` (`autoAlign` + C/WASM `toPathString()`), `DrawSVGPlugin`, `MotionPath` uniform-speed LUT + `autoRotate`, `Physics2D`, `InertiaPlugin` |
 | `05-scrolltrigger-and-text.mjs` | `ScrollTrigger` (scrub + zone callbacks), `ScrambleTextPlugin`, `TextPlugin`, `gsap.utils` (`pipe`, `clamp`, `mapRange`, `snap`, `wrap`, `interpolate`) |
+| `06-code-plugin.mjs` | `CodePlugin` zero-`innerHTML` O(N) syntax tokenizer (`js`/`c`/`bash`/`json`), animated `reveal()` (`chars`/`lines`), and `focusLines()` |
 
 ## Browser Demo (Real WASM SIMD128)
 

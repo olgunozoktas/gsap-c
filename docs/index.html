@@ -9,14 +9,12 @@
   <meta property="og:description" content="Complete GSAP-C documentation with 16 live real-WASM interactive demos, benchmarks vs GSAP 3.15.1, and 6/6 formal verification proofs." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://olgunozoktas.github.io/gsap-c/" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e7c47'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='700' font-size='18' fill='white'%3EG%3C/text%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Sticky Topbar -->
+  <!-- Sticky Topbar (open-design-rs Mintlify 3-zone layout) -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-wrap">
@@ -26,14 +24,17 @@
           <span>GSAP-C</span>
         </a>
         <span class="version-tag">v1.0.0</span>
+      </div>
+
+      <div class="topbar-center">
+        <div class="search-wrap">
+          <input id="nav-search" class="search-input" type="search" placeholder="Search the docs..." aria-label="Filter documentation sections" />
+          <span class="search-kbd">/</span>
+        </div>
         <span id="wasm-status" class="status-pill">Loading WASM...</span>
       </div>
 
       <div class="topbar-actions">
-        <div class="search-wrap">
-          <input id="nav-search" class="search-input" type="search" placeholder="Filter docs..." aria-label="Filter documentation sections" />
-          <span class="search-kbd">/</span>
-        </div>
         <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle dark mode">Dark</button>
         <a class="icon-btn" href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
@@ -59,7 +60,7 @@
           <li><a class="nav-link" href="#eases">2. All 38 Eases &amp; Custom Eases</a></li>
           <li><a class="nav-link" href="#timelines">3. Timelines &amp; Labels</a></li>
           <li><a class="nav-link" href="#context-effects">4. Context, Effects &amp; QuickSetter</a></li>
-          <li><a class="nav-link" href="#bulk-soa">5. Bulk SoA TargetGroup (10k)</a></li>
+          <li><a class="nav-link" href="#bulk-soa">5. Bulk SoA TargetGroup (50k)</a></li>
           <li><a class="nav-link" href="#staggers">6. 1D &amp; 2D Grid Staggers</a></li>
         </ul>
       </div>
@@ -85,17 +86,18 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Text &amp; Utilities</div>
+        <div class="nav-group-title">Text, Code &amp; Utilities</div>
         <ul class="nav-list">
           <li><a class="nav-link" href="#text-plugins">15. ScrambleText, Text &amp; SplitText</a></li>
           <li><a class="nav-link" href="#utils">16. gsap.utils Pipeline</a></li>
+          <li><a class="nav-link" href="#code-plugin">17. CodePlugin (Syntax &amp; Reveal)</a></li>
         </ul>
       </div>
 
       <div class="nav-group">
         <div class="nav-group-title">Engineering &amp; Proof</div>
         <ul class="nav-list">
-          <li><a class="nav-link" href="#benchmarks">Benchmarks &amp; Parity</a></li>
+          <li><a class="nav-link" href="#benchmarks">Live Benchmarks &amp; Parity</a></li>
           <li><a class="nav-link" href="#verification">Formal Verification &amp; Security</a></li>
           <li><a class="nav-link" href="#production-guide">Production Trade-Offs</a></li>
           <li><a class="nav-link" href="#native-c11">Native C11 &amp; CLI Examples</a></li>
@@ -109,11 +111,11 @@
       <section id="overview" class="hero">
         <h1>GSAP-C Documentation</h1>
         <p class="hero-lead">
-          Clean-room, formally verified <strong>C11 + zero-runtime WebAssembly</strong> animation engine mirroring the GSAP API — with <strong>16 live interactive demos</strong> running the real <code>dist/gsap-simd.wasm</code> binary right inside every section below.
+          Clean-room, formally verified <strong>C11 + zero-runtime WebAssembly</strong> animation engine mirroring the GSAP API — with <strong>17 live interactive demos</strong> and an in-browser benchmark runner powered directly by <code>dist/gsap-simd.wasm</code>.
         </p>
         <div class="hero-cta">
-          <a href="#tweens" class="btn btn-primary">Explore All 16 Live Demos</a>
-          <a href="#installation" class="btn">Quick Start</a>
+          <a href="#tweens" class="btn btn-primary">Explore All 17 Live Demos</a>
+          <a href="#benchmarks" class="btn">Run Live WASM Benchmarks</a>
           <a href="https://github.com/olgunozoktas/gsap-c/blob/showcase-video/gsap_c_showcase_tr.mp4" class="btn" target="_blank" rel="noopener noreferrer">1080p Showcase Video</a>
         </div>
 
@@ -127,7 +129,7 @@
             <div class="metric-label">Zero-runtime WASM SIMD128</div>
           </div>
           <div class="metric-item">
-            <div class="metric-value">16 Live</div>
+            <div class="metric-value">17 Live</div>
             <div class="metric-label">Real-WASM Inline Examples</div>
           </div>
           <div class="metric-item">
@@ -428,26 +430,32 @@ pad.addEventListener("pointermove", (e) => { setX(e.offsetX); setY(e.offsetY); }
       </section>
 
       <!-- ================================================================
-           5. ZERO-COPY BULK SOA TARGET GROUP (10,000 TARGETS)
+           5. ZERO-COPY BULK SOA TARGET GROUP (UP TO 50,000 TARGETS!)
            ================================================================ -->
       <section id="bulk-soa" class="doc-section">
-        <h2>5. Zero-Copy Bulk SoA Engine (<code>TargetGroup</code> SIMD128)</h2>
+        <h2>5. Zero-Copy Bulk SoA Engine (<code>TargetGroup</code> SIMD128 — 50,000 Targets)</h2>
         <p>
-          <code>gsap.createTargetGroup(count)</code> allocates contiguous <code>Float64Array</code> channels inside WASM linear memory and schedules all <code>count</code> targets in one single SIMD128 bulk call — delivering up to <strong>80.29&times;</strong> speedup over Official GSAP.
+          <code>gsap.createTargetGroup(count)</code> allocates contiguous <code>Float64Array</code> channels inside WASM linear memory and schedules up to <strong>50,000 simultaneous targets</strong> in one single SIMD128 bulk call — rendered directly via a zero-allocation <code>Uint32Array</code> pixel buffer at 60 FPS (up to <strong>80.29&times; faster</strong> than Official GSAP).
         </p>
 
         <div class="demo-card">
           <div class="demo-header">
-            <h3 class="demo-title">Live Demo — 10,000 Vectorized SoA Particles (WASM SIMD128)</h3>
+            <h3 class="demo-title">Live Stress Demo — 50,000 Vectorized SoA Particles (WASM SIMD128)</h3>
             <span id="d5-stat" class="demo-stat">0.00 ms/tick</span>
           </div>
           <div class="demo-controls">
-            <button id="d5-center" class="btn btn-sm btn-primary" type="button">Center Radial Burst</button>
-            <button id="d5-edges" class="btn btn-sm" type="button">Edges Wave</button>
-            <button id="d5-random" class="btn btn-sm" type="button">Random Scatter</button>
+            <select id="d5-count" class="demo-select" aria-label="Particle count">
+              <option value="10000">10,000 targets</option>
+              <option value="25000">25,000 targets</option>
+              <option value="50000" selected>50,000 targets (MAX)</option>
+            </select>
+            <button id="d5-center" class="btn btn-sm btn-primary" type="button">2D Radial Shockwave</button>
+            <button id="d5-edges" class="btn btn-sm" type="button">Edges Implosion</button>
+            <button id="d5-vortex" class="btn btn-sm" type="button">3D Torus Vortex</button>
+            <button id="d5-random" class="btn btn-sm" type="button">Supernova Scatter</button>
           </div>
           <div class="demo-stage">
-            <canvas id="d5-canvas" width="820" height="220"></canvas>
+            <canvas id="d5-canvas" width="820" height="280" style="height:280px;"></canvas>
           </div>
         </div>
 
@@ -632,6 +640,7 @@ gsap.to(driver, {
           </div>
           <div class="demo-controls">
             <button id="d10-burst" class="btn btn-sm btn-primary" type="button">Fire Burst</button>
+            <label class="range-inline"><input id="d10-fountain" type="checkbox" /> Continuous Fountain</label>
             <label class="range-inline">Vel <input id="d10-vel" type="range" min="150" max="520" value="340" /></label>
             <label class="range-inline">Grav <input id="d10-grav" type="range" min="0" max="900" value="520" /></label>
             <label class="range-inline">Fric <input id="d10-fric" type="range" min="0" max="0.10" step="0.01" value="0.03" /></label>
@@ -849,12 +858,78 @@ gsap.flip.from(state, { scale: true, duration: 0.55, ease: "power2.inOut" });</c
         </div>
       </section>
 
+      <!-- ================================================================
+           17. CODEPLUGIN (SYNTAX HIGHLIGHTING & ANIMATED CODE REVEAL)
+           ================================================================ -->
+      <section id="code-plugin" class="doc-section">
+        <h2>17. <code>CodePlugin</code> (Syntax Highlighting &amp; Animated Code Reveal)</h2>
+        <p>
+          Built directly into GSAP-C with a linear-time O(N) tokenizer and <strong>zero <code>innerHTML</code></strong> (strictly DOM <code>&lt;span&gt;</code> + <code>textContent</code>). Supports JS/TS, C11, Bash, and JSON syntax highlighting, animated typewriter reveal (<code>mode: "chars"</code>), staggered line entrances (<code>mode: "lines"</code>), and animated line focus dimming (<code>gsap.code.focusLines()</code>). Every static code block on this docs page is also highlighted by <code>gsap.code.highlight()</code>!
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — <code>gsap.code.reveal()</code> &amp; <code>focusLines()</code></h3>
+            <span id="d17-stat" class="demo-stat">mode: chars · JS</span>
+          </div>
+          <div class="demo-controls">
+            <select id="d17-lang" class="demo-select" aria-label="Select code language">
+              <option value="js" selected>JavaScript (TargetGroup)</option>
+              <option value="c">C11 (gsap_core.h)</option>
+              <option value="bash">Bash (formal-gate.sh)</option>
+            </select>
+            <button id="d17-chars" class="btn btn-sm btn-primary" type="button">Reveal Chars (Typewriter)</button>
+            <button id="d17-lines" class="btn btn-sm" type="button">Reveal Lines (Stagger)</button>
+            <button id="d17-focus" class="btn btn-sm" type="button">Toggle Focus Lines [3..5]</button>
+          </div>
+          <div class="demo-stage">
+            <pre id="d17-out" class="code-demo-pre"></pre>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>examples/06-code-plugin.mjs</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>// Zero-innerHTML syntax highlighting &amp; animated code reveal
+gsap.code.reveal(codeEl, source, {
+  lang: "js",
+  mode: "chars",        // or "lines" for staggered entrance
+  duration: 1.8,
+  lineNumbers: true,
+  highlightLines: [3, 4, 5],
+});
+gsap.code.focusLines(codeEl, [3, 4, 5], { duration: 0.35, dimOpacity: 0.3 });</code></pre>
+        </div>
+      </section>
+
       <!-- BENCHMARKS -->
       <section id="benchmarks" class="doc-section">
-        <h2>Benchmarks &amp; Numerical Parity</h2>
+        <h2>Live Benchmarks &amp; Numerical Parity</h2>
         <p>
-          Measured on Node.js v22.23.5 (x64 Linux) vs Official <strong>GSAP 3.15.1</strong> with shared <code>WebAssembly.Module</code>, post-warmup median timings, and full-array mid-frame + end-frame parity checksums.
+          Run the real compiled <code>dist/gsap-simd.wasm</code> benchmarks right on your own browser &amp; CPU below, or compare against our verified Node.js v22.23.5 x64 measurements vs Official <strong>GSAP 3.15.1</strong> and Native C11 <code>-O3</code>.
         </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live In-Browser WASM Benchmark Runner (Your CPU)</h3>
+            <span id="bench-live-stat" class="demo-stat">Click Run to measure on your device</span>
+          </div>
+          <div class="demo-controls">
+            <button id="bench-run-btn" class="btn btn-sm btn-primary" type="button">Run Live WASM Benchmark</button>
+          </div>
+          <div class="demo-stage">
+            <div id="bench-live-grid" class="live-bench-grid">
+              <div class="live-bench-cell"><div class="lb-name">Bulk SoA 1k &times; 120f</div><div class="lb-ms" id="lb-1k">—</div><div class="lb-sub" id="lb-1k-sub">waiting...</div></div>
+              <div class="live-bench-cell"><div class="lb-name">Bulk SoA 10k &times; 120f</div><div class="lb-ms" id="lb-10k">—</div><div class="lb-sub" id="lb-10k-sub">waiting...</div></div>
+              <div class="live-bench-cell"><div class="lb-name">Bulk SoA 50k &times; 120f</div><div class="lb-ms" id="lb-50k">—</div><div class="lb-sub" id="lb-50k-sub">waiting...</div></div>
+              <div class="live-bench-cell"><div class="lb-name">2D Stagger 20k &times; 120f</div><div class="lb-ms" id="lb-stagger">—</div><div class="lb-sub" id="lb-stagger-sub">waiting...</div></div>
+              <div class="live-bench-cell"><div class="lb-name">MorphSVG 32-seg &times; 1k</div><div class="lb-ms" id="lb-morph">—</div><div class="lb-sub" id="lb-morph-sub">waiting...</div></div>
+              <div class="live-bench-cell"><div class="lb-name">ScrollTrigger 250 &times; 1k</div><div class="lb-ms" id="lb-st">—</div><div class="lb-sub" id="lb-st-sub">waiting...</div></div>
+            </div>
+          </div>
+        </div>
 
         <div class="bench-bars" aria-label="Speedup bar chart">
           <div class="bench-row">

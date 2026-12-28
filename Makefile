@@ -12,7 +12,7 @@ CFLAGS_ASAN = -std=c11 -O1 -g -fsanitize=address,undefined,float-cast-overflow -
 SRCS = src/gsap_verified.c src/gsap_math.c src/gsap_ease.c src/gsap_plugins.c \
        src/gsap_morphsvg.c src/gsap_scrolltrigger.c src/gsap_extended.c src/gsap_core.c
 
-.PHONY: all wasm simd test asan clean
+.PHONY: all wasm simd test asan docs check-supply-chain deploy-pages clean
 
 all: wasm simd test
 
@@ -42,5 +42,15 @@ asan: $(SRCS) tests/test_core.c include/*.h
 	./tests/test_core_asan
 	rm -f tests/test_core_asan
 
+check-supply-chain:
+	@./scripts/check-supply-chain.sh
+
+docs: wasm simd check-supply-chain
+	@./scripts/build-docs.sh _site
+
+deploy-pages: docs
+	@./scripts/deploy-pages.sh
+
 clean:
-	rm -f dist/gsap.wasm dist/gsap-simd.wasm tests/test_core tests/test_core_asan bench/bench_native
+	rm -rf dist/gsap.wasm dist/gsap-simd.wasm tests/test_core tests/test_core_asan bench/bench_native _site
+

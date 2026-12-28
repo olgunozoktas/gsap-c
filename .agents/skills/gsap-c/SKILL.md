@@ -86,7 +86,7 @@ Whenever upgrading `gsap-c` (new features, optimizations, plugin additions, bug 
 
 - **WASM Sizes**: `dist/gsap.wasm` 83.1 KB (Scalar) | `dist/gsap-simd.wasm` 83.4 KB (SIMD128, `-flto`)
 - **Formal Gate**: TLC 4,926,153 + 366 states (0 errors) | AnTT 51 admitted (0 holes) | AnTT Polyglot 91 proved (34 contracts + 57 guards, 0 refused, 0 skipped)
-- **Test Gate**: 198/198 Native C11 `-O3` | 198/198 ASan+UBSan | 684/684 Scalar+SIMD128 WASM Parity & Security
+- **Test Gate**: 198/198 Native C11 `-O3` | 198/198 ASan+UBSan | 698/698 Scalar+SIMD128 WASM Parity & Security (incl. `CodePlugin` zero-`innerHTML` O(N) tokenizer & reveal) | 5/5 Zero-Node.js Supply-Chain Gate (`make check-supply-chain`)
 - **Benchmarks (Node v22.23.5 x64 vs Official GSAP 3.15.1)**:
   - Bulk SoA 10k × 120f (`power2.out`): **80.29× total / 89.30× tick** (`1.51 ms` vs `121.44 ms`)
   - Bulk SoA 50k × 120f (`power2.out`): **32.28× total** (`17.62 ms` vs `568.79 ms`; Native C11 `14.66 ms`)
@@ -96,13 +96,13 @@ Whenever upgrading `gsap-c` (new features, optimizations, plugin additions, bug 
   - MorphSVG 32-seg: **5.45×** eval (`8.55 ms`) & **7.12×** `toPathString()` (`27.03 ms` vs `192.38 ms`)
   - ScrollTrigger 250 × 1,000f: `8.65 ms` WASM core (`0.0087 ms/f`) / `19.60 ms` JS E2E
 - **Showcase Video (`video/gsap_c_showcase.json`)**:
-  - Bilingual (`tr` default / `en`) 1080p 30fps Framewright (`olgunozoktas/rust-video-engine`) showcase scene (`23.2 s`, 5 scenes: 3D `GSAP-C` hero, animated KPI counters, benchmark bar chart, 6/6 formal verification badges + live-typed JS code card, GitHub CTA + QR + audio spectrum).
-  - Validate & render with: `framewright check video/gsap_c_showcase.json`, `framewright sheet video/gsap_c_showcase.json -o video/sheet.png`, and `framewright render video/gsap_c_showcase.json -o video/gsap_c_showcase.mp4 --locale tr` (or `--locale en`). Keep `video/*.mp4` and `video/*.png` git-ignored.
+  - Bilingual (`tr` default / `en`) 1080p 30fps Framewright (`olgunozoktas/rust-video-engine`) showcase scene (`23.2 s`, 5 scenes). Keep `video/*.mp4` and `video/*.png` git-ignored.
 - **Runnable Examples (`examples/`)**:
-  - 5 verified Node.js scripts (`01-basic-tweens-and-eases.mjs` .. `05-scrolltrigger-and-text.mjs`) + zero-dependency `examples/browser-demo.html` (real `dist/gsap-simd.wasm` + `js/all.js`, zero `innerHTML`). Verify all Node examples with `for f in examples/0*.mjs; do node "$f" || exit 1; done`.
-- **Public Documentation Site (`docs/`, `scripts/build-docs.sh`, `gh-pages`)**:
-  - Full Vanilla CSS + ES module documentation website at **`https://olgunozoktas.github.io/gsap-c/`** featuring **16 live interactive demos** powered by the real `dist/gsap-simd.wasm` binary (with Scalar fallback and zero `innerHTML`).
-  - After upgrading `gsap-c` or `docs/`, rebuild and re-publish the orphan `gh-pages` branch via `./scripts/build-docs.sh /tmp/gsap-gh-pages` (keeps `main` free of duplicated binaries while keeping live GitHub Pages demos in sync with `dist/gsap-simd.wasm`).
+  - 6 verified Node.js scripts (`01-basic-tweens-and-eases.mjs` .. `06-code-plugin.mjs`) + zero-dependency `examples/browser-demo.html`.
+- **Public Documentation Site (`docs/`, `Makefile`, `gh-pages`)**:
+  - Redesigned with **`open-design-rs` (`mintlify` light + WCAG-verified obsidian dark tokens)** at **`https://olgunozoktas.github.io/gsap-c/`** featuring **17 live real-WASM demos** (incl. **50,000-particle 3D Torus Vortex**, `CodePlugin` live reveal & site-wide zero-`innerHTML` syntax highlighting, and a **Live In-Browser WASM Benchmark Runner**).
+  - **Zero Node.js / Zero npm / Zero CDN build & deploy**: run `make check-supply-chain`, `make docs`, and `make deploy-pages` (enforces strict CSP, 0 npm deps, 0 external CDNs, 0 `innerHTML`).
+
 
 
 

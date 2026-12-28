@@ -103,35 +103,58 @@ async function loadGsapEngine() {
   }
 
   let mode = "SIMD128";
+  let wasmUrl = `${basePrefix}/dist/gsap-simd.wasm`;
+  let wasmMod;
   let gsap;
   try {
-    gsap = await mod.createFullGsap(`${basePrefix}/dist/gsap-simd.wasm`, {
-      maxTargets: 14000,
+    const r = await fetch(wasmUrl);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    wasmMod = await WebAssembly.compile(await r.arrayBuffer());
+    gsap = await mod.createFullGsap(wasmMod, {
+      maxTargets: 56000,
       maxTweens: 4096,
     });
   } catch {
     mode = "Scalar";
-    gsap = await mod.createFullGsap(`${basePrefix}/dist/gsap.wasm`, {
-      maxTargets: 14000,
+    wasmUrl = `${basePrefix}/dist/gsap.wasm`;
+    const r = await fetch(wasmUrl);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    wasmMod = await WebAssembly.compile(await r.arrayBuffer());
+    gsap = await mod.createFullGsap(wasmMod, {
+      maxTargets: 56000,
       maxTweens: 4096,
     });
   }
-  return { gsap, mod, mode };
+  return { gsap, mod, mode, wasmMod };
 }
 
 try {
-  const { gsap, mod, mode } = await loadGsapEngine();
+  const { gsap, mod, mode, wasmMod } = await loadGsapEngine();
   if (statusPill) statusPill.textContent = `WASM ${mode} · 60 FPS`;
-  initAll16Demos(gsap, mod);
+  initAll17Demos(gsap, mod, wasmMod, mode);
 } catch (err) {
   if (statusPill) statusPill.textContent = `WASM error: ${err?.message || "serve over HTTP"}`;
 }
 
 // ============================================================================
-// 3. All 16 Live Real-WASM Interactive Demos
+// 3. All 17 Live Real-WASM Interactive Demos + Live Benchmark Runner
 // ============================================================================
 
-function initAll16Demos(gsap, { Draggable, Observer, SplitText }) {
+function initAll17Demos(gsap, mod, wasmMod, wasmMode) {
+  const { Draggable, Observer, SplitText, createFullGsap } = mod;
+
+  // Highlight every static .code-block on the docs page using GSAP-C's own CodePlugin!
+  document.querySelectorAll(".code-block").forEach((block) => {
+    const label = (block.querySelector(".code-head span")?.textContent || "").toLowerCase();
+    const codeEl = block.querySelector("pre code");
+    if (!codeEl) return;
+    const lang = label.includes("build") || label.includes("bash") || label.includes("makefile")
+      ? "bash"
+      : label.includes(".c") || label.includes(".h")
+        ? "c"
+        : "js";
+    gsap.code.highlight(codeEl, codeEl.textContent, { lang, lineNumbers: false });
+  });
   // --------------------------------------------------------------------------
   // DEMO 1: Core Tweens (to / from / fromTo / yoyo / relative / overwrite / set)
   // --------------------------------------------------------------------------
@@ -333,31 +356,69 @@ function initAll16Demos(gsap, { Draggable, Observer, SplitText }) {
   });
 
   // --------------------------------------------------------------------------
-  // DEMO 5: 10,000-Target Bulk SoA Canvas (TargetGroup SIMD128)
+  // DEMO 5: 50,000-Target Bulk SoA Stress Canvas (TargetGroup SIMD128 + Uint32Array)
   // --------------------------------------------------------------------------
   const d5Canvas = document.getElementById("d5-canvas");
   const d5Ctx = d5Canvas.getContext("2d");
   const d5Stat = document.getElementById("d5-stat");
-  const N = 10000;
-  const grp = gsap.createTargetGroup(N);
+  const d5CountSel = document.getElementById("d5-count");
+  const MAX_N = 50000;
+  let activeN = 50000;
+  let d5Mode = "center";
+  const grp = gsap.createTargetGroup(MAX_N);
   const W5 = d5Canvas.width;
   const H5 = d5Canvas.height;
-  for (let i = 0; i < N; i++) { grp.x[i] = W5 * 0.5; grp.y[i] = H5 * 0.5; }
+  const imgData = d5Ctx.createImageData(W5, H5);
+  const pix32 = new Uint32Array(imgData.data.buffer);
+  const BG_COL = 0xff0d0d0d; // ABGR little-endian #0d0d0d
+  const COL_EMERALD = 0xff99e218; // #18e299
+  const COL_CYAN = 0xfff8bd38;    // #38bdf8
+  const COL_WHITE = 0xfff0f0f0;
 
-  function triggerSoa(from) {
+  // Precompute deterministic 3D torus + scatter base coordinates
+  const baseU = new Float32Array(MAX_N);
+  const baseV = new Float32Array(MAX_N);
+  for (let i = 0; i < MAX_N; i++) {
+    grp.x[i] = 0;
+    grp.y[i] = 0;
+    grp.z[i] = 0;
+    baseU[i] = ((i % 250) / 249) * Math.PI * 2;
+    baseV[i] = (((i / 250) | 0) / 199) * Math.PI * 2;
+  }
+
+  function triggerSoa(mode) {
+    d5Mode = mode;
+    const cols = 250;
+    const rows = Math.max(1, Math.floor(activeN / cols));
+    const from = mode === "edges" ? "edges" : mode === "random" ? "random" : "center";
+    const ease = mode === "edges"
+      ? "back.out(1.4)"
+      : mode === "vortex"
+        ? "sine.inOut"
+        : mode === "random"
+          ? "expo.out"
+          : "elastic.out(1, 0.45)";
+    const targetVal = (grp.x[0] > 0.5) ? 0.0 : 1.0;
     grp.to({
-      x: from === "edges" ? 60 : from === "random" ? W5 * 0.5 : W5 - 60,
-      y: from === "edges" ? 30 : from === "random" ? H5 * 0.5 : H5 - 30,
-      duration: 1.3,
-      ease: from === "edges" ? "back.out(1.4)" : from === "random" ? "power3.inOut" : "elastic.out(1, 0.45)",
+      x: targetVal,
+      y: 1.0 - targetVal,
+      z: mode === "vortex" ? 6.283185 : (targetVal ? 1.0 : 0.0),
+      duration: mode === "vortex" ? 1.8 : 1.35,
+      ease,
       overwrite: "auto",
-      stagger: { amount: 0.85, from, grid: [100, 100], ease: "power2.out" },
+      stagger: { amount: 0.85, from, grid: [rows, cols], ease: "power2.out" },
     });
   }
+
+  d5CountSel.addEventListener("change", () => {
+    activeN = parseInt(d5CountSel.value, 10) || 50000;
+    triggerSoa(d5Mode);
+  });
   document.getElementById("d5-center").addEventListener("click", () => triggerSoa("center"));
   document.getElementById("d5-edges").addEventListener("click", () => triggerSoa("edges"));
+  document.getElementById("d5-vortex").addEventListener("click", () => triggerSoa("vortex"));
   document.getElementById("d5-random").addEventListener("click", () => triggerSoa("random"));
-  triggerSoa("center");
+  triggerSoa("vortex");
 
   // --------------------------------------------------------------------------
   // DEMO 6: 2D Stagger DOM Grid (10x6 + Axis Lock)
@@ -743,6 +804,167 @@ function initAll16Demos(gsap, { Draggable, Observer, SplitText }) {
   updateD16();
 
   // --------------------------------------------------------------------------
+  // DEMO 17: CodePlugin (Live Animated Code Reveal & Line Focus)
+  // --------------------------------------------------------------------------
+  const D17_SNIPPETS = {
+    js: `import { createFullGsap } from "./js/all.js";
+
+const gsap = await createFullGsap("./dist/gsap-simd.wasm");
+const grp = gsap.createTargetGroup(20000);
+grp.to({
+  x: 500, y: 300, duration: 1.0,
+  ease: "elastic.out(1, 0.3)",
+  stagger: { amount: 1.0, from: "center", grid: [100, 200] },
+});
+gsap.tick(1 / 60); // Zero-copy SIMD128 f64x2`,
+    c: `#include "gsap.h"
+
+// Native C11 zero-allocation bulk SoA batch
+gsap_engine_t *eng = gsap_create(50000, 256);
+uint32_t props[1] = { GSAP_PROP_X };
+double vals[1] = { 500.0 };
+gsap_to_bulk(eng, 0, 50000, props, vals, 1, 1.0, GSAP_EASE_POWER2_OUT);
+for (int f = 0; f < 120; f++) gsap_tick(eng, 1.0 / 60.0);`,
+    bash: `# Run full 6/6 formal verification, sanitizer & WASM parity gate
+make all                  # Build 83.4 KB SIMD128 + 83.1 KB Scalar WASM
+make asan                 # 198/198 Native C11 ASan + UBSan tests
+node tests/test_wasm.mjs  # 698/698 WASM parity & security tests
+./scripts/formal-gate.sh  # TLA+/TLC + AnTT + AnTT Polyglot v1.5.0
+node bench/bench_all.mjs  # Fair benchmark vs Official GSAP 3.15.1`,
+  };
+  const d17Lang = document.getElementById("d17-lang");
+  const d17Out = document.getElementById("d17-out");
+  const d17Stat = document.getElementById("d17-stat");
+  let d17Tw = null;
+  let d17Focused = false;
+
+  function runD17(mode) {
+    if (d17Tw) d17Tw.kill();
+    const lang = d17Lang.value;
+    const src = D17_SNIPPETS[lang] || D17_SNIPPETS.js;
+    const hl = d17Focused ? [3, 4, 5] : [];
+    d17Stat.textContent = `mode: ${mode} · ${lang.toUpperCase()}${d17Focused ? " · focus [3..5]" : ""}`;
+    d17Tw = gsap.code.reveal(d17Out, src, {
+      lang,
+      mode,
+      duration: mode === "chars" ? 1.8 : 0.9,
+      lineNumbers: true,
+      highlightLines: hl,
+      cursor: true,
+    });
+  }
+  document.getElementById("d17-chars").addEventListener("click", () => runD17("chars"));
+  document.getElementById("d17-lines").addEventListener("click", () => runD17("lines"));
+  document.getElementById("d17-focus").addEventListener("click", () => {
+    d17Focused = !d17Focused;
+    gsap.code.focusLines(d17Out, d17Focused ? [3, 4, 5] : [], { duration: 0.35, dimOpacity: 0.3 });
+    d17Stat.textContent = d17Focused ? "focusLines([3, 4, 5]) active" : "focus cleared";
+  });
+  d17Lang.addEventListener("change", () => runD17("chars"));
+  gsap.code.highlight(d17Out, D17_SNIPPETS.js, { lang: "js", lineNumbers: true });
+
+  // --------------------------------------------------------------------------
+  // LIVE IN-BROWSER WASM BENCHMARK RUNNER (Real Isolated WASM Engine!)
+  // --------------------------------------------------------------------------
+  const benchBtn = document.getElementById("bench-run-btn");
+  const benchStat = document.getElementById("bench-live-stat");
+  let benchRunning = false;
+
+  async function runLiveBenchmarks() {
+    if (benchRunning) return;
+    benchRunning = true;
+    benchBtn.disabled = true;
+    benchStat.textContent = `Running live ${wasmMode} WASM benchmarks on your CPU...`;
+
+    const setCell = (id, msText, subText) => {
+      document.getElementById(id).textContent = msText;
+      document.getElementById(`${id}-sub`).textContent = subText;
+    };
+
+    try {
+      const bg = await createFullGsap(wasmMod, { maxTargets: 52000, maxTweens: 512 });
+      const yieldFrame = () => new Promise((r) => setTimeout(r, 12));
+
+      // Helper for Bulk SoA benchmark (warmup + multi-run average for 100us browser timer precision)
+      const benchBulk = (count, runs = 1) => {
+        const runOnce = () => {
+          bg.reset();
+          const g = bg.createTargetGroup(count);
+          g.to({ x: 500, duration: 1.0, ease: "power2.out" });
+          for (let f = 0; f < 120; f++) bg.tick(1 / 60, { syncObjects: false, syncDOM: false });
+        };
+        runOnce(); // warmup
+        const t0 = performance.now();
+        for (let r = 0; r < runs; r++) runOnce();
+        return (performance.now() - t0) / runs;
+      };
+
+      const ms1k = benchBulk(1000, 10);
+      setCell("lb-1k", `${ms1k.toFixed(2)} ms`, `${(ms1k / 120).toFixed(4)} ms/f`);
+      await yieldFrame();
+
+      const ms10k = benchBulk(10000, 5);
+      setCell("lb-10k", `${ms10k.toFixed(2)} ms`, `${(ms10k / 120).toFixed(3)} ms/f · ${(1000 / Math.max(0.001, ms10k / 120)).toFixed(0)} FPS`);
+      await yieldFrame();
+
+      const ms50k = benchBulk(50000, 2);
+      setCell("lb-50k", `${ms50k.toFixed(2)} ms`, `${(ms50k / 120).toFixed(3)} ms/f · ${(1000 / Math.max(0.001, ms50k / 120)).toFixed(0)} FPS`);
+      await yieldFrame();
+
+      // 20k 2D Stagger (100x200, elastic.out)
+      const runStagger = () => {
+        bg.reset();
+        const g = bg.createTargetGroup(20000);
+        const t0 = performance.now();
+        g.to({ x: 500, duration: 1.0, ease: "elastic.out", stagger: { amount: 1.0, from: "center", grid: [100, 200] } });
+        for (let f = 0; f < 120; f++) bg.tick(1 / 60, { syncObjects: false, syncDOM: false });
+        return performance.now() - t0;
+      };
+      runStagger();
+      const msStag = runStagger();
+      setCell("lb-stagger", `${msStag.toFixed(2)} ms`, `${(msStag / 120).toFixed(3)} ms/f (20k elastic)`);
+      await yieldFrame();
+
+      // MorphSVG 32-seg toPathString() x 1,000
+      let polyA = "M50,0";
+      let polyB = "M50,10";
+      for (let i = 1; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2;
+        polyA += ` L${(50 + Math.cos(a) * 45).toFixed(1)},${(50 + Math.sin(a) * 45).toFixed(1)}`;
+        const r = i % 2 === 0 ? 48 : 22;
+        polyB += ` L${(50 + Math.cos(a) * r).toFixed(1)},${(50 + Math.sin(a) * r).toFixed(1)}`;
+      }
+      polyA += " Z"; polyB += " Z";
+      const m32 = bg.morphSVG.create(polyA, polyB, { autoAlign: true });
+      for (let i = 0; i < 50; i++) m32.toPathString(i / 50); // warmup
+      const tm0 = performance.now();
+      let lastLen = 0;
+      for (let i = 0; i < 1000; i++) lastLen = m32.toPathString((i % 100) / 100).length;
+      const msMorph = performance.now() - tm0;
+      setCell("lb-morph", `${msMorph.toFixed(2)} ms`, `1,000× ASCII SVG (${lastLen} B)`);
+      await yieldFrame();
+
+      // ScrollTrigger 250 triggers x 1,000 frames
+      bg.reset();
+      for (let i = 0; i < 250; i++) {
+        bg._w.wasm_scrolltrigger_create(0, 0, i * 20, i * 20 + 400, 0, 0, 0, 1, 0, 0, 0);
+      }
+      const ts0 = performance.now();
+      for (let f = 0; f < 1000; f++) bg._w.wasm_scroll_update_all(f * 5, 1 / 60);
+      const msSt = performance.now() - ts0;
+      setCell("lb-st", `${msSt.toFixed(2)} ms`, `${(msSt / 1000).toFixed(4)} ms/frame`);
+
+      benchStat.textContent = `Completed live on your browser (${wasmMode} WASM)`;
+    } catch (err) {
+      benchStat.textContent = `Benchmark error: ${err?.message || err}`;
+    } finally {
+      benchRunning = false;
+      benchBtn.disabled = false;
+    }
+  }
+  benchBtn.addEventListener("click", runLiveBenchmarks);
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();
@@ -767,18 +989,48 @@ function initAll16Demos(gsap, { Draggable, Observer, SplitText }) {
     d3Scrub.value = tp.toFixed(3);
     d3Stat.textContent = `progress: ${tp.toFixed(2)}`;
 
-    // Demo 5 10k Bulk SoA Canvas
-    d5Stat.textContent = `${tickMs.toFixed(2)} ms/tick (10k WASM targets)`;
-    d5Ctx.fillStyle = "rgba(7, 11, 18, 0.30)";
-    d5Ctx.fillRect(0, 0, W5, H5);
-    for (let i = 0; i < N; i += 2) {
-      const col = i % 100;
-      const row = (i / 100) | 0;
-      const px = (col / 99) * (W5 - 60) + 30 + (grp.x[i] - W5 * 0.5) * 0.22;
-      const py = (row / 99) * (H5 - 36) + 18 + (grp.y[i] - H5 * 0.5) * 0.22;
-      d5Ctx.fillStyle = (i & 4) ? "#22c55e" : "#38bdf8";
-      d5Ctx.fillRect(px, py, 2, 2);
+    // Demo 5 — 50,000-Target Zero-Copy WASM SIMD128 Pixel Buffer Renderer
+    const d5Time = now * 0.0007;
+    const gx = grp.x;
+    const gz = grp.z;
+    pix32.fill(BG_COL);
+    const cx = W5 * 0.5;
+    const cy = H5 * 0.5;
+    const cosT = Math.cos(d5Time);
+    const sinT = Math.sin(d5Time);
+    for (let i = 0; i < activeN; i++) {
+      let sx, sy;
+      if (d5Mode === "vortex") {
+        const u = baseU[i] + gz[i] * 0.35;
+        const v = baseV[i] + d5Time * 1.4;
+        const R = 175 + gx[i] * 55;
+        const r = 52 + gx[i] * 22;
+        const tx = (R + r * Math.cos(v)) * Math.cos(u);
+        const ty = r * Math.sin(v);
+        const tz = (R + r * Math.cos(v)) * Math.sin(u);
+        const rx = tx * cosT - tz * sinT;
+        const rz = tx * sinT + tz * cosT;
+        const persp = 440 / (440 + rz + 190);
+        sx = (cx + rx * persp) | 0;
+        sy = (cy + ty * persp * 1.35) | 0;
+      } else {
+        const col = i % 250;
+        const row = (i / 250) | 0;
+        const nx = (col / 249) * 2 - 1;
+        const ny = (row / 199) * 2 - 1;
+        const wave = gx[i];
+        const rad = Math.hypot(nx, ny);
+        const expand = d5Mode === "random" ? (0.4 + wave * 0.65) : (0.55 + wave * 0.42);
+        const swirl = d5Mode === "edges" ? (1 - wave) * 0.8 : wave * 0.45 * Math.sin(rad * 6 - d5Time * 2);
+        sx = (cx + (nx * Math.cos(swirl) - ny * Math.sin(swirl)) * (W5 * 0.44 * expand)) | 0;
+        sy = (cy + (nx * Math.sin(swirl) + ny * Math.cos(swirl)) * (H5 * 0.42 * expand)) | 0;
+      }
+      if (sx >= 0 && sx < W5 && sy >= 0 && sy < H5) {
+        pix32[sy * W5 + sx] = (i & 7) === 0 ? COL_WHITE : ((i & 1) ? COL_EMERALD : COL_CYAN);
+      }
     }
+    d5Ctx.putImageData(imgData, 0, 0);
+    d5Stat.textContent = `${tickMs.toFixed(2)} ms/tick · ${activeN.toLocaleString()} WASM targets (${wasmMode})`;
 
     // Demo 9 MotionPath rocket
     d9RocketEl.setAttribute(
@@ -787,8 +1039,12 @@ function initAll16Demos(gsap, { Draggable, Observer, SplitText }) {
     );
     d9Stat.textContent = `x:${d9Obj.x.toFixed(0)} y:${d9Obj.y.toFixed(0)} rot:${d9Obj.rotation.toFixed(0)}°`;
 
-    // Demo 10 Physics2D Canvas
-    d10Ctx.fillStyle = "rgba(16, 24, 38, 0.35)";
+    // Demo 10 Physics2D Canvas (+ optional Continuous Fountain)
+    const fountainEl = document.getElementById("d10-fountain");
+    if (fountainEl && fountainEl.checked && Math.random() < 0.35) {
+      fireWasmPhysicsBurst(410 + (Math.random() - 0.5) * 180, 185);
+    }
+    d10Ctx.fillStyle = "rgba(15, 15, 15, 0.35)";
     d10Ctx.fillRect(0, 0, d10Canvas.width, d10Canvas.height);
     for (const p of physPool) {
       if (!p.alive || p.opacity <= 0.01) continue;

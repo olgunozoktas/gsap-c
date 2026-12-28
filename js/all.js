@@ -27,6 +27,7 @@ import {
     CSSRulePlugin,
     MotionPathHelper,
     GSDevTools,
+    CodePlugin,
     isSafeKey,
 } from "./plugins.js";
 
@@ -51,6 +52,7 @@ export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
     gsap.flip = new Flip(gsap);
     gsap.scrambleText = new ScrambleTextPlugin(gsap);
     gsap.text = new TextPlugin(gsap);
+    gsap.code = new CodePlugin(gsap);
     gsap.physicsProps = new PhysicsPropsPlugin(gsap);
     gsap.customBounce = new CustomBounce(gsap);
     gsap.customWiggle = new CustomWiggle(gsap);
@@ -273,4 +275,5 @@ export {
     CSSRulePlugin,
     MotionPathHelper,
     GSDevTools,
+    CodePlugin,
 };
