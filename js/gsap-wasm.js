@@ -1,0 +1,1312 @@
+import { DOMBatcher } from "./dom-batcher.js";
+import { clampCapacity, boundedCStringLen, boundedEventCount, channelIndex64k } from "./gsap-verified.js";
+
+const TEXT_ENCODER = new TextEncoder();
+
+export const PROP = Object.assign(Object.create(null), {
+    x: 0,
+    y: 1,
+    z: 2,
+    scaleX: 3,
+    scaleY: 4,
+    rotation: 5,
+    rotationX: 6,
+    rotationY: 7,
+    skewX: 8,
+    skewY: 9,
+    opacity: 10,
+    width: 11,
+    height: 12,
+    colorR: 13,
+    colorG: 14,
+    colorB: 15,
+});
+
+const PROP_NAMES = [
+    "x", "y", "z", "scaleX", "scaleY", "rotation", "rotationX", "rotationY",
+    "skewX", "skewY", "opacity", "width", "height", "colorR", "colorG", "colorB",
+];
+
+export const EASE = Object.assign(Object.create(null), {
+    none: 0, linear: 0, "power0": 0, "power0.in": 0, "power0.out": 0, "power0.inout": 0,
+    "power1.in": 1, "power1.out": 2, "power1": 2, "power1.inout": 3,
+    "quad.in": 1, "quad.out": 2, "quad": 2, "quad.inout": 3,
+    "power2.in": 4, "power2.out": 5, "power2": 5, "power2.inout": 6,
+    "cubic.in": 4, "cubic.out": 5, "cubic": 5, "cubic.inout": 6,
+    "power3.in": 7, "power3.out": 8, "power3": 8, "power3.inout": 9,
+    "quart.in": 7, "quart.out": 8, "quart": 8, "quart.inout": 9,
+    "power4.in": 10, "power4.out": 11, "power4": 11, "power4.inout": 12,
+    "quint.in": 10, "quint.out": 11, "quint": 11, "quint.inout": 12,
+    "sine.in": 13, "sine.out": 14, "sine": 14, "sine.inout": 15,
+    "expo.in": 16, "expo.out": 17, "expo": 17, "expo.inout": 18,
+    "circ.in": 19, "circ.out": 20, "circ": 20, "circ.inout": 21,
+    "back.in": 22, "back.out": 23, "back": 23, "back.inout": 24,
+    "elastic.in": 25, "elastic.out": 26, "elastic": 26, "elastic.inout": 27,
+    "bounce.in": 28, "bounce.out": 29, "bounce": 29, "bounce.inout": 30,
+    "steps": 31, "slow": 32, "rough": 33, "slow.yoyo": 34,
+});
+
+const STAGGER_FROM = Object.assign(Object.create(null), {
+    start: 0,
+    end: 1,
+    center: 2,
+    edges: 3,
+    random: 4,
+});
+
+const OVERWRITE_MAP = Object.assign(Object.create(null), {
+    false: 0, none: 0,
+    true: 1, all: 1,
+    auto: 2,
+});
+
+const RESERVED_VARS = new Set([
+    "duration", "delay", "ease", "repeat", "repeatDelay", "yoyo", "overwrite",
+    "stagger", "paused", "reversed", "immediateRender", "snap", "defaults",
+    "onStart", "onUpdate", "onRepeat", "onComplete", "onReverseComplete",
+    "physics2D", "motionPath", "morphSVG", "scrollTrigger", "drawSVG",
+    "text", "scrambleText", "scrollTo", "physicsProps", "inertia", "pixi", "easel",
+    "id", "lazy", "runBackwards", "startAt", "keyframes", "repeatRefresh",
+    "__proto__", "constructor", "prototype",
+]);
+
+const CB_START    = 1;
+const CB_UPDATE   = 2;
+const CB_REPEAT   = 4;
+const CB_COMPLETE = 8;
+
+const TW_FLAG_REVERSED         = 1 << 2;
+const TW_FLAG_FROM             = 1 << 3;
+const TW_FLAG_FROM_TO          = 1 << 4;
+const TW_FLAG_IMMEDIATE_RENDER = 1 << 13;
+const TW_FLAG_START_PAUSED     = 1 << 14;
+
+export function channelIndex(propId, maxTargets, targetId) {
+    if (maxTargets === 65536 && propId >= 0 && propId < 16 && targetId >= 0 && targetId < 65536) {
+        return channelIndex64k(propId, targetId);
+    }
+    return propId * maxTargets + targetId;
+}
+
+function safeCap(val, def, maxAllowed) {
+    const n = val === undefined || val === null ? def : Math.floor(+val);
+    if (!Number.isFinite(n) || n < 0) return clampCapacity(def, maxAllowed);
+    return clampCapacity(Math.min(n, 1048575), maxAllowed);
+}
+
+function parseColor(val) {
+    if (typeof val !== "string") return null;
+    const s = val.trim();
+    if (s[0] === "#") {
+        if (s.length === 4) {
+            const r = parseInt(s[1] + s[1], 16);
+            const g = parseInt(s[2] + s[2], 16);
+            const b = parseInt(s[3] + s[3], 16);
+            if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b];
+            return null;
+        }
+        if (s.length >= 7) {
+            const r = parseInt(s.slice(1, 3), 16);
+            const g = parseInt(s.slice(3, 5), 16);
+            const b = parseInt(s.slice(5, 7), 16);
+            if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b];
+            return null;
+        }
+    }
+    const m = /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)/i.exec(s);
+    if (m) {
+        const r = +m[1], g = +m[2], b = +m[3];
+        if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) return [r, g, b];
+    }
+    return null;
+}
+
+function parseEase(ease, customMap, gsapInstance = null) {
+    if (typeof ease === "number") {
+        return { id: Number.isFinite(ease) ? (ease | 0) : 2, p1: 0, p2: 0 };
+    }
+    if (typeof ease === "function") {
+        // Support built-in tagged eases (ExpoScale, CustomBounce, CustomWiggle) OR arbitrary JS ease fn!
+        if (ease._gsapEaseId !== undefined) {
+            return { id: ease._gsapEaseId, p1: ease._gsapP1 || 0, p2: ease._gsapP2 || 0 };
+        }
+        if (gsapInstance) {
+            const id = gsapInstance._registerFunctionEase(ease);
+            if (id > 0) return { id, p1: 0, p2: 0 };
+        }
+        return { id: EASE["power1.out"], p1: 0, p2: 0 };
+    }
+    if (!ease) return { id: EASE["power1.out"], p1: 0, p2: 0 };
+    const key = String(ease).trim();
+    if (customMap.has(key)) return { id: customMap.get(key), p1: 0, p2: 0 };
+    const lower = key.toLowerCase();
+    if (Object.hasOwn(EASE, lower)) return { id: EASE[lower], p1: 0, p2: 0 };
+
+    // Parameterized eases: back.out(2.5), elastic.out(1, 0.3), steps(5), slow(0.7, 0.7, true)
+    const pm = /^([a-z0-9.]+)\(([^)]+)\)$/i.exec(lower);
+    if (pm) {
+        const base = pm[1];
+        const rawArgs = pm[2].split(",").map((v) => v.trim());
+        const nums = rawArgs.map((v) => parseFloat(v));
+        if (base === "slow" && rawArgs[2] === "true") {
+            return {
+                id: EASE["slow.yoyo"],
+                p1: Number.isFinite(nums[0]) ? nums[0] : 0.7,
+                p2: Number.isFinite(nums[1]) ? nums[1] : 0.7,
+            };
+        }
+        if (Object.hasOwn(EASE, base)) {
+            return {
+                id: EASE[base],
+                p1: Number.isFinite(nums[0]) ? nums[0] : 0,
+                p2: Number.isFinite(nums[1]) ? nums[1] : 0,
+            };
+        }
+    }
+    return { id: EASE["power1.out"], p1: 0, p2: 0 };
+}
+
+function resolveNumericSpec(spec, curVal, index, target, list) {
+    let raw = typeof spec === "function" ? spec(index, target, list) : spec;
+    if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+    if (typeof raw === "string") {
+        const s = raw.trim();
+        if (s.startsWith("+=")) {
+            const d = parseFloat(s.slice(2));
+            return Number.isFinite(d) ? curVal + d : null;
+        }
+        if (s.startsWith("-=")) {
+            const d = parseFloat(s.slice(2));
+            return Number.isFinite(d) ? curVal - d : null;
+        }
+        const n = parseFloat(s);
+        return Number.isFinite(n) ? n : null;
+    }
+    return null;
+}
+
+/**
+ * Extract deduplicated built-in WASM channel props (max 16) + any arbitrary JS object props.
+ */
+function extractProps(vars, target = null, index = 0, list = null, curReader = null) {
+    const map = new Map();
+    const extraJs = [];
+    let colorKind = 0; // 0 = backgroundColor, 1 = color
+    if (!vars || typeof vars !== "object") return { props: [], extraJs, colorKind };
+
+    for (const k of Object.keys(vars)) {
+        if (RESERVED_VARS.has(k)) continue;
+        const raw = vars[k];
+        if (k === "scale") {
+            const cur = curReader ? curReader(PROP.scaleX) : (target && typeof target.scaleX === "number" ? target.scaleX : 1);
+            const v = resolveNumericSpec(raw, cur, index, target, list);
+            if (v !== null) {
+                map.set(PROP.scaleX, v);
+                map.set(PROP.scaleY, v);
+            }
+        } else if (k === "backgroundColor" || k === "color") {
+            const val = typeof raw === "function" ? raw(index, target, list) : raw;
+            const rgb = parseColor(val);
+            if (rgb) {
+                map.set(PROP.colorR, rgb[0]);
+                map.set(PROP.colorG, rgb[1]);
+                map.set(PROP.colorB, rgb[2]);
+                colorKind = (k === "color") ? 1 : 0;
+            }
+        } else if (Object.hasOwn(PROP, k)) {
+            const pid = PROP[k];
+            const cur = curReader ? curReader(pid) : (target && typeof target[k] === "number" ? target[k] : 0);
+            const v = resolveNumericSpec(raw, cur, index, target, list);
+            if (v !== null) map.set(pid, v);
+        } else if (target && typeof target === "object" && !isDOMElement(target)) {
+            // Support arbitrary numeric properties on plain JS objects (e.g. obj.val, obj.progress)
+            const cur = typeof target[k] === "number" && Number.isFinite(target[k]) ? target[k] : 0;
+            const v = resolveNumericSpec(raw, cur, index, target, list);
+            if (v !== null) extraJs.push([k, v]);
+        }
+    }
+    return { props: Array.from(map.entries()), extraJs, colorKind };
+}
+
+function parseStaggerConfig(stagger, customEases, gsapInstance) {
+    let stEach = 0, stAmount = 0, stFrom = 0, stFromIdx = 0;
+    let gRows = 0, gCols = 0, stAxis = 0, stEase = 0, stEaseP1 = 0, stEaseP2 = 0;
+
+    if (typeof stagger === "number" && Number.isFinite(stagger)) {
+        stEach = stagger;
+    } else if (stagger && typeof stagger === "object") {
+        stEach = Number.isFinite(+stagger.each) ? +stagger.each : 0;
+        stAmount = Number.isFinite(+stagger.amount) ? +stagger.amount : 0;
+        if (typeof stagger.from === "number" && Number.isFinite(stagger.from)) {
+            stFrom = 5; // explicit numeric index
+            stFromIdx = Math.max(0, Math.floor(stagger.from));
+        } else if (typeof stagger.from === "string" && Object.hasOwn(STAGGER_FROM, stagger.from)) {
+            stFrom = STAGGER_FROM[stagger.from];
+        }
+        if (Array.isArray(stagger.grid)) {
+            gRows = Math.max(0, stagger.grid[0] | 0);
+            gCols = Math.max(0, stagger.grid[1] | 0);
+        }
+        if (stagger.axis === "x") stAxis = 1;
+        else if (stagger.axis === "y") stAxis = 2;
+        if (stagger.ease) {
+            const pe = parseEase(stagger.ease, customEases, gsapInstance);
+            stEase = pe.id;
+            stEaseP1 = pe.p1;
+            stEaseP2 = pe.p2;
+        }
+    }
+    return { stEach, stAmount, stFrom, stFromIdx, gRows, gCols, stAxis, stEase, stEaseP1, stEaseP2 };
+}
+
+function isDOMElement(obj) {
+    return obj && typeof obj === "object" && typeof obj.nodeType === "number" && obj.style !== undefined;
+}
+
+class TweenHandle {
+    constructor(gsap, handles) {
+        this._gsap = gsap;
+        this._handles = Array.isArray(handles) ? handles : (handles ? [handles] : []);
+        this._h = this._handles.length > 0 ? this._handles[this._handles.length - 1] : 0;
+    }
+    pause() {
+        const w = this._gsap._w;
+        for (const h of this._handles) w.wasm_tween_pause(h);
+        return this;
+    }
+    play() {
+        const w = this._gsap._w;
+        for (const h of this._handles) w.wasm_tween_play(h);
+        return this;
+    }
+    resume() {
+        const w = this._gsap._w;
+        for (const h of this._handles) w.wasm_tween_resume(h);
+        return this;
+    }
+    reverse() {
+        const w = this._gsap._w;
+        for (const h of this._handles) w.wasm_tween_reverse(h);
+        return this;
+    }
+    restart() {
+        const w = this._gsap._w;
+        for (const h of this._handles) w.wasm_tween_restart(h);
+        this._gsap._syncDirty(true, true, true);
+        return this;
+    }
+    seek(t) {
+        if (!Number.isFinite(t)) return this;
+        const w = this._gsap._w;
+        for (const h of this._handles) w.wasm_tween_seek(h, t);
+        this._gsap._syncDirty(true, true, true);
+        this._gsap._syncJsPropDrivers();
+        return this;
+    }
+    progress(p) {
+        const w = this._gsap._w;
+        if (p === undefined) return this._h ? w.wasm_tween_get_progress(this._h) : 0;
+        if (!Number.isFinite(p)) return this;
+        for (const h of this._handles) w.wasm_tween_progress(h, p);
+        this._gsap._syncDirty(true, true, true);
+        this._gsap._syncJsPropDrivers();
+        return this;
+    }
+    timeScale(ts) {
+        const w = this._gsap._w;
+        if (ts === undefined) return this._h ? w.wasm_tween_get_timescale(this._h) : 1;
+        if (!Number.isFinite(ts) || ts <= 0) return this;
+        for (const h of this._handles) w.wasm_tween_set_timescale(h, ts);
+        return this;
+    }
+    kill() {
+        const w = this._gsap._w;
+        for (const h of this._handles) {
+            w.wasm_tween_kill(h);
+            this._gsap._callbacks.delete(h);
+            this._gsap._jsPropDrivers.delete(h);
+        }
+        return this;
+    }
+}
+
+class TimelineHandle {
+    constructor(gsap, handle, defaults = null) {
+        this._gsap = gsap;
+        this._h = handle;
+        this._defaults = defaults && typeof defaults === "object" ? { ...defaults } : null;
+        this._lastStart = 0;
+        this._lastDur = 0;
+    }
+    _mergeDefaults(vars) {
+        if (!this._defaults) return vars || {};
+        return { ...this._defaults, ...(vars || {}) };
+    }
+    _resolvePosition(position) {
+        if (position === undefined || position === null) return { hasPos: 0, pos: 0 };
+        const dur = this._gsap._w.wasm_timeline_duration(this._h);
+        if (typeof position === "number") {
+            return Number.isFinite(position) ? { hasPos: 1, pos: Math.max(0, position) } : { hasPos: 0, pos: 0 };
+        }
+        const s = String(position).trim();
+        if (s === "<") return { hasPos: 1, pos: this._lastStart };
+        if (s === ">") return { hasPos: 1, pos: dur };
+
+        // Relative to timeline end: +=0.5, -=0.5, +=50%, -=25%
+        const relEnd = /^([+-])=(\d*\.?\d+)(%)?$/.exec(s);
+        if (relEnd) {
+            const sign = relEnd[1] === "-" ? -1 : 1;
+            const num = parseFloat(relEnd[2]);
+            const off = relEnd[3] ? (num / 100) * (this._lastDur || dur) : num;
+            return { hasPos: 1, pos: Math.max(0, dur + sign * off) };
+        }
+
+        // Relative to previous child start (<) or end (>): <+=0.2, <-=0.2, <0.2, <-0.2, <50%, >+=0.2, >-=0.2
+        const relPrev = /^([<>])([+-]=?)?(-?\d*\.?\d+)(%)?$/.exec(s);
+        if (relPrev) {
+            const base = relPrev[1] === "<" ? this._lastStart : dur;
+            const op = relPrev[2] || "";
+            const sign = op.startsWith("-") ? -1 : 1;
+            const num = parseFloat(relPrev[3]);
+            const off = relPrev[4] ? (num / 100) * (this._lastDur || dur) : num;
+            if (Number.isFinite(off)) {
+                return { hasPos: 1, pos: Math.max(0, base + sign * off) };
+            }
+        }
+
+        // Label or label+=offset / label-=offset
+        const lm = /^([^+\-=]+)([+-]=\d*\.?\d+)?$/.exec(s);
+        if (lm) {
+            const ltime = this._gsap._getLabelTime(this._h, lm[1].trim());
+            if (ltime >= 0) {
+                let off = 0;
+                if (lm[2]) {
+                    const n = parseFloat(lm[2].slice(2));
+                    off = lm[2].startsWith("-=") ? -n : n;
+                }
+                return { hasPos: 1, pos: Math.max(0, ltime + off) };
+            }
+        }
+        return { hasPos: 0, pos: 0 };
+    }
+    to(targets, vars, position) {
+        const merged = this._mergeDefaults(vars);
+        const { hasPos, pos } = this._resolvePosition(position);
+        const start = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
+        this._lastStart = start;
+        this._lastDur = merged.duration !== undefined ? +merged.duration : 0.5;
+        this._gsap._createTweens(targets, null, merged, 0, this._h, 1, start);
+        return this;
+    }
+    from(targets, vars, position) {
+        const merged = this._mergeDefaults(vars);
+        const { hasPos, pos } = this._resolvePosition(position);
+        const start = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
+        this._lastStart = start;
+        this._lastDur = merged.duration !== undefined ? +merged.duration : 0.5;
+        this._gsap._createTweens(targets, merged, merged, TW_FLAG_FROM, this._h, 1, start);
+        return this;
+    }
+    fromTo(targets, fromVars, toVars, position) {
+        const mergedTo = this._mergeDefaults(toVars);
+        const { hasPos, pos } = this._resolvePosition(position);
+        const start = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
+        this._lastStart = start;
+        this._lastDur = mergedTo.duration !== undefined ? +mergedTo.duration : 0.5;
+        this._gsap._createTweens(targets, fromVars, mergedTo, TW_FLAG_FROM_TO, this._h, 1, start);
+        return this;
+    }
+    set(targets, vars, position) {
+        return this.to(targets, { ...vars, duration: 0 }, position);
+    }
+    addLabel(name, position) {
+        const { hasPos, pos } = this._resolvePosition(position);
+        const t = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
+        this._gsap._addLabel(this._h, name, t);
+        return this;
+    }
+    add(child, position) {
+        const { hasPos, pos } = this._resolvePosition(position);
+        const start = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
+        this._lastStart = start;
+        if (typeof child === "string") {
+            this._gsap._addLabel(this._h, child, start);
+        } else if (typeof child === "function") {
+            return this.call(child, [], start);
+        } else if (child instanceof TimelineHandle) {
+            this._lastDur = child.duration();
+            this._gsap._w.wasm_timeline_reparent(child._h, this._h, start, 1);
+        } else if (child instanceof TweenHandle) {
+            for (const h of child._handles) {
+                this._gsap._w.wasm_tween_reparent(h, this._h, start, 1);
+            }
+        }
+        return this;
+    }
+    call(fn, params = [], position) {
+        if (typeof fn !== "function") return this;
+        const { hasPos, pos } = this._resolvePosition(position);
+        const start = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
+        this._lastStart = start;
+        this._lastDur = 0;
+        const h = this._gsap._w.wasm_tween_begin(
+            0xFFFFFFFF, this._h, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0, CB_COMPLETE, (1 << 9)
+        );
+        if (h) {
+            this._gsap._callbacks.set(h, { onComplete: () => fn(...params) });
+            this._gsap._w.wasm_tween_commit(h, start, 1);
+        }
+        return this;
+    }
+    duration() { return this._gsap._w.wasm_timeline_duration(this._h); }
+    play() { this._gsap._w.wasm_timeline_play(this._h); return this; }
+    pause() { this._gsap._w.wasm_timeline_pause(this._h); return this; }
+    reverse() { this._gsap._w.wasm_timeline_reverse(this._h); return this; }
+    restart() {
+        this._gsap._w.wasm_timeline_restart(this._h);
+        this._gsap._syncDirty(true, true, true);
+        return this;
+    }
+    seek(t) {
+        if (!Number.isFinite(t)) return this;
+        this._gsap._w.wasm_timeline_seek(this._h, t);
+        this._gsap._syncDirty(true, true, true);
+        return this;
+    }
+    progress(p) {
+        if (p === undefined) return this._gsap._w.wasm_timeline_get_progress(this._h);
+        if (!Number.isFinite(p)) return this;
+        this._gsap._w.wasm_timeline_progress(this._h, p);
+        this._gsap._syncDirty(true, true, true);
+        return this;
+    }
+    timeScale(ts) {
+        if (ts === undefined) return this._gsap._w.wasm_timeline_get_timescale(this._h);
+        if (!Number.isFinite(ts) || ts <= 0) return this;
+        this._gsap._w.wasm_timeline_set_timescale(this._h, ts);
+        return this;
+    }
+    kill() {
+        this._gsap._w.wasm_timeline_kill(this._h);
+        this._gsap._callbacks.delete(this._h);
+        return this;
+    }
+}
+
+/**
+ * Zero-copy Data-Oriented Target Group backed directly by WASM SoA Float64Arrays.
+ */
+class TargetGroup {
+    constructor(gsap, firstTarget, count) {
+        this._gsap = gsap;
+        this.firstTarget = firstTarget;
+        this.count = count;
+        this._refreshViews();
+    }
+
+    _refreshViews() {
+        const g = this._gsap;
+        const f = this.firstTarget;
+        const c = this.count;
+        const mt = g._maxTargets;
+        const ch = g._channelsView;
+        this.x = ch.subarray(0 * mt + f, 0 * mt + f + c);
+        this.y = ch.subarray(1 * mt + f, 1 * mt + f + c);
+        this.z = ch.subarray(2 * mt + f, 2 * mt + f + c);
+        this.scaleX = ch.subarray(3 * mt + f, 3 * mt + f + c);
+        this.scaleY = ch.subarray(4 * mt + f, 4 * mt + f + c);
+        this.rotation = ch.subarray(5 * mt + f, 5 * mt + f + c);
+        this.opacity = ch.subarray(10 * mt + f, 10 * mt + f + c);
+        this.colorR = ch.subarray(13 * mt + f, 13 * mt + f + c);
+        this.colorG = ch.subarray(14 * mt + f, 14 * mt + f + c);
+        this.colorB = ch.subarray(15 * mt + f, 15 * mt + f + c);
+    }
+
+    /**
+     * Animate ALL `count` targets in ONE SINGLE WASM call (SIMD128 vectorized for both uniform & staggered!).
+     */
+    to(vars) {
+        const g = this._gsap;
+        g._ensureViews();
+        const { props } = extractProps(vars);
+        if (props.length === 0) return 0;
+
+        const pIds = g._scratchPropIds;
+        const pVals = g._scratchPropVals;
+        for (let i = 0; i < props.length; i++) {
+            pIds[i] = props[i][0];
+            pVals[i] = props[i][1];
+        }
+
+        const ease = parseEase(vars.ease, g._customEases, g);
+        const duration = vars.duration !== undefined ? +vars.duration : 0.5;
+        const delay = vars.delay !== undefined ? +vars.delay : 0;
+        const repeat = vars.repeat !== undefined ? (vars.repeat | 0) : 0;
+        const yoyo = vars.yoyo ? 1 : 0;
+        const ovKey = vars.overwrite !== undefined ? String(vars.overwrite) : "none";
+        const ov = Object.hasOwn(OVERWRITE_MAP, ovKey) ? OVERWRITE_MAP[ovKey] : 0;
+
+        const st = parseStaggerConfig(vars.stagger, g._customEases, g);
+
+        return g._w.wasm_to_bulk_ex(
+            this.firstTarget, this.count,
+            g._scratchPropIdsPtr, g._scratchPropValsPtr, props.length,
+            duration, delay, ease.id, ease.p1, ease.p2,
+            repeat, yoyo, ov,
+            st.stEach, st.stAmount, st.stFrom, st.stFromIdx,
+            st.gRows, st.gCols, st.stAxis,
+            st.stEase, st.stEaseP1, st.stEaseP2
+        );
+    }
+}
+
+export class GsapWasm {
+    constructor(instance, config = {}) {
+        this._w = instance.exports;
+        this._memory = instance.exports.memory;
+        this._maxTargets   = safeCap(config.maxTargets, 65536, 262144);
+        this._maxTweens    = safeCap(config.maxTweens, 65536, 524288);
+        this._maxTimelines = safeCap(config.maxTimelines, 1024, 65536);
+        this._maxEvents    = safeCap(config.maxEvents, 8192, 65536);
+
+        const ok = this._w.wasm_init(
+            this._maxTargets, this._maxTweens, this._maxTimelines, this._maxEvents
+        );
+        if (!ok) throw new Error("GsapWasm: wasm_init failed (out of memory)");
+
+        // Reusable WASM scratch buffers (16 prop IDs, 16 prop vals, 8192-byte string/LUT/SVG scratch)
+        this._scratchPropIdsPtr = this._w.wasm_alloc(16 * 4);
+        this._scratchPropValsPtr = this._w.wasm_alloc(16 * 8);
+        this._scratchBytesPtr = this._w.wasm_alloc(8192);
+
+        this._targetMap = new WeakMap();
+        this._jsTargets = new Array(this._maxTargets);
+        this._jsTargetCount = 0;
+        this._domBatcher = new DOMBatcher(this._maxTargets);
+        this._callbacks = new Map();
+        this._jsPropDrivers = new Map();
+        this._customEases = new Map();
+        this._fnEaseCache = new WeakMap();
+        this._groups = [];
+        this._rafId = null;
+        this._lastTs = 0;
+        this._tickerListeners = new Set();
+        this._tickerTime = 0;
+        this._tickerFrame = 0;
+        this._tickerFps = 60;
+        this._registeredPlugins = new Set();
+        this._activeContext = null;
+
+        this._refreshMemoryViews();
+
+        const self = this;
+        this.ticker = {
+            add(fn) { if (typeof fn === "function") self._tickerListeners.add(fn); return fn; },
+            remove(fn) { self._tickerListeners.delete(fn); },
+            fps(val) { if (Number.isFinite(val) && val > 0) self._tickerFps = val; return self._tickerFps; },
+            lagSmoothing() {},
+            get time() { return self._tickerTime; },
+            get frame() { return self._tickerFrame; },
+        };
+    }
+
+    _refreshMemoryViews() {
+        const buf = this._memory.buffer;
+        const mt = this._maxTargets;
+        const chPtr = this._w.wasm_channels_ptr();
+        this._channelsView = new Float64Array(buf, chPtr, 16 * mt);
+        // Cache all 16 channel subarrays once (eliminates per-frame subarray allocations!)
+        this._ch = new Array(16);
+        for (let p = 0; p < 16; p++) {
+            this._ch[p] = this._channelsView.subarray(p * mt, (p + 1) * mt);
+        }
+        this._dirtyListView = new Uint32Array(buf, this._w.wasm_dirty_list_ptr(), mt);
+        this._dirtyMaskView = new Uint16Array(buf, this._w.wasm_dirty_mask_ptr(), mt);
+        this._eventsView = new Uint32Array(buf, this._w.wasm_events_ptr(), this._maxEvents * 2);
+        this._matrixScratchView = new Float64Array(buf, this._w.wasm_matrix_scratch_ptr(), 16);
+        this._scratchPropIds = new Uint32Array(buf, this._scratchPropIdsPtr, 16);
+        this._scratchPropVals = new Float64Array(buf, this._scratchPropValsPtr, 16);
+        this._scratchBytes = new Uint8Array(buf, this._scratchBytesPtr, 8192);
+        this._scratchDoubles = new Float64Array(buf, this._scratchBytesPtr, 1024);
+        for (const grp of this._groups) grp._refreshViews();
+    }
+
+    _ensureViews() {
+        if (this._channelsView.buffer !== this._memory.buffer) {
+            this._refreshMemoryViews();
+        }
+    }
+
+    _writeCString(str) {
+        this._ensureViews();
+        const s = typeof str === "string" ? str : String(str ?? "");
+        const encoded = TEXT_ENCODER.encode(s);
+        const safeLen = boundedCStringLen(Math.min(encoded.length, 1000000));
+        this._scratchBytes.set(encoded.subarray(0, safeLen), 0);
+        this._scratchBytes[safeLen] = 0;
+        return this._scratchBytesPtr;
+    }
+
+    _registerFunctionEase(fn) {
+        const cached = this._fnEaseCache.get(fn);
+        if (cached !== undefined) return cached;
+        this._ensureViews();
+        const buf = this._scratchDoubles;
+        for (let i = 0; i <= 256; i++) {
+            const v = +fn(i / 256);
+            buf[i] = Number.isFinite(v) ? v : i / 256;
+        }
+        const id = this._w.wasm_register_ease_lut(this._scratchBytesPtr);
+        if (id > 0) this._fnEaseCache.set(fn, id);
+        return id;
+    }
+
+    _syncJsObjectToWasm(obj, tid) {
+        const ch = this._ch;
+        for (let p = 0; p < 16; p++) {
+            const v = obj[PROP_NAMES[p]];
+            if (typeof v === "number" && Number.isFinite(v)) {
+                ch[p][tid] = v;
+            }
+        }
+    }
+
+    _ensureTarget(obj, syncExisting = false) {
+        this._ensureViews();
+        if (typeof obj === "number") {
+            if (!Number.isInteger(obj) || obj < 0 || obj >= this._maxTargets) {
+                throw new RangeError(`GsapWasm: target ID out of range (${obj})`);
+            }
+            return obj;
+        }
+        if (!obj || typeof obj !== "object") {
+            throw new TypeError("GsapWasm: target must be an object, DOM element, or target ID");
+        }
+        let tid = this._targetMap.get(obj);
+        if (tid !== undefined) {
+            if (syncExisting && !isDOMElement(obj)) {
+                this._syncJsObjectToWasm(obj, tid);
+            }
+            return tid;
+        }
+
+        tid = this._w.wasm_target_create();
+        if (tid === 0xFFFFFFFF) throw new Error("GsapWasm: target pool exhausted");
+        this._targetMap.set(obj, tid);
+
+        if (isDOMElement(obj)) {
+            this._domBatcher.register(tid, obj);
+        } else {
+            this._jsTargets[tid] = obj;
+            this._jsTargetCount++;
+            this._syncJsObjectToWasm(obj, tid);
+        }
+        return tid;
+    }
+
+    registerPlugin(...plugins) {
+        for (const p of plugins) if (p) this._registeredPlugins.add(p);
+    }
+
+    createTargetGroup(count) {
+        this._ensureViews();
+        const first = this._w.wasm_targets_create_bulk(count);
+        if (first === 0xFFFFFFFF) throw new Error("GsapWasm: bulk target allocation failed");
+        const grp = new TargetGroup(this, first, count);
+        this._groups.push(grp);
+        return grp;
+    }
+
+    registerDOMGroup(elements) {
+        this._ensureViews();
+        const first = this._w.wasm_targets_create_bulk(elements.length);
+        if (first === 0xFFFFFFFF) throw new Error("GsapWasm: DOM group allocation failed");
+        for (let i = 0; i < elements.length; i++) {
+            this._targetMap.set(elements[i], first + i);
+            this._domBatcher.register(first + i, elements[i]);
+        }
+        const grp = new TargetGroup(this, first, elements.length);
+        this._groups.push(grp);
+        return grp;
+    }
+
+    registerEase(name, svgPath) {
+        this._ensureViews();
+        const ptr = this._writeCString(svgPath);
+        const id = this._w.wasm_register_ease_svg(ptr);
+        if (id > 0) this._customEases.set(name, id);
+        return id;
+    }
+
+    registerMotionPath(cubicSegments) {
+        this._ensureViews();
+        if (!Array.isArray(cubicSegments) || cubicSegments.length === 0 || cubicSegments.length > 32) {
+            return 0;
+        }
+        const segCount = cubicSegments.length;
+        const buf = this._scratchDoubles;
+        for (let i = 0; i < segCount; i++) {
+            const s = cubicSegments[i];
+            for (let k = 0; k < 8; k++) buf[i * 8 + k] = s[k];
+        }
+        return this._w.wasm_register_motionpath(this._scratchBytesPtr, segCount);
+    }
+
+    _addLabel(tlHandle, name, time) {
+        const ptr = this._writeCString(name);
+        return this._w.wasm_timeline_add_label(tlHandle, ptr, time);
+    }
+
+    _getLabelTime(tlHandle, name) {
+        const ptr = this._writeCString(name);
+        return this._w.wasm_timeline_get_label(tlHandle, ptr);
+    }
+
+    _syncJsPropDrivers() {
+        if (this._jsPropDrivers.size === 0) return;
+        const w = this._w;
+        for (const [h, drv] of this._jsPropDrivers.entries()) {
+            if (!w.wasm_tween_is_valid(h)) {
+                this._jsPropDrivers.delete(h);
+                continue;
+            }
+            const p = w.wasm_tween_get_progress(h);
+            const r = w.wasm_ease_eval(drv.easeId, p, drv.easeP1, drv.easeP2);
+            for (const item of drv.items) {
+                item.target[item.key] = item.start + (item.end - item.start) * r;
+            }
+        }
+    }
+
+    _createTweens(targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride) {
+        this._ensureViews();
+        const vars = toVars || {};
+        let list;
+        if (typeof targets === "string" && typeof document !== "undefined") {
+            list = Array.from(document.querySelectorAll(targets));
+        } else if (Array.isArray(targets)) {
+            list = targets;
+        } else if (targets !== null && targets !== undefined) {
+            list = [targets];
+        } else {
+            return new TweenHandle(this, []);
+        }
+        if (list.length === 0) return new TweenHandle(this, []);
+        if (this._activeContext && this._activeContext._snapshot) {
+            this._activeContext._snapshot(list);
+        }
+
+        const ease = parseEase(vars.ease, this._customEases, this);
+        const duration = vars.duration !== undefined ? +vars.duration : 0.5;
+        const baseDelay = vars.delay !== undefined ? +vars.delay : 0;
+        const repeat = vars.repeat !== undefined ? (vars.repeat | 0) : 0;
+        const repeatDelay = vars.repeatDelay !== undefined ? +vars.repeatDelay : 0;
+        const yoyo = vars.yoyo ? 1 : 0;
+        const ovKey = vars.overwrite !== undefined ? String(vars.overwrite) : "none";
+        const ov = Object.hasOwn(OVERWRITE_MAP, ovKey) ? OVERWRITE_MAP[ovKey] : 0;
+
+        let extraFlags = modeFlags;
+        if (vars.paused) extraFlags |= TW_FLAG_START_PAUSED;
+        if (vars.reversed) extraFlags |= TW_FLAG_REVERSED;
+        const isFromLike = (modeFlags & (TW_FLAG_FROM | TW_FLAG_FROM_TO)) !== 0;
+        if (vars.immediateRender === true || (isFromLike && vars.immediateRender !== false)) {
+            extraFlags |= TW_FLAG_IMMEDIATE_RENDER;
+        }
+
+        let cbFlags = 0;
+        if (vars.onStart) cbFlags |= CB_START;
+        if (vars.onUpdate) cbFlags |= CB_UPDATE;
+        if (vars.onRepeat) cbFlags |= CB_REPEAT;
+        if (vars.onComplete) cbFlags |= CB_COMPLETE;
+
+        // Fast bulk path for plain gsap.to(arrayOfObjs, simpleVars) (Agent 4 #5 optimization!)
+        const hasFnOrRelVal = Object.keys(vars).some((k) => {
+            if (RESERVED_VARS.has(k)) return false;
+            const v = vars[k];
+            return typeof v === "function" || (typeof v === "string" && (v.startsWith("+=") || v.startsWith("-=")));
+        });
+        const canBulkRoute = (
+            tlHandle === 0 && modeFlags === 0 && list.length >= 16 &&
+            !vars.paused && !vars.reversed && !vars.immediateRender &&
+            !cbFlags && !vars.snap && !vars.physics2D && !vars.motionPath && !vars.morphSVG &&
+            !vars.scrollTrigger && repeatDelay === 0 && !hasFnOrRelVal
+        );
+        if (canBulkRoute) {
+            const firstObj = list[0];
+            if (firstObj && typeof firstObj === "object" && !this._targetMap.has(firstObj)) {
+                const { props, extraJs, colorKind } = extractProps(vars, firstObj, 0, list);
+                if (props.length > 0 && extraJs.length === 0) {
+                    const allNew = list.every((el) => el && typeof el === "object" && !this._targetMap.has(el));
+                    if (allNew) {
+                        const firstTid = this._w.wasm_targets_create_bulk(list.length);
+                        if (firstTid !== 0xFFFFFFFF) {
+                            const ch = this._ch;
+                            for (let i = 0; i < list.length; i++) {
+                                const el = list[i];
+                                const tid = firstTid + i;
+                                this._targetMap.set(el, tid);
+                                if (isDOMElement(el)) {
+                                    this._domBatcher.register(tid, el);
+                                    if (colorKind === 1) this._domBatcher.setColorProp(tid, 1);
+                                } else {
+                                    this._jsTargets[tid] = el;
+                                    this._jsTargetCount++;
+                                    for (let p = 0; p < 16; p++) {
+                                        const v = el[PROP_NAMES[p]];
+                                        if (typeof v === "number" && Number.isFinite(v)) ch[p][tid] = v;
+                                    }
+                                }
+                            }
+                            const pIds = this._scratchPropIds;
+                            const pVals = this._scratchPropVals;
+                            for (let p = 0; p < props.length; p++) {
+                                pIds[p] = props[p][0];
+                                pVals[p] = props[p][1];
+                            }
+                            const st = parseStaggerConfig(vars.stagger, this._customEases, this);
+                            this._w.wasm_to_bulk_ex(
+                                firstTid, list.length,
+                                this._scratchPropIdsPtr, this._scratchPropValsPtr, props.length,
+                                duration, baseDelay, ease.id, ease.p1, ease.p2,
+                                repeat, yoyo, ov,
+                                st.stEach, st.stAmount, st.stFrom, st.stFromIdx,
+                                st.gRows, st.gCols, st.stAxis,
+                                st.stEase, st.stEaseP1, st.stEaseP2
+                            );
+                            const grpHandle = new TweenHandle(this, []);
+                            if (this._activeContext) this._activeContext._track(grpHandle, list);
+                            return grpHandle;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Compute full WASM stagger delays for multi-target tweens (fixes Parity C7 & H4!)
+        let staggerDelays = null;
+        if (list.length > 1 && vars.stagger) {
+            const st = parseStaggerConfig(vars.stagger, this._customEases, this);
+            if (st.stEach !== 0 || st.stAmount !== 0) {
+                const ptr = this._w.wasm_stagger_compute(
+                    list.length, st.stEach, st.stAmount,
+                    st.stFrom, st.stFromIdx, st.gRows, st.gCols, st.stAxis,
+                    st.stEase, st.stEaseP1, st.stEaseP2
+                );
+                if (ptr) {
+                    staggerDelays = new Float64Array(this._memory.buffer, ptr, list.length).slice();
+                }
+            }
+        }
+
+        // Attach callbacks ONCE on the controlling target (last delay) so onStart/onUpdate/onComplete fire ONCE!
+        let cbTargetIdx = 0;
+        if (staggerDelays) {
+            let maxD = -Infinity;
+            for (let i = 0; i < list.length; i++) {
+                if (staggerDelays[i] >= maxD) { maxD = staggerDelays[i]; cbTargetIdx = i; }
+            }
+        } else {
+            cbTargetIdx = list.length - 1;
+        }
+
+        const handles = [];
+        for (let i = 0; i < list.length; i++) {
+            const target = list[i];
+            const tid = this._ensureTarget(target, true);
+            const stOff = staggerDelays ? staggerDelays[i] : 0;
+            const delay = baseDelay + stOff;
+            const myCb = (i === cbTargetIdx) ? cbFlags : 0;
+
+            const h = this._w.wasm_tween_begin(
+                tid, tlHandle, duration, delay,
+                ease.id, ease.p1, ease.p2,
+                repeat, repeatDelay, yoyo, ov, myCb, extraFlags
+            );
+            if (!h) continue;
+            handles.push(h);
+
+            const curReader = (pid) => this._ch[pid][tid];
+            const { props: toProps, extraJs: toExtra, colorKind } = extractProps(vars, target, i, list, curReader);
+            if (colorKind === 1 && isDOMElement(target)) {
+                this._domBatcher.setColorProp(tid, 1);
+            }
+
+            const fromPropsMap = new Map();
+            const fromExtraMap = new Map();
+            if (fromVars) {
+                const fRes = extractProps(fromVars, target, i, list, curReader);
+                for (const [pid, val] of fRes.props) fromPropsMap.set(pid, val);
+                for (const [k, val] of fRes.extraJs) fromExtraMap.set(k, val);
+            }
+
+            for (let p = 0; p < toProps.length; p++) {
+                const pid = toProps[p][0];
+                const toV = toProps[p][1];
+                const fromV = fromPropsMap.has(pid) ? fromPropsMap.get(pid) : toV;
+                this._w.wasm_tween_add_prop(h, pid, fromV, toV);
+            }
+
+            // Arbitrary JS object properties fallback driver synced with WASM tween progress
+            if (toExtra.length > 0) {
+                const items = toExtra.map(([key, toV]) => {
+                    const cur = typeof target[key] === "number" ? target[key] : 0;
+                    if (modeFlags & TW_FLAG_FROM_TO) {
+                        const fv = fromExtraMap.has(key) ? fromExtraMap.get(key) : cur;
+                        if (extraFlags & TW_FLAG_IMMEDIATE_RENDER) target[key] = fv;
+                        return { target, key, start: fv, end: toV };
+                    }
+                    if (modeFlags & TW_FLAG_FROM) {
+                        if (extraFlags & TW_FLAG_IMMEDIATE_RENDER) target[key] = toV;
+                        return { target, key, start: toV, end: cur };
+                    }
+                    if (duration === 0 && tlHandle === 0) target[key] = toV;
+                    return { target, key, start: cur, end: toV };
+                });
+                if (duration > 0 || tlHandle !== 0) {
+                    this._jsPropDrivers.set(h, { easeId: ease.id, easeP1: ease.p1, easeP2: ease.p2, items });
+                }
+            }
+
+            if (vars.snap !== undefined && typeof vars.snap === "number") {
+                this._w.wasm_tween_set_snap(h, vars.snap);
+            }
+            if (vars.physics2D) {
+                const ph = vars.physics2D;
+                const ang = ph.angle ?? 0;
+                const accelAng = ph.accelerationAngle !== undefined ? ph.accelerationAngle : ang;
+                const accel = ph.gravity !== undefined ? 0 : (ph.acceleration ?? 0);
+                this._w.wasm_tween_attach_physics2d(
+                    h, ph.velocity || 0, ang, accel, accelAng, ph.gravity || 0, ph.friction || 0
+                );
+            }
+            if (vars.motionPath) {
+                const mp = vars.motionPath;
+                const pathId = typeof mp === "number" ? mp : mp.pathId;
+                const arSpec = (typeof mp === "object") ? mp.autoRotate : false;
+                const autoRotate = (arSpec === true || typeof arSpec === "number") ? 1 : 0;
+                const arOffset = typeof arSpec === "number" && Number.isFinite(arSpec) ? arSpec : 0;
+                this._w.wasm_tween_attach_motionpath_ex(h, pathId, autoRotate, arOffset);
+            }
+            if (vars.morphSVG && typeof vars.morphSVG === "number") {
+                this._w.wasm_tween_attach_morphsvg(h, vars.morphSVG);
+            }
+
+            if (myCb) {
+                this._callbacks.set(h, {
+                    onStart: vars.onStart,
+                    onUpdate: vars.onUpdate,
+                    onRepeat: vars.onRepeat,
+                    onComplete: vars.onComplete,
+                });
+            }
+
+            const pos = hasPos ? posOverride + stOff : 0;
+            this._w.wasm_tween_commit(h, pos, hasPos);
+        }
+
+        // Immediately flush dirty objects/DOM & events for set(), from(), fromTo() (fixes Parity C1 & H2!)
+        if (tlHandle === 0 && (duration === 0 || (extraFlags & TW_FLAG_IMMEDIATE_RENDER))) {
+            this._syncDirty(true, true, true);
+            if (this._callbacks.size > 0) this._dispatchEvents();
+        }
+
+        const twHandle = new TweenHandle(this, handles);
+
+        // Wire inline scrollTrigger: { ... } directly on gsap.to/from/fromTo (fixes Parity H7!)
+        if (vars.scrollTrigger && this.scrollTrigger) {
+            const stCfg = typeof vars.scrollTrigger === "string"
+                ? { trigger: vars.scrollTrigger, animation: twHandle }
+                : { ...vars.scrollTrigger, animation: twHandle };
+            twHandle.scrollTrigger = this.scrollTrigger.create(stCfg);
+        }
+
+        if (this._activeContext) this._activeContext._track(twHandle, list);
+        return twHandle;
+    }
+
+    to(targets, vars) {
+        return this._createTweens(targets, null, vars, 0, 0, 0, 0);
+    }
+
+    from(targets, vars) {
+        return this._createTweens(targets, vars, vars, TW_FLAG_FROM, 0, 0, 0);
+    }
+
+    fromTo(targets, fromVars, toVars) {
+        return this._createTweens(targets, fromVars, toVars, TW_FLAG_FROM_TO, 0, 0, 0);
+    }
+
+    set(targets, vars) {
+        return this._createTweens(targets, null, { ...vars, duration: 0 }, 0, 0, 0, 0);
+    }
+
+    timeline(vars = {}) {
+        this._ensureViews();
+        let cbFlags = 0;
+        if (vars.onStart) cbFlags |= CB_START;
+        if (vars.onUpdate) cbFlags |= CB_UPDATE;
+        if (vars.onRepeat) cbFlags |= CB_REPEAT;
+        if (vars.onComplete) cbFlags |= CB_COMPLETE;
+
+        const h = this._w.wasm_timeline_create(
+            0, vars.delay || 0, vars.repeat || 0, vars.repeatDelay || 0,
+            vars.yoyo ? 1 : 0, vars.paused ? 1 : 0, cbFlags
+        );
+        if (h && vars.reversed) {
+            this._w.wasm_timeline_reverse(h);
+            if (vars.paused) this._w.wasm_timeline_pause(h);
+        }
+        if (cbFlags && h) {
+            this._callbacks.set(h, {
+                onStart: vars.onStart,
+                onUpdate: vars.onUpdate,
+                onRepeat: vars.onRepeat,
+                onComplete: vars.onComplete,
+            });
+        }
+        const tl = new TimelineHandle(this, h, vars.defaults || null);
+        if (vars.scrollTrigger && this.scrollTrigger) {
+            const stCfg = typeof vars.scrollTrigger === "string"
+                ? { trigger: vars.scrollTrigger, animation: tl }
+                : { ...vars.scrollTrigger, animation: tl };
+            tl.scrollTrigger = this.scrollTrigger.create(stCfg);
+        }
+        if (this._activeContext) this._activeContext._track(tl, []);
+        return tl;
+    }
+
+    delayedCall(delay, fn, params = []) {
+        this._ensureViews();
+        const h = this._w.wasm_delayed_call(delay);
+        if (h && fn) {
+            this._callbacks.set(h, { onComplete: () => fn(...params) });
+        }
+        const handle = new TweenHandle(this, h);
+        if (this._activeContext) this._activeContext._track(handle, []);
+        return handle;
+    }
+
+    killTweensOf(targets, propName) {
+        this._ensureViews();
+        const list = Array.isArray(targets) ? targets : [targets];
+        let mask = 0xFFFF;
+        if (typeof propName === "string" && propName.trim().length > 0) {
+            mask = 0;
+            for (const rawPart of propName.split(",")) {
+                const p = rawPart.trim();
+                if (p === "scale") {
+                    mask |= (1 << PROP.scaleX) | (1 << PROP.scaleY);
+                } else if (p === "color" || p === "backgroundColor") {
+                    mask |= (1 << PROP.colorR) | (1 << PROP.colorG) | (1 << PROP.colorB);
+                } else if (Object.hasOwn(PROP, p)) {
+                    mask |= (1 << PROP[p]);
+                }
+            }
+            if (mask === 0) return; // unknown prop name -> don't kill unrelated properties!
+        }
+        for (const t of list) {
+            const tid = typeof t === "number" ? t : this._targetMap.get(t);
+            if (tid !== undefined) this._w.wasm_kill_tweens_of(tid, mask);
+        }
+    }
+
+    quickTo(target, prop, vars = {}) {
+        if (typeof prop !== "string" || !Object.hasOwn(PROP, prop)) {
+            throw new Error(`Unknown quickTo prop: ${prop}`);
+        }
+        const tid = this._ensureTarget(target);
+        const baseVars = Object.assign(Object.create(null), { duration: 0.5, ease: "power3.out", overwrite: "auto" }, vars);
+        return (value) => {
+            baseVars[prop] = value;
+            return this._createTweens(tid, null, baseVars, 0, 0, 0, 0);
+        };
+    }
+
+    evalEase(easeName, p) {
+        this._ensureViews();
+        const e = parseEase(easeName, this._customEases, this);
+        return this._w.wasm_ease_eval(e.id, p, e.p1, e.p2);
+    }
+
+    getMatrix2D(target) {
+        this._ensureViews();
+        const tid = typeof target === "number" ? target : this._targetMap.get(target);
+        if (tid === undefined || tid < 0 || tid >= this._maxTargets) {
+            return [1, 0, 0, 1, 0, 0];
+        }
+        this._w.wasm_compute_matrix2d(tid);
+        return Array.from(this._matrixScratchView.subarray(0, 6));
+    }
+
+    getMatrix3D(target) {
+        this._ensureViews();
+        const tid = typeof target === "number" ? target : this._targetMap.get(target);
+        if (tid === undefined || tid < 0 || tid >= this._maxTargets) {
+            return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+        }
+        this._w.wasm_compute_matrix3d(tid);
+        return Array.from(this._matrixScratchView.subarray(0, 16));
+    }
+
+    _syncDirty(syncObjects = true, syncDOM = true, clearAfter = false) {
+        this._ensureViews();
+        const dirtyCount = this._w.wasm_dirty_count();
+        if (dirtyCount === 0) return;
+
+        const dl = this._dirtyListView;
+        const dm = this._dirtyMaskView;
+        const ch = this._ch;
+
+        if (syncObjects && this._jsTargetCount > 0) {
+            const objs = this._jsTargets;
+            const c0 = ch[0], c1 = ch[1], c2 = ch[2], c3 = ch[3], c4 = ch[4], c5 = ch[5], c10 = ch[10];
+            for (let i = 0; i < dirtyCount; i++) {
+                const tid = dl[i];
+                const obj = objs[tid];
+                if (!obj) continue;
+                const mask = dm[tid];
+                if (mask & 1) obj.x = c0[tid];
+                if (mask & 2) obj.y = c1[tid];
+                if (mask & 4) obj.z = c2[tid];
+                if (mask & 8) obj.scaleX = c3[tid];
+                if (mask & 16) obj.scaleY = c4[tid];
+                if (mask & 32) obj.rotation = c5[tid];
+                if (mask & 1024) obj.opacity = c10[tid];
+                if (mask & 0xFBC0) {
+                    let rem = mask & 0xFBC0;
+                    for (let p = 6; rem !== 0 && p < 16; p++) {
+                        if (rem & (1 << p)) {
+                            obj[PROP_NAMES[p]] = ch[p][tid];
+                            rem &= ~(1 << p);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (syncDOM && this._domBatcher.count > 0) {
+            this._domBatcher.flush(this._channelsView, this._maxTargets, dl, dm, dirtyCount);
+        }
+
+        if (clearAfter) {
+            this._w.wasm_clear_frame_buffers();
+        }
+    }
+
+    _dispatchEvents() {
+        this._ensureViews();
+        const rawCount = this._w.wasm_event_count();
+        const evCount = boundedEventCount(Math.min(rawCount, 1000000), Math.min(this._maxEvents, 1000000));
+        if (evCount === 0) return;
+        const evs = this._eventsView;
+        for (let i = 0; i < evCount; i++) {
+            const h = evs[i * 2];
+            const type = evs[i * 2 + 1];
+            const cb = this._callbacks.get(h);
+            if (!cb) continue;
+            if (type === 1 && cb.onStart) cb.onStart();
+            else if (type === 2 && cb.onUpdate) cb.onUpdate();
+            else if (type === 3 && cb.onRepeat) cb.onRepeat();
+            else if (type === 4 || type === 5) {
+                if (cb.onComplete) cb.onComplete();
+                if (type === 5) this._callbacks.delete(h);
+            }
+        }
+        // Periodic GC of invalidated callback handles (prevents unbounded Map growth!)
+        if (this._callbacks.size > 64) {
+            for (const h of this._callbacks.keys()) {
+                if (!this._w.wasm_tween_is_valid(h) && this._w.wasm_timeline_duration(h) === 0) {
+                    // Check timeline liveness via timescale fallback; keep valid timelines
+                    if (!this._w.wasm_tween_is_valid(h)) this._callbacks.delete(h);
+                }
+            }
+        }
+    }
+
+    /**
+     * Advance entire animation engine by `dt` seconds in ONE WASM call.
+     */
+    tick(dt, { syncObjects = true, syncDOM = true } = {}) {
+        if (!Number.isFinite(dt) || dt < 0 || dt > 1e6) return 0;
+        this._ensureViews();
+        const needDirty = (syncObjects && this._jsTargetCount > 0) || (syncDOM && this._domBatcher.count > 0);
+        this._w.wasm_set_track_dirty(needDirty ? 1 : 0);
+        const dirtyCount = this._w.wasm_tick(dt);
+        this._tickerTime += dt;
+        this._tickerFrame++;
+        if (dirtyCount > 0 && needDirty) {
+            this._syncDirty(syncObjects, syncDOM, false);
+        }
+        if (this._jsPropDrivers.size > 0) {
+            this._syncJsPropDrivers();
+        }
+        if (this._callbacks.size > 0) {
+            this._dispatchEvents();
+        }
+        return dirtyCount;
+    }
+
+    reset() {
+        this._ensureViews();
+        this._w.wasm_reset();
+        this._targetMap = new WeakMap();
+        this._callbacks.clear();
+        this._jsPropDrivers.clear();
+        this._customEases.clear();
+        this._fnEaseCache = new WeakMap();
+        this._jsTargets.fill(undefined);
+        this._jsTargetCount = 0;
+        this._domBatcher = new DOMBatcher(this._maxTargets);
+        this._groups = [];
+        this._tickerTime = 0;
+        this._tickerFrame = 0;
+    }
+
+    get activeCount() {
+        return this._w.wasm_active_count();
+    }
+
+    get hasSimd() {
+        return typeof this._w.wasm_has_simd === "function" && this._w.wasm_has_simd() === 1;
+    }
+
+    startRAF() {
+        if (this._rafId !== null || typeof requestAnimationFrame === "undefined") return;
+        this._lastTs = performance.now();
+        const loop = (now) => {
+            const dt = Math.min(0.1, (now - this._lastTs) / 1000);
+            this._lastTs = now;
+            this.tick(dt);
+            for (const fn of this._tickerListeners) fn(this._tickerTime, dt * 1000, this._tickerFrame);
+            this._rafId = requestAnimationFrame(loop);
+        };
+        this._rafId = requestAnimationFrame(loop);
+    }
+
+    stopRAF() {
+        if (this._rafId !== null && typeof cancelAnimationFrame !== "undefined") {
+            cancelAnimationFrame(this._rafId);
+            this._rafId = null;
+        }
+    }
+}
+
+export { TweenHandle, TimelineHandle, TargetGroup };
+
+export async function createGsapWasm(wasmBytesOrModuleOrUrl, config = {}) {
+    if (wasmBytesOrModuleOrUrl instanceof WebAssembly.Module) {
+        const instance = await WebAssembly.instantiate(wasmBytesOrModuleOrUrl, {});
+        return new GsapWasm(instance, config);
+    }
+    let bytes;
+    if (wasmBytesOrModuleOrUrl instanceof ArrayBuffer || ArrayBuffer.isView(wasmBytesOrModuleOrUrl)) {
+        bytes = wasmBytesOrModuleOrUrl;
+    } else if (typeof wasmBytesOrModuleOrUrl === "string") {
+        const res = await fetch(wasmBytesOrModuleOrUrl);
+        bytes = await res.arrayBuffer();
+    } else {
+        throw new Error("createGsapWasm expects a WebAssembly.Module, URL, Uint8Array, or ArrayBuffer");
+    }
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    return new GsapWasm(instance, config);
+}

@@ -1,0 +1,17 @@
+# Cloned external reference (official greensock/gsap used only for local parity tests & benchmarks)
+ref/
+node_modules/
+
+# Compiled native binaries & object files
+*.o
+*.a
+*.so
+*.dylib
+tests/test_core
+tests/test_core_asan
+bench/bench_native
+
+# TLA+ TLC state directories
+specs/tla/states/
+*.dot
+.DS_Store

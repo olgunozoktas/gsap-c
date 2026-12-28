@@ -1,0 +1,47 @@
+{
+  "name": "gsap-c",
+  "version": "1.0.0",
+  "description": "Formally verified (TLA+/TLC, AnTT, AnTT Polyglot v1.5.0) data-oriented C11 + zero-runtime WebAssembly (Scalar + SIMD128) animation engine inspired by GSAP",
+  "type": "module",
+  "main": "./js/all.js",
+  "exports": {
+    ".": "./js/all.js",
+    "./core": "./js/gsap-wasm.js",
+    "./plugins": "./js/plugins.js",
+    "./scroll-trigger": "./js/scroll-trigger.js",
+    "./dom-batcher": "./js/dom-batcher.js",
+    "./wasm": "./dist/gsap.wasm",
+    "./wasm-simd": "./dist/gsap-simd.wasm"
+  },
+  "files": [
+    "dist/gsap.wasm",
+    "dist/gsap-simd.wasm",
+    "dist/antt-polyglot.sarif",
+    "js/",
+    "include/",
+    "src/",
+    "specs/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "make all",
+    "test:c": "make test",
+    "test:asan": "make asan",
+    "test:wasm": "node tests/test_wasm.mjs",
+    "verify": "./scripts/formal-gate.sh",
+    "bench": "node bench/bench_all.mjs"
+  },
+  "keywords": [
+    "animation",
+    "gsap",
+    "c11",
+    "webassembly",
+    "wasm",
+    "simd128",
+    "formal-verification",
+    "tlaplus",
+    "antt"
+  ],
+  "license": "MIT"
+}

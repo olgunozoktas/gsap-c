@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GSAP-C (C11 + Zero-Runtime WASM SIMD128) vs Official GSAP 3.15.1 — Live Benchmark</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f17;
+      --card: #121826;
+      --border: #233048;
+      --text: #e6edf7;
+      --muted: #8fa3bf;
+      --wasm: #22c55e;
+      --gsap: #f59e0b;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text); padding: 20px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 16px; }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    button, select {
+      background: #1b2538; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 14px; font-size: 14px; cursor: pointer;
+    }
+    button.primary { background: var(--wasm); color: #052e16; font-weight: 700; border: none; }
+    button:hover { filter: brightness(1.1); }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    .metric { background: #0f1522; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .metric .label { font-size: 12px; color: var(--muted); }
+    .metric .val { font-size: 24px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    canvas { width: 100%; height: 420px; background: #060910; border-radius: 10px; border: 1px solid var(--border); display: block; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .b-wasm { background: rgba(34,197,94,.16); color: var(--wasm); }
+    .b-gsap { background: rgba(245,158,11,.16); color: var(--gsap); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+    th { color: var(--muted); font-weight: 600; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.1/dist/gsap.min.js" defer></script>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1 style="margin:0;font-size:22px;">GSAP-C (C11 + Zero-Runtime WASM SIMD128) vs Official GSAP 3.15.1</h1>
+        <div style="color:var(--muted);font-size:13px;margin-top:4px;">
+          TLA+/TLC Verified · AnTT Proved · AnTT Polyglot v1.5.0 Checked · ASan/UBSan Hardened
+        </div>
+      </div>
+      <div class="controls">
+        <select id="mode">
+          <option value="wasm">Motor: GSAP-C (WASM SoA)</option>
+          <option value="gsap">Motor: Official GSAP 3.15.1 (JS)</option>
+        </select>
+        <select id="count">
+          <option value="5000">5,000 Parçacık</option>
+          <option value="15000" selected>15,000 Parçacık</option>
+          <option value="30000">30,000 Parçacık</option>
+        </select>
+        <select id="ease">
+          <option value="power2.out">power2.out</option>
+          <option value="elastic.out">elastic.out</option>
+          <option value="bounce.out">bounce.out</option>
+          <option value="back.out">back.out</option>
+        </select>
+        <button id="restart" class="primary">Dalga Başlat</button>
+        <button id="runBench">Head-to-Head Benchmark Çalıştır</button>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="label">Aktif Motor</div>
+        <div id="mEngine" class="val" style="color:var(--wasm)">GSAP-C WASM</div>
+      </div>
+      <div class="metric">
+        <div class="label">Anlık FPS</div>
+        <div id="mFps" class="val">--</div>
+      </div>
+      <div class="metric">
+        <div class="label">Tick Hesaplama (ms/kare)</div>
+        <div id="mTick" class="val">--</div>
+      </div>
+      <div class="metric">
+        <div class="label">Tween Oluşturma (ms)</div>
+        <div id="mCreate" class="val">--</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <canvas id="stage"></canvas>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 8px 0;font-size:16px;">Tarayıcı İçi Head-to-Head Benchmark Sonuçları</h2>
+      <div id="benchOut" style="color:var(--muted);font-size:13px;">"Head-to-Head Benchmark Çalıştır" butonuna basarak bu tarayıcıda gerçek ölçüm yapabilirsin.</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { createGsapWasm } from "../js/gsap-wasm.js";
+
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+    const modeSel = document.getElementById("mode");
+    const countSel = document.getElementById("count");
+    const easeSel = document.getElementById("ease");
+
+    const mEngine = document.getElementById("mEngine");
+    const mFps = document.getElementById("mFps");
+    const mTick = document.getElementById("mTick");
+    const mCreate = document.getElementById("mCreate");
+    const benchOut = document.getElementById("benchOut");
+
+    let gw = await createGsapWasm("../dist/gsap.wasm", { maxTargets: 65536, maxTweens: 65536 });
+    let grp = null;
+    let jsObjs = [];
+    let jsTween = null;
+    let activeMode = "wasm";
+    let particleCount = 15000;
+    let flip = false;
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.floor(rect.width);
+      canvas.height = Math.floor(rect.height);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function spawnWave() {
+      activeMode = modeSel.value;
+      particleCount = parseInt(countSel.value, 10);
+      const ease = easeSel.value;
+      flip = !flip;
+
+      const W = canvas.width;
+      const H = canvas.height;
+      const cols = Math.ceil(Math.sqrt(particleCount * (W / H)));
+      const rows = Math.ceil(particleCount / cols);
+      const cellW = W / cols;
+      const cellH = H / rows;
+
+      mEngine.textContent = activeMode === "wasm" ? "GSAP-C WASM" : "Official GSAP";
+      mEngine.style.color = activeMode === "wasm" ? "var(--wasm)" : "var(--gsap)";
+
+      if (jsTween) { jsTween.kill(); jsTween = null; }
+      gw.reset();
+
+      const t0 = performance.now();
+      if (activeMode === "wasm") {
+        grp = gw.createTargetGroup(particleCount);
+        for (let i = 0; i < particleCount; i++) {
+          const c = i % cols;
+          const r = (i / cols) | 0;
+          grp.x[i] = flip ? c * cellW : W * 0.5;
+          grp.y[i] = flip ? r * cellH : H * 0.5;
+        }
+        grp.to({
+          x: flip ? W * 0.5 : W - 20,
+          y: flip ? H * 0.5 : H - 20,
+          duration: 1.8,
+          ease,
+          repeat: -1,
+          yoyo: true,
+          stagger: { amount: 0.9, from: "center", grid: [rows, cols] },
+        });
+      } else {
+        jsObjs = new Array(particleCount);
+        for (let i = 0; i < particleCount; i++) {
+          const c = i % cols;
+          const r = (i / cols) | 0;
+          jsObjs[i] = {
+            x: flip ? c * cellW : W * 0.5,
+            y: flip ? r * cellH : H * 0.5,
+          };
+        }
+        window.gsap.ticker.sleep();
+        jsTween = window.gsap.to(jsObjs, {
+          x: flip ? W * 0.5 : W - 20,
+          y: flip ? H * 0.5 : H - 20,
+          duration: 1.8,
+          ease,
+          repeat: -1,
+          yoyo: true,
+          stagger: { amount: 0.9, from: "center", grid: [rows, cols] },
+        });
+      }
+      mCreate.textContent = `${(performance.now() - t0).toFixed(2)} ms`;
+    }
+
+    let lastNow = performance.now();
+    let fpsAccum = 0, fpsFrames = 0, tickAccum = 0, simTime = 0;
+
+    function frame(now) {
+      const dt = Math.min(0.05, (now - lastNow) / 1000);
+      lastNow = now;
+      simTime += dt;
+
+      const t0 = performance.now();
+      if (activeMode === "wasm") {
+        gw.tick(dt, { syncObjects: false, syncDOM: false });
+      } else if (jsTween) {
+        jsTween.totalTime(simTime);
+      }
+      tickAccum += performance.now() - t0;
+
+      ctx.fillStyle = "#060910";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = activeMode === "wasm" ? "#22c55e" : "#f59e0b";
+
+      if (activeMode === "wasm" && grp) {
+        const xs = grp.x, ys = grp.y;
+        for (let i = 0; i < particleCount; i++) {
+          ctx.fillRect(xs[i], ys[i], 2, 2);
+        }
+      } else {
+        for (let i = 0; i < jsObjs.length; i++) {
+          ctx.fillRect(jsObjs[i].x, jsObjs[i].y, 2, 2);
+        }
+      }
+
+      fpsAccum += dt;
+      fpsFrames++;
+      if (fpsAccum >= 0.4) {
+        mFps.textContent = Math.round(fpsFrames / fpsAccum);
+        mTick.textContent = `${(tickAccum / fpsFrames).toFixed(3)} ms`;
+        fpsAccum = 0; fpsFrames = 0; tickAccum = 0;
+      }
+      requestAnimationFrame(frame);
+    }
+
+    async function runBenchmark() {
+      benchOut.textContent = "Benchmark çalışıyor...";
+      await new Promise((r) => setTimeout(r, 30));
+      const rows = [];
+      for (const [N, frames, ease, stagger] of [
+        [10000, 120, "power2.out", false],
+        [30000, 120, "power2.out", false],
+        [30000, 120, "elastic.out", false],
+        [10000, 120, "elastic.out", true],
+      ]) {
+        const dt = 1 / 60;
+        // GSAP
+        window.gsap.globalTimeline.clear();
+        const objs = Array.from({ length: N }, () => ({ x: 0, y: 0, rotation: 0, scaleX: 1 }));
+        const t0J = performance.now();
+        const tw = window.gsap.to(objs, {
+          x: 800, y: 600, rotation: 360, scaleX: 2, duration: 2, ease,
+          ...(stagger ? { stagger: { amount: 1, from: "center", grid: [100, 100] } } : {}),
+        });
+        const jCreate = performance.now() - t0J;
+        const t1J = performance.now();
+        for (let f = 1; f <= frames; f++) tw.totalTime(f * dt);
+        const jTick = performance.now() - t1J;
+        tw.kill();
+
+        // WASM (SIMD128 with scalar fallback)
+        const wasmUrl = "../dist/gsap-simd.wasm";
+        const bw = await createGsapWasm(wasmUrl, { maxTargets: N + 16, maxTweens: N + 16 });
+        const g = bw.createTargetGroup(N);
+        const t0W = performance.now();
+        g.to({
+          x: 800, y: 600, rotation: 360, scaleX: 2, duration: 2, ease,
+          ...(stagger ? { stagger: { amount: 1, from: "center", grid: [100, 100] } } : {}),
+        });
+        const wCreate = performance.now() - t0W;
+        const t1W = performance.now();
+        for (let f = 1; f <= frames; f++) bw.tick(dt, { syncObjects: false, syncDOM: false });
+        const wTick = performance.now() - t1W;
+
+        rows.push({
+          name: `${N.toLocaleString()} hedef · ${ease}${stagger ? " · 2D grid stagger" : ""}`,
+          jTotal: jCreate + jTick, jTick,
+          wTotal: wCreate + wTick, wTick,
+          speedup: (jCreate + jTick) / (wCreate + wTick),
+        });
+      }
+
+      benchOut.textContent = "";
+      const tbl = document.createElement("table");
+      const thead = document.createElement("thead");
+      const htr = document.createElement("tr");
+      for (const label of ["Senaryo (120 kare)", "Official GSAP", "GSAP-C WASM SIMD128", "Hızlanma"]) {
+        const th = document.createElement("th");
+        th.textContent = label;
+        htr.appendChild(th);
+      }
+      thead.appendChild(htr);
+      tbl.appendChild(thead);
+      const tbody = document.createElement("tbody");
+      for (const r of rows) {
+        const tr = document.createElement("tr");
+        const td1 = document.createElement("td"); td1.textContent = r.name;
+        const td2 = document.createElement("td"); td2.textContent = `${r.jTotal.toFixed(1)} ms (tick ${r.jTick.toFixed(1)})`;
+        const td3 = document.createElement("td"); td3.style.color = "var(--wasm)"; td3.style.fontWeight = "700";
+        td3.textContent = `${r.wTotal.toFixed(1)} ms (tick ${r.wTick.toFixed(1)})`;
+        const td4 = document.createElement("td");
+        const badge = document.createElement("span"); badge.className = "badge b-wasm";
+        badge.textContent = `${r.speedup.toFixed(2)}x hızlı`;
+        td4.appendChild(badge);
+        tr.append(td1, td2, td3, td4);
+        tbody.appendChild(tr);
+      }
+      tbl.appendChild(tbody);
+      benchOut.appendChild(tbl);
+    }
+
+    document.getElementById("restart").addEventListener("click", spawnWave);
+    modeSel.addEventListener("change", spawnWave);
+    countSel.addEventListener("change", spawnWave);
+    easeSel.addEventListener("change", spawnWave);
+    document.getElementById("runBench").addEventListener("click", runBenchmark);
+
+    spawnWave();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

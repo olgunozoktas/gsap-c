@@ -1,0 +1,1172 @@
+// Complete GSAP-C Plugin Suite (Zero external dependencies, XSS-safe, Prototype-Pollution hardened)
+// Backed by our formally verified C11 + WASM32 SIMD128 kernel.
+
+import { ScrollTriggerManager } from "./scroll-trigger.js";
+
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder();
+
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+export function isSafeKey(k) {
+    return typeof k === "string" && !UNSAFE_KEYS.has(k);
+}
+
+const EASE_EXPO_SCALE = 35;
+const EASE_CUSTOM_BOUNCE = 36;
+const EASE_CUSTOM_WIGGLE = 37;
+const EASE_CUSTOM_BOUNCE_SQUASH = 38;
+
+const COLOR_PRESETS = Object.assign(Object.create(null), {
+    red: [255, 0, 0], green: [0, 128, 0], blue: [0, 0, 255],
+    white: [255, 255, 255], black: [0, 0, 0], yellow: [255, 255, 0],
+    cyan: [0, 255, 255], magenta: [255, 0, 255], orange: [255, 165, 0],
+    purple: [128, 0, 128], gray: [128, 128, 128], grey: [128, 128, 128],
+    transparent: [0, 0, 0, 0],
+});
+
+function splitColorHelper(v, returnHSL = false) {
+    if (Array.isArray(v)) return v.slice();
+    const s = String(v || "").trim().toLowerCase();
+    let r = 0, g = 0, b = 0, a;
+    if (Object.hasOwn(COLOR_PRESETS, s)) {
+        const c = COLOR_PRESETS[s];
+        r = c[0]; g = c[1]; b = c[2]; a = c[3];
+    } else if (s[0] === "#") {
+        if (s.length === 4 || s.length === 5) {
+            r = parseInt(s[1] + s[1], 16);
+            g = parseInt(s[2] + s[2], 16);
+            b = parseInt(s[3] + s[3], 16);
+            if (s.length === 5) a = parseInt(s[4] + s[4], 16) / 255;
+        } else if (s.length >= 7) {
+            r = parseInt(s.slice(1, 3), 16);
+            g = parseInt(s.slice(3, 5), 16);
+            b = parseInt(s.slice(5, 7), 16);
+            if (s.length >= 9) a = parseInt(s.slice(7, 9), 16) / 255;
+        }
+    } else {
+        const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(s);
+        if (m) {
+            r = +m[1]; g = +m[2]; b = +m[3];
+            if (m[4] !== undefined) a = +m[4];
+        } else {
+            return null;
+        }
+    }
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
+    if (returnHSL) {
+        const rn = r / 255, gn = g / 255, bn = b / 255;
+        const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+        const l = (max + min) * 0.5;
+        let h = 0, sat = 0;
+        if (max !== min) {
+            const d = max - min;
+            sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+            if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+            else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+            else h = ((rn - gn) / d + 4) / 6;
+        }
+        return [Math.round(h * 360), Math.round(sat * 100), Math.round(l * 100)];
+    }
+    return a !== undefined ? [r, g, b, a] : [r, g, b];
+}
+
+function getUnitHelper(v) {
+    if (typeof v !== "string") return "";
+    const m = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(.*)$/i.exec(v.trim());
+    return m ? m[1] : "";
+}
+
+// ============================================================================
+// 1. gsap.utils (backed by WASM math + full GSAP 3.15.1 combinator parity)
+// ============================================================================
+export function createUtils(gsap) {
+    const w = gsap._w;
+    const clamp = (lo, hi, v) => (v === undefined ? (x) => w.wasm_util_clamp(lo, hi, x) : w.wasm_util_clamp(lo, hi, v));
+    const normalize = (lo, hi, v) => (v === undefined ? (x) => w.wasm_util_normalize(lo, hi, x) : w.wasm_util_normalize(lo, hi, v));
+    const mapRange = (inLo, inHi, outLo, outHi, v) =>
+        v === undefined
+            ? (x) => w.wasm_util_map_range(inLo, inHi, outLo, outHi, x)
+            : w.wasm_util_map_range(inLo, inHi, outLo, outHi, v);
+
+    const wrap = (lo, hi, v) => {
+        if (Array.isArray(lo)) {
+            const arr = lo;
+            const fn = (i) => arr.length ? arr[((i % arr.length) + arr.length) % arr.length] : undefined;
+            return hi === undefined ? fn : fn(hi);
+        }
+        return v === undefined ? (x) => w.wasm_util_wrap(lo, hi, x) : w.wasm_util_wrap(lo, hi, v);
+    };
+
+    const wrapYoyo = (lo, hi, v) => {
+        if (Array.isArray(lo)) {
+            const arr = lo;
+            const fn = (i) => {
+                if (arr.length <= 1) return arr[0];
+                const span = arr.length - 1;
+                const two = span * 2;
+                let m = i % two;
+                if (m < 0) m += two;
+                const idx = m <= span ? m : two - m;
+                return arr[idx];
+            };
+            return hi === undefined ? fn : fn(hi);
+        }
+        return v === undefined ? (x) => w.wasm_util_wrap_yoyo(lo, hi, x) : w.wasm_util_wrap_yoyo(lo, hi, v);
+    };
+
+    const interpolate = (a, b, p) => {
+        const makeFn = (start, end) => {
+            if (typeof start === "number" && typeof end === "number") {
+                return (t) => w.wasm_util_interpolate(start, end, t);
+            }
+            if (typeof start === "string" && typeof end === "string") {
+                const c1 = splitColorHelper(start);
+                const c2 = splitColorHelper(end);
+                if (c1 && c2) {
+                    return (t) => {
+                        const r = Math.round(w.wasm_util_interpolate(c1[0], c2[0], t));
+                        const g = Math.round(w.wasm_util_interpolate(c1[1], c2[1], t));
+                        const bl = Math.round(w.wasm_util_interpolate(c1[2], c2[2], t));
+                        const a1 = c1[3] ?? 1, a2 = c2[3] ?? 1;
+                        const al = +(w.wasm_util_interpolate(a1, a2, t)).toFixed(4);
+                        return `rgba(${r},${g},${bl},${al})`;
+                    };
+                }
+                const n1 = parseFloat(start), n2 = parseFloat(end);
+                const u = getUnitHelper(end) || getUnitHelper(start);
+                if (Number.isFinite(n1) && Number.isFinite(n2)) {
+                    return (t) => `${w.wasm_util_interpolate(n1, n2, t)}${u}`;
+                }
+                return (t) => (t < 0.5 ? start : end);
+            }
+            if (Array.isArray(start) && Array.isArray(end)) {
+                const fns = start.map((sv, idx) => makeFn(sv, end[idx] !== undefined ? end[idx] : sv));
+                return (t) => fns.map((f) => f(t));
+            }
+            if (start && end && typeof start === "object" && typeof end === "object") {
+                const keys = Object.keys(end).filter(isSafeKey);
+                const fns = keys.map((k) => [k, makeFn(start[k] !== undefined ? start[k] : end[k], end[k])]);
+                return (t) => {
+                    const out = {};
+                    for (const [k, f] of fns) out[k] = f(t);
+                    return out;
+                };
+            }
+            return (t) => (t < 0.5 ? start : end);
+        };
+        if (Array.isArray(a) && (typeof b === "number" || b === undefined)) {
+            const fn = (t) => {
+                if (a.length === 0) return undefined;
+                if (a.length === 1) return a[0];
+                const scaled = Math.max(0, Math.min(1, t)) * (a.length - 1);
+                const i = Math.min(a.length - 2, Math.floor(scaled));
+                return makeFn(a[i], a[i + 1])(scaled - i);
+            };
+            return b === undefined ? fn : fn(b);
+        }
+        const fn = makeFn(a, b);
+        return p === undefined ? fn : fn(p);
+    };
+
+    const snap = (incOrCfg, v) => {
+        let fn;
+        if (Array.isArray(incOrCfg)) {
+            fn = (x) => {
+                let best = incOrCfg[0], bd = Math.abs(x - best);
+                for (let i = 1; i < incOrCfg.length; i++) {
+                    const d = Math.abs(x - incOrCfg[i]);
+                    if (d < bd) { bd = d; best = incOrCfg[i]; }
+                }
+                return best;
+            };
+        } else if (incOrCfg && typeof incOrCfg === "object") {
+            const radius = Number.isFinite(incOrCfg.radius) ? incOrCfg.radius : Infinity;
+            if (Array.isArray(incOrCfg.values)) {
+                const vals = incOrCfg.values;
+                fn = (x) => {
+                    let best = x, bd = radius;
+                    for (let i = 0; i < vals.length; i++) {
+                        const d = Math.abs(x - vals[i]);
+                        if (d <= bd) { bd = d; best = vals[i]; }
+                    }
+                    return best;
+                };
+            } else {
+                const inc = incOrCfg.increment || 1;
+                fn = (x) => {
+                    const snapped = Math.round(x / inc) * inc;
+                    return Math.abs(x - snapped) <= radius ? snapped : x;
+                };
+            }
+        } else {
+            fn = (x) => (incOrCfg > 0 ? Math.round(x / incOrCfg) * incOrCfg : x);
+        }
+        return v === undefined ? fn : fn(v);
+    };
+
+    const random = (min, max, snapInc, returnFunction) => {
+        if (Array.isArray(min)) {
+            const fn = () => min[(Math.random() * min.length) | 0];
+            return max === true ? fn : fn();
+        }
+        const gen = () => {
+            const r = min + Math.random() * (max - min);
+            return snapInc ? snap(snapInc, r) : r;
+        };
+        if (returnFunction === true || snapInc === true) return gen;
+        return gen();
+    };
+
+    const shuffle = (arr) => {
+        for (let i = arr.length - 1; i > 0; i--) {
+            const j = (Math.random() * (i + 1)) | 0;
+            const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+        }
+        return arr;
+    };
+
+    const pipe = (...fns) => (v) => fns.reduce((acc, fn) => fn(acc), v);
+
+    const unitize = (fn, unit) => (v) => {
+        const u = unit !== undefined ? unit : getUnitHelper(v);
+        return `${fn(parseFloat(v))}${u}`;
+    };
+
+    const toArray = (targets, scope) => {
+        if (targets === null || targets === undefined) return [];
+        if (typeof targets === "string" && typeof document !== "undefined") {
+            const root = (typeof scope === "string" ? document.querySelector(scope) : scope) || document;
+            return Array.from(root.querySelectorAll(targets));
+        }
+        if (Array.isArray(targets)) {
+            const out = [];
+            for (const item of targets) {
+                if (Array.isArray(item) || (item && typeof item === "object" && typeof item[Symbol.iterator] === "function" && typeof item !== "string")) {
+                    out.push(...toArray(item, scope));
+                } else if (typeof item === "string" && typeof document !== "undefined") {
+                    out.push(...toArray(item, scope));
+                } else {
+                    out.push(item);
+                }
+            }
+            return out;
+        }
+        if (typeof targets === "object" && typeof targets[Symbol.iterator] === "function") {
+            return Array.from(targets);
+        }
+        return [targets];
+    };
+
+    const selector = (scope) => (q) => toArray(q, typeof scope === "string" && typeof document !== "undefined" ? document.querySelector(scope) : scope);
+
+    const distribute = (cfg = {}) => {
+        const cache = new Map();
+        return (index, target, list) => {
+            const n = list ? list.length : 1;
+            const base = Number.isFinite(+cfg.base) ? +cfg.base : 0;
+            if (n <= 1) return base;
+            let delays = cache.get(n);
+            if (!delays) {
+                gsap._ensureViews();
+                const each = Number.isFinite(+cfg.each) ? +cfg.each : 0;
+                const amount = Number.isFinite(+cfg.amount) ? +cfg.amount : 0;
+                const fromMap = Object.assign(Object.create(null), { start: 0, end: 1, center: 2, edges: 3, random: 4 });
+                let fromMode = 0, fromIdx = 0;
+                if (typeof cfg.from === "number" && Number.isFinite(cfg.from)) {
+                    fromMode = 5;
+                    fromIdx = Math.max(0, Math.floor(cfg.from));
+                } else if (typeof cfg.from === "string" && Object.hasOwn(fromMap, cfg.from)) {
+                    fromMode = fromMap[cfg.from];
+                }
+                const gRows = Array.isArray(cfg.grid) ? (cfg.grid[0] | 0) : 0;
+                const gCols = Array.isArray(cfg.grid) ? (cfg.grid[1] | 0) : 0;
+                const axis = cfg.axis === "x" ? 1 : (cfg.axis === "y" ? 2 : 0);
+                const ptr = w.wasm_stagger_compute(n, each, amount || (each === 0 ? 1 : 0), fromMode, fromIdx, gRows, gCols, axis, 0, 0, 0);
+                if (ptr) {
+                    const raw = new Float64Array(gsap._memory.buffer, ptr, n);
+                    delays = new Float64Array(n);
+                    const total = (amount !== 0 || each !== 0) ? 1 : 1;
+                    for (let i = 0; i < n; i++) {
+                        let v = raw[i];
+                        if (cfg.ease) {
+                            const maxV = Math.max(...raw) || 1;
+                            v = gsap.evalEase(cfg.ease, v / maxV) * maxV;
+                        }
+                        delays[i] = base + v * total;
+                    }
+                } else {
+                    delays = new Float64Array(n);
+                }
+                cache.set(n, delays);
+            }
+            return delays[Math.min(n - 1, Math.max(0, index | 0))];
+        };
+    };
+
+    const checkPrefix = (prop) => {
+        if (typeof document === "undefined") return prop;
+        const s = document.documentElement?.style;
+        if (!s || prop in s) return prop;
+        const cap = prop[0].toUpperCase() + prop.slice(1);
+        for (const pfx of ["webkit", "Moz", "ms", "O"]) {
+            if ((pfx + cap) in s) return pfx + cap;
+        }
+        return prop;
+    };
+
+    return {
+        clamp, normalize, mapRange, wrap, wrapYoyo, snap, interpolate,
+        random, shuffle, pipe, unitize, toArray, selector, distribute,
+        getUnit: getUnitHelper,
+        splitColor: splitColorHelper,
+        checkPrefix,
+    };
+}
+
+// ============================================================================
+// 2. MorphSVGPlugin (C11 + WASM SIMD128 Bezier subdivision, alignment & fast ASCII formatter!)
+// ============================================================================
+export class MorphSVGPlugin {
+    constructor(gsap) {
+        this._gsap = gsap;
+    }
+
+    create(fromSvg, toSvg, { autoAlign = true } = {}) {
+        const g = this._gsap;
+        g._ensureViews();
+        const w = g._w;
+        const s1Ptr = g._scratchBytesPtr;
+        const s2Ptr = g._scratchBytesPtr + 4096;
+        const bytes = g._scratchBytes;
+
+        const enc1 = TEXT_ENCODER.encode(String(fromSvg ?? ""));
+        const len1 = Math.min(enc1.length, 4095);
+        bytes.set(enc1.subarray(0, len1), 0);
+        bytes[len1] = 0;
+
+        const enc2 = TEXT_ENCODER.encode(String(toSvg ?? ""));
+        const len2 = Math.min(enc2.length, 4095);
+        bytes.set(enc2.subarray(0, len2), 4096);
+        bytes[4096 + len2] = 0;
+
+        const id = w.wasm_morph_create(s1Ptr, s2Ptr, autoAlign ? 1 : 0);
+        if (!id) throw new Error("MorphSVG: failed to parse or register SVG shapes");
+
+        const segCount = w.wasm_morph_seg_count(id);
+        const closed = w.wasm_morph_is_closed(id) === 1;
+        const outPtr = w.wasm_morph_out_ptr(id);
+
+        return {
+            id,
+            segCount,
+            closed,
+            eval(ratio) {
+                g._ensureViews();
+                w.wasm_morph_eval(id, ratio);
+                return new Float64Array(g._memory.buffer, outPtr, segCount * 8);
+            },
+            toPathString(ratio) {
+                g._ensureViews();
+                const r = ratio !== undefined ? ratio : Number.NaN;
+                const nbytes = w.wasm_morph_to_svg(id, r, g._scratchBytesPtr, 8192);
+                if (nbytes === 0) return "";
+                return TEXT_DECODER.decode(g._scratchBytes.subarray(0, nbytes));
+            },
+        };
+    }
+}
+
+// ============================================================================
+// 3. DrawSVGPlugin (C11/WASM stroke-dasharray + stroke-dashoffset)
+// ============================================================================
+export class DrawSVGPlugin {
+    constructor(gsap) {
+        this._gsap = gsap;
+    }
+
+    static parseRange(spec, totalLength = 1) {
+        if (typeof spec === "boolean") return spec ? [0, 1] : [0, 0];
+        const parts = String(spec).trim().split(/\s+/);
+        const L = totalLength > 0 ? totalLength : 1;
+        const parseVal = (s) => {
+            if (s.endsWith("%")) return parseFloat(s) / 100;
+            const n = parseFloat(s);
+            return Number.isFinite(n) ? (n / L) : 0;
+        };
+        if (parts.length === 1) return [0, parseVal(parts[0])];
+        return [parseVal(parts[0]), parseVal(parts[1])];
+    }
+
+    compute(totalLength, startFrac, endFrac) {
+        this._gsap._ensureViews();
+        const w = this._gsap._w;
+        w.wasm_drawsvg_compute(totalLength, startFrac, endFrac);
+        const ext = new Float64Array(this._gsap._memory.buffer, w.wasm_ext_scratch_ptr(), 3);
+        return { dashLength: ext[0], gapLength: ext[1], dashOffset: ext[2] };
+    }
+
+    apply(svgEl, rangeSpec, totalLength) {
+        if (!svgEl && totalLength === undefined) {
+            return { dashLength: 0, gapLength: 1, dashOffset: 0 };
+        }
+        const len = totalLength ?? (svgEl && typeof svgEl.getTotalLength === "function" ? svgEl.getTotalLength() : 100);
+        const [s, e] = DrawSVGPlugin.parseRange(rangeSpec, len);
+        const { dashLength, gapLength, dashOffset } = this.compute(len, s, e);
+        if (svgEl && svgEl.style) {
+            svgEl.style.strokeDasharray = `${dashLength.toFixed(2)}px ${gapLength.toFixed(2)}px`;
+            svgEl.style.strokeDashoffset = `${dashOffset.toFixed(2)}px`;
+        }
+        return { dashLength, gapLength, dashOffset };
+    }
+}
+
+// ============================================================================
+// 4. InertiaPlugin (Handle-Pooled!) + VelocityTracker + Draggable
+// ============================================================================
+export class VelocityTracker {
+    constructor() {
+        this._samples = [];
+    }
+    push(value, timeSec = performance.now() / 1000) {
+        if (!Number.isFinite(value) || !Number.isFinite(timeSec)) return;
+        this._samples.push([timeSec, value]);
+        if (this._samples.length > 16) this._samples.shift();
+    }
+    getVelocity() {
+        const n = this._samples.length;
+        if (n < 2) return 0;
+        const [tNow, vNow] = this._samples[n - 1];
+        let old = this._samples[0];
+        for (let i = n - 2; i >= 0; i--) {
+            old = this._samples[i];
+            if (tNow - old[0] >= 0.08) break;
+        }
+        const dt = tNow - old[0];
+        return dt > 1e-5 ? (vNow - old[1]) / dt : 0;
+    }
+}
+
+export class InertiaPlugin {
+    constructor(gsap) {
+        this._gsap = gsap;
+    }
+
+    plan({ start = 0, velocity = 0, resistance = 1000, min = 0, max = 0, hasBounds = false, minDuration = 0.2, maxDuration = 2.0, snap = 0 } = {}) {
+        this._gsap._ensureViews();
+        const w = this._gsap._w;
+        const handle = w.wasm_inertia_create(
+            start, velocity, resistance, min, max, hasBounds ? 1 : 0, minDuration, maxDuration, snap
+        );
+        const ext = new Float64Array(this._gsap._memory.buffer, w.wasm_ext_scratch_ptr(), 2);
+        const duration = ext[0];
+        const endValue = ext[1];
+        return {
+            handle,
+            duration,
+            endValue,
+            eval: (t) => w.wasm_inertia_eval_handle(handle, t),
+        };
+    }
+}
+
+export class Draggable {
+    constructor(gsap, target, vars = {}) {
+        this._gsap = gsap;
+        this.target = typeof target === "string" && typeof document !== "undefined" ? document.querySelector(target) : target;
+        this.vars = vars;
+        this.x = 0;
+        this.y = 0;
+        this.rotation = 0;
+        this.isDragging = false;
+        this._vx = new VelocityTracker();
+        this._vy = new VelocityTracker();
+        this._inertia = new InertiaPlugin(gsap);
+        this._startX = 0;
+        this._startY = 0;
+        this._origX = 0;
+        this._origY = 0;
+        this._origRot = 0;
+        this._startAngle = 0;
+
+        this._onDown = (e) => this._handleDown(e);
+        this._onMove = (e) => this._handleMove(e);
+        this._onUp = (e) => this._handleUp(e);
+
+        if (this.target && typeof this.target.addEventListener === "function") {
+            this.target.addEventListener("pointerdown", this._onDown);
+        }
+    }
+
+    static create(gsap, target, vars = {}) {
+        const list = Array.isArray(target) ? target : [target];
+        return list.map((el) => new Draggable(gsap, el, vars));
+    }
+
+    _clampPos(nx, ny) {
+        const b = this.vars.bounds;
+        if (b && typeof b === "object") {
+            if (typeof b.minX === "number") nx = Math.max(b.minX, nx);
+            if (typeof b.maxX === "number") nx = Math.min(b.maxX, nx);
+            if (typeof b.minY === "number") ny = Math.max(b.minY, ny);
+            if (typeof b.maxY === "number") ny = Math.min(b.maxY, ny);
+        }
+        return [nx, ny];
+    }
+
+    _centerPoint() {
+        if (this.target && typeof this.target.getBoundingClientRect === "function") {
+            const r = this.target.getBoundingClientRect();
+            return [r.left + r.width * 0.5, r.top + r.height * 0.5];
+        }
+        return [0, 0];
+    }
+
+    _handleDown(e) {
+        this.isDragging = true;
+        this._startX = e.clientX;
+        this._startY = e.clientY;
+        this._origX = this.x;
+        this._origY = this.y;
+        this._origRot = this.rotation;
+        if (this.vars.type === "rotation") {
+            const [cx, cy] = this._centerPoint();
+            this._startAngle = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
+        }
+        this._vx = new VelocityTracker();
+        this._vy = new VelocityTracker();
+        const t = performance.now() / 1000;
+        this._vx.push(this.x, t);
+        this._vy.push(this.y, t);
+        if (typeof window !== "undefined") {
+            window.addEventListener("pointermove", this._onMove);
+            window.addEventListener("pointerup", this._onUp);
+        }
+        if (this.vars.onPress) this.vars.onPress.call(this, e);
+    }
+
+    _handleMove(e) {
+        if (!this.isDragging) return;
+        const type = this.vars.type || "x,y";
+        if (type === "rotation") {
+            const [cx, cy] = this._centerPoint();
+            const ang = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
+            let rot = this._origRot + (ang - this._startAngle);
+            const b = this.vars.bounds;
+            if (b && typeof b === "object") {
+                if (typeof b.minRotation === "number") rot = Math.max(b.minRotation, rot);
+                if (typeof b.maxRotation === "number") rot = Math.min(b.maxRotation, rot);
+            }
+            this.rotation = rot;
+            this._gsap.set(this.target, { rotation: rot });
+            if (this.vars.onDrag) this.vars.onDrag.call(this, e);
+            return;
+        }
+        let nx = type.includes("x") ? this._origX + (e.clientX - this._startX) : this.x;
+        let ny = type.includes("y") ? this._origY + (e.clientY - this._startY) : this.y;
+        [nx, ny] = this._clampPos(nx, ny);
+        this.x = nx;
+        this.y = ny;
+        const t = performance.now() / 1000;
+        this._vx.push(nx, t);
+        this._vy.push(ny, t);
+        this._gsap.set(this.target, { x: nx, y: ny });
+        if (this.vars.onDrag) this.vars.onDrag.call(this, e);
+    }
+
+    _handleUp(e) {
+        if (!this.isDragging) return;
+        this.isDragging = false;
+        if (typeof window !== "undefined") {
+            window.removeEventListener("pointermove", this._onMove);
+            window.removeEventListener("pointerup", this._onUp);
+        }
+        if (this.vars.inertia && this.vars.type !== "rotation") {
+            const b = this.vars.bounds || {};
+            const px = this._inertia.plan({
+                start: this.x, velocity: this._vx.getVelocity(),
+                resistance: this.vars.resistance || 1000,
+                min: b.minX ?? -1e6, max: b.maxX ?? 1e6, hasBounds: b.minX !== undefined || b.maxX !== undefined,
+            });
+            const py = this._inertia.plan({
+                start: this.y, velocity: this._vy.getVelocity(),
+                resistance: this.vars.resistance || 1000,
+                min: b.minY ?? -1e6, max: b.maxY ?? 1e6, hasBounds: b.minY !== undefined || b.maxY !== undefined,
+            });
+            const dur = Math.max(px.duration, py.duration);
+            this._gsap.to(this.target, {
+                x: px.endValue, y: py.endValue, duration: dur, ease: "power3.out",
+                onUpdate: () => {
+                    const tid = this._gsap._targetMap.get(this.target);
+                    if (tid !== undefined) {
+                        this.x = this._gsap._ch[0][tid];
+                        this.y = this._gsap._ch[1][tid];
+                    }
+                },
+            });
+        }
+        if (this.vars.onRelease) this.vars.onRelease.call(this, e);
+    }
+
+    kill() {
+        this.isDragging = false;
+        if (this.target && typeof this.target.removeEventListener === "function") {
+            this.target.removeEventListener("pointerdown", this._onDown);
+        }
+        if (typeof window !== "undefined") {
+            window.removeEventListener("pointermove", this._onMove);
+            window.removeEventListener("pointerup", this._onUp);
+        }
+    }
+}
+
+// ============================================================================
+// 5. Flip (First-Last-Invert-Play Layout Animation Engine — returns Timeline!)
+// ============================================================================
+export class Flip {
+    constructor(gsap) {
+        this._gsap = gsap;
+    }
+
+    getState(targets) {
+        const list = Array.isArray(targets) ? targets : [targets];
+        const map = new Map();
+        for (const el of list) {
+            if (!el || typeof el.getBoundingClientRect !== "function") continue;
+            const r = el.getBoundingClientRect();
+            map.set(el, { left: r.left, top: r.top, width: r.width, height: r.height });
+        }
+        return { elements: list, rects: map };
+    }
+
+    from(state, vars = {}) {
+        const { scale: useScale, absolute, nested, simple, ...tweenVars } = vars;
+        const duration = tweenVars.duration ?? 0.5;
+        const ease = tweenVars.ease ?? "power2.out";
+        const tl = this._gsap.timeline();
+        for (const [el, first] of state.rects.entries()) {
+            if (typeof el.getBoundingClientRect !== "function") continue;
+            const last = el.getBoundingClientRect();
+            const dx = first.left - last.left;
+            const dy = first.top - last.top;
+            const sx = last.width > 0 ? first.width / last.width : 1;
+            const sy = last.height > 0 ? first.height / last.height : 1;
+            if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01 || Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001) {
+                if (useScale) {
+                    tl.fromTo(
+                        el,
+                        { x: dx, y: dy, scaleX: sx, scaleY: sy },
+                        { ...tweenVars, x: 0, y: 0, scaleX: 1, scaleY: 1, duration, ease },
+                        0
+                    );
+                } else {
+                    tl.fromTo(
+                        el,
+                        { x: dx, y: dy, width: first.width, height: first.height },
+                        { ...tweenVars, x: 0, y: 0, width: last.width, height: last.height, duration, ease },
+                        0
+                    );
+                }
+            }
+        }
+        return tl;
+    }
+
+    fit(el, targetEl, vars = {}) {
+        const first = el.getBoundingClientRect();
+        const dest = targetEl.getBoundingClientRect();
+        const dx = dest.left - first.left;
+        const dy = dest.top - first.top;
+        const sx = first.width > 0 ? dest.width / first.width : 1;
+        const sy = first.height > 0 ? dest.height / first.height : 1;
+        return this._gsap.to(el, { x: dx, y: dy, scaleX: sx, scaleY: sy, duration: vars.duration ?? 0.5, ease: vars.ease ?? "power2.out" });
+    }
+}
+
+// ============================================================================
+// 6. Observer (Unified Wheel / Touch / Pointer / Scroll Gesture Recognizer)
+// ============================================================================
+export class Observer {
+    constructor(vars = {}) {
+        this.vars = vars;
+        this.deltaX = 0;
+        this.deltaY = 0;
+        this.velocityX = 0;
+        this.velocityY = 0;
+        this._posX = 0;
+        this._posY = 0;
+        this._vx = new VelocityTracker();
+        this._vy = new VelocityTracker();
+        this._tolerance = vars.tolerance || 10;
+        this._enabled = true;
+        this._target = vars.target || (typeof window !== "undefined" ? window : null);
+        this._type = String(vars.type || "wheel,touch,pointer");
+        this._isDown = false;
+        this._lastX = 0;
+        this._lastY = 0;
+
+        this._onWheel = (e) => {
+            if (!this._enabled) return;
+            if (this.vars.preventDefault && typeof e.preventDefault === "function") e.preventDefault();
+            this.deltaX = e.deltaX || 0;
+            this.deltaY = e.deltaY || 0;
+            this._emit(e);
+        };
+        this._onPointerDown = (e) => {
+            if (!this._enabled) return;
+            this._isDown = true;
+            this._lastX = e.clientX || 0;
+            this._lastY = e.clientY || 0;
+            if (this.vars.onPress) this.vars.onPress(this, e);
+        };
+        this._onPointerMove = (e) => {
+            if (!this._enabled || !this._isDown) return;
+            const cx = e.clientX || 0, cy = e.clientY || 0;
+            this.deltaX = cx - this._lastX;
+            this.deltaY = cy - this._lastY;
+            this._lastX = cx; this._lastY = cy;
+            this._emit(e);
+        };
+        this._onPointerUp = (e) => {
+            if (!this._isDown) return;
+            this._isDown = false;
+            if (this.vars.onRelease) this.vars.onRelease(this, e);
+        };
+
+        if (this._target && typeof this._target.addEventListener === "function") {
+            const opts = { passive: !vars.preventDefault };
+            if (this._type.includes("wheel")) this._target.addEventListener("wheel", this._onWheel, opts);
+            if (this._type.includes("pointer") || this._type.includes("touch")) {
+                this._target.addEventListener("pointerdown", this._onPointerDown, opts);
+                this._target.addEventListener("pointermove", this._onPointerMove, opts);
+                this._target.addEventListener("pointerup", this._onPointerUp, opts);
+            }
+        }
+    }
+
+    static create(vars) { return new Observer(vars); }
+
+    _emit(e) {
+        const t = performance.now() / 1000;
+        this._posX += this.deltaX;
+        this._posY += this.deltaY;
+        this._vx.push(this._posX, t);
+        this._vy.push(this._posY, t);
+        this.velocityX = this._vx.getVelocity();
+        this.velocityY = this._vy.getVelocity();
+        if (this.vars.onChange) this.vars.onChange(this, e);
+        if (this.deltaY > this._tolerance && this.vars.onDown) this.vars.onDown(this, e);
+        if (this.deltaY < -this._tolerance && this.vars.onUp) this.vars.onUp(this, e);
+        if (this.deltaX > this._tolerance && this.vars.onRight) this.vars.onRight(this, e);
+        if (this.deltaX < -this._tolerance && this.vars.onLeft) this.vars.onLeft(this, e);
+    }
+
+    enable() { this._enabled = true; }
+    disable() { this._enabled = false; }
+    kill() {
+        this._enabled = false;
+        if (this._target && typeof this._target.removeEventListener === "function") {
+            this._target.removeEventListener("wheel", this._onWheel);
+            this._target.removeEventListener("pointerdown", this._onPointerDown);
+            this._target.removeEventListener("pointermove", this._onPointerMove);
+            this._target.removeEventListener("pointerup", this._onPointerUp);
+        }
+    }
+}
+
+// ============================================================================
+// 7. ScrollSmoother & ScrollToPlugin
+// ============================================================================
+export class ScrollSmoother {
+    constructor(gsap, vars = {}) {
+        this._gsap = gsap;
+        this.smooth = vars.smooth ?? 1.0;
+        this.currentY = 0;
+        this.targetY = 0;
+        this.content = vars.content || null;
+        this._paused = false;
+        this._effectsList = [];
+        if (vars.effects) this.effects(vars.effects);
+    }
+
+    static create(gsap, vars) { return new ScrollSmoother(gsap, vars); }
+
+    scrollTo(y) { this.targetY = Math.max(0, Number.isFinite(+y) ? +y : 0); }
+
+    scrollTop(y) {
+        if (y === undefined) return this.currentY;
+        const clamped = Math.max(0, Number.isFinite(+y) ? +y : 0);
+        this.currentY = clamped;
+        this.targetY = clamped;
+        if (this.content && this.content.style) {
+            this.content.style.transform = `translate3d(0px,${-this.currentY}px,0px)`;
+        }
+        return this.currentY;
+    }
+
+    paused(val) {
+        if (val === undefined) return this._paused;
+        this._paused = !!val;
+        return this;
+    }
+
+    effects(targets, config = {}) {
+        const list = Array.isArray(targets) ? targets : (targets ? [targets] : []);
+        for (const el of list) {
+            this._effectsList.push({ el, speed: config.speed ?? 1, lag: config.lag ?? 0 });
+        }
+        return this._effectsList;
+    }
+
+    step(targetScrollY, dt) {
+        if (this._paused) return this.currentY;
+        if (targetScrollY !== undefined) this.targetY = targetScrollY;
+        this.currentY = this._gsap._w.wasm_smooth_scroll_step(this.currentY, this.targetY, this.smooth, dt);
+        if (this.content && this.content.style) {
+            this.content.style.transform = `translate3d(0px,${-this.currentY}px,0px)`;
+        }
+        return this.currentY;
+    }
+}
+
+export class ScrollToPlugin {
+    constructor(gsap) { this._gsap = gsap; }
+    to(target, cfg = {}) {
+        const isWin = typeof window !== "undefined" && (target === window || !target);
+        const scroller = isWin
+            ? window
+            : (target || { scrollX: 0, scrollY: 0 });
+        const curX = scroller.scrollX ?? scroller.scrollLeft ?? 0;
+        const curY = scroller.scrollY ?? scroller.scrollTop ?? 0;
+        const hasX = cfg.x !== undefined;
+        const hasY = cfg.y !== undefined;
+        const offsetX = cfg.offsetX || 0;
+        const offsetY = cfg.offsetY || 0;
+        const duration = cfg.duration ?? 0.6;
+        const ease = cfg.ease ?? "power2.out";
+
+        const state = { x: curX, y: curY };
+        const tweenVars = {
+            duration,
+            ease,
+            onUpdate: () => {
+                const nx = hasX ? state.x : curX;
+                const ny = hasY ? state.y : curY;
+                if (typeof scroller.scrollTo === "function") scroller.scrollTo(nx, ny);
+                else {
+                    if (hasX) scroller.scrollLeft = nx;
+                    if (hasY) scroller.scrollTop = ny;
+                }
+                if (cfg.onUpdate) cfg.onUpdate();
+            },
+            onComplete: cfg.onComplete,
+        };
+        if (hasX) tweenVars.x = cfg.x - offsetX;
+        if (hasY) tweenVars.y = cfg.y - offsetY;
+        return this._gsap.to(state, tweenVars);
+    }
+}
+
+// ============================================================================
+// 8. TextPlugin, ScrambleTextPlugin & SplitText (100% XSS-safe!)
+// ============================================================================
+const SCRAMBLE_PRESETS = Object.assign(Object.create(null), {
+    upperCase: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    lowerCase: "abcdefghijklmnopqrstuvwxyz",
+    upperAndLowerCase: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    XO: "XO",
+    default: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%&*",
+});
+
+export class ScrambleTextPlugin {
+    constructor(gsap) { this._gsap = gsap; }
+
+    compute(targetText, progress, { revealDelay = 0, chars = "default", seed = 42, rightToLeft = false } = {}) {
+        const text = String(targetText ?? "");
+        const len = text.length;
+        const charset = (typeof chars === "string" && Object.hasOwn(SCRAMBLE_PRESETS, chars))
+            ? SCRAMBLE_PRESETS[chars]
+            : (chars || SCRAMBLE_PRESETS.default);
+        const revealed = this._gsap._w.wasm_scramble_reveal_count(len, progress, revealDelay, rightToLeft ? 1 : 0);
+        if (revealed >= len) return text;
+        const clen = charset.length || 1;
+        let s = ((seed | 0) + ((progress * 1000) | 0)) >>> 0;
+        const scrambleAt = (i) => {
+            const ch = text[i];
+            if (ch === " " || ch === "\n") return ch;
+            s = (Math.imul(s ^ (i * 2654435761), 1664525) + 1013904223) >>> 0;
+            return charset[s % clen];
+        };
+        if (rightToLeft) {
+            const cut = len - revealed;
+            let prefix = "";
+            for (let i = 0; i < cut; i++) prefix += scrambleAt(i);
+            return prefix + text.slice(cut);
+        }
+        let out = text.slice(0, revealed);
+        for (let i = revealed; i < len; i++) out += scrambleAt(i);
+        return out;
+    }
+
+    to(el, text, { duration = 1.0, ease = "none", revealDelay = 0, chars = "default", rightToLeft = false } = {}) {
+        const driver = { x: 0 };
+        return this._gsap.to(driver, {
+            x: 1, duration, ease,
+            onUpdate: () => {
+                const s = this.compute(text, driver.x, { revealDelay, chars, rightToLeft });
+                if (el && "textContent" in el) el.textContent = s;
+            },
+        });
+    }
+}
+
+export class TextPlugin {
+    constructor(gsap) { this._gsap = gsap; }
+    to(el, newText, { duration = 1.0, delimiter = "", ease = "none" } = {}) {
+        const orig = (el && el.textContent) ? el.textContent : "";
+        const fromParts = delimiter ? orig.split(delimiter) : Array.from(orig);
+        const toParts = delimiter ? newText.split(delimiter) : Array.from(newText);
+        const maxLen = Math.max(fromParts.length, toParts.length);
+        const driver = { x: 0 };
+        return this._gsap.to(driver, {
+            x: 1, duration, ease,
+            onUpdate: () => {
+                const cut = Math.round(driver.x * maxLen);
+                const merged = toParts.slice(0, cut).concat(fromParts.slice(cut));
+                if (el && "textContent" in el) el.textContent = merged.join(delimiter);
+            },
+        });
+    }
+}
+
+export class SplitText {
+    constructor(el, { type = "chars,words" } = {}) {
+        this.element = typeof el === "string" && typeof document !== "undefined" ? document.querySelector(el) : el;
+        this.originalText = this.element ? this.element.textContent : "";
+        this.chars = [];
+        this.words = [];
+        this.lines = [];
+        if (this.element && typeof document !== "undefined") {
+            this._split(type);
+        }
+    }
+
+    _split(type) {
+        const wantLines = type.includes("lines");
+        const wantWords = type.includes("words") || wantLines;
+        const wantChars = type.includes("chars");
+        while (this.element.firstChild) this.element.removeChild(this.element.firstChild);
+
+        const rawLines = wantLines ? this.originalText.split(/\r?\n/) : [this.originalText];
+        for (let li = 0; li < rawLines.length; li++) {
+            const lineContainer = wantLines ? document.createElement("div") : this.element;
+            if (wantLines) {
+                lineContainer.style.display = "block";
+                this.lines.push(lineContainer);
+                this.element.appendChild(lineContainer);
+            }
+            const words = rawLines[li].split(/(\s+)/);
+            for (const token of words) {
+                if (!token) continue;
+                if (/^\s+$/.test(token)) {
+                    lineContainer.appendChild(document.createTextNode(token));
+                    continue;
+                }
+                const wordSpan = wantWords ? document.createElement("span") : null;
+                if (wordSpan) {
+                    wordSpan.style.display = "inline-block";
+                    this.words.push(wordSpan);
+                }
+                if (wantChars) {
+                    for (const ch of Array.from(token)) {
+                        const cs = document.createElement("span");
+                        cs.style.display = "inline-block";
+                        cs.textContent = ch;
+                        this.chars.push(cs);
+                        (wordSpan || lineContainer).appendChild(cs);
+                    }
+                } else if (wordSpan) {
+                    wordSpan.textContent = token;
+                } else {
+                    lineContainer.appendChild(document.createTextNode(token));
+                }
+                if (wordSpan) lineContainer.appendChild(wordSpan);
+            }
+        }
+    }
+
+    revert() {
+        if (this.element) this.element.textContent = this.originalText;
+        this.chars = [];
+        this.words = [];
+        this.lines = [];
+    }
+}
+
+// ============================================================================
+// 9. PhysicsProps, CustomBounce, CustomWiggle, ExpoScaleEase, Pixi/Easel/CSSRule/MotionPathHelper/GSDevTools
+// ============================================================================
+export class PhysicsPropsPlugin {
+    constructor(gsap) { this._gsap = gsap; }
+    eval(start, velocity, acceleration, friction, t) {
+        return this._gsap._w.wasm_physics_prop_eval(start, velocity, acceleration, friction, t);
+    }
+}
+
+export class CustomBounce {
+    constructor(gsap) { this._gsap = gsap; }
+    create(strength = 0.7, squash = 2.0) {
+        const w = this._gsap._w;
+        const ease = (p) => w.wasm_ease_custom_bounce(strength, p);
+        ease._gsapEaseId = EASE_CUSTOM_BOUNCE;
+        ease._gsapP1 = strength;
+        ease._gsapP2 = 0;
+
+        const squashEase = (p) => w.wasm_ease_custom_bounce_squash(strength, squash, p);
+        squashEase._gsapEaseId = EASE_CUSTOM_BOUNCE_SQUASH;
+        squashEase._gsapP1 = strength;
+        squashEase._gsapP2 = squash;
+
+        return { ease, squashEase };
+    }
+}
+
+const WIGGLE_TYPE_MAP = Object.assign(Object.create(null), {
+    easeOut: 0,
+    easeInOut: 1,
+    anticipate: 2,
+    uniform: 3,
+});
+
+export class CustomWiggle {
+    constructor(gsap) { this._gsap = gsap; }
+    create(wiggles = 10, type = "easeOut") {
+        const w = this._gsap._w;
+        const tid = (typeof type === "string" && Object.hasOwn(WIGGLE_TYPE_MAP, type)) ? WIGGLE_TYPE_MAP[type] : 0;
+        const fn = (p) => w.wasm_ease_custom_wiggle(wiggles, tid, p);
+        fn._gsapEaseId = EASE_CUSTOM_WIGGLE;
+        fn._gsapP1 = wiggles;
+        fn._gsapP2 = tid;
+        return fn;
+    }
+}
+
+export class ExpoScaleEase {
+    constructor(gsap) { this._gsap = gsap; }
+    config(startScale, endScale) {
+        const w = this._gsap._w;
+        const fn = (p) => w.wasm_ease_expo_scale(startScale, endScale, p);
+        fn._gsapEaseId = EASE_EXPO_SCALE;
+        fn._gsapP1 = startScale;
+        fn._gsapP2 = endScale;
+        return fn;
+    }
+}
+
+export class PixiPlugin {
+    constructor(gsap) { this._gsap = gsap; }
+    to(displayObj, vars = {}) {
+        const proxy = {
+            x: displayObj.x || 0,
+            y: displayObj.y || 0,
+            scaleX: displayObj.scale ? displayObj.scale.x : 1,
+            scaleY: displayObj.scale ? displayObj.scale.y : 1,
+            rotation: displayObj.rotation || 0,
+            opacity: displayObj.alpha ?? 1,
+        };
+        const targetVars = { ...vars };
+        if (vars.alpha !== undefined) targetVars.opacity = vars.alpha;
+        return this._gsap.to(proxy, {
+            ...targetVars,
+            onUpdate: () => {
+                displayObj.x = proxy.x;
+                displayObj.y = proxy.y;
+                if (displayObj.scale) { displayObj.scale.x = proxy.scaleX; displayObj.scale.y = proxy.scaleY; }
+                displayObj.rotation = proxy.rotation;
+                displayObj.alpha = proxy.opacity;
+                if (vars.onUpdate) vars.onUpdate();
+            },
+        });
+    }
+}
+
+export class EaselPlugin {
+    constructor(gsap) { this._gsap = gsap; }
+    to(displayObj, vars = {}) {
+        const proxy = {
+            x: displayObj.x || 0, y: displayObj.y || 0,
+            scaleX: displayObj.scaleX ?? 1, scaleY: displayObj.scaleY ?? 1,
+            rotation: displayObj.rotation || 0, opacity: displayObj.alpha ?? 1,
+        };
+        const targetVars = { ...vars };
+        if (vars.alpha !== undefined) targetVars.opacity = vars.alpha;
+        return this._gsap.to(proxy, {
+            ...targetVars,
+            onUpdate: () => {
+                displayObj.x = proxy.x; displayObj.y = proxy.y;
+                displayObj.scaleX = proxy.scaleX; displayObj.scaleY = proxy.scaleY;
+                displayObj.rotation = proxy.rotation; displayObj.alpha = proxy.opacity;
+                if (vars.onUpdate) vars.onUpdate();
+            },
+        });
+    }
+}
+
+export class CSSRulePlugin {
+    static getRule(selectorText) {
+        if (typeof document === "undefined" || !document.styleSheets) return null;
+        for (const sheet of document.styleSheets) {
+            let rules;
+            try { rules = sheet.cssRules; } catch { continue; }
+            for (const rule of rules) {
+                if (rule.selectorText === selectorText) return rule.style || rule;
+            }
+        }
+        return null;
+    }
+}
+
+export class MotionPathHelper {
+    static samplePoints(gsap, pathId, samples = 32) {
+        gsap._ensureViews();
+        const w = gsap._w;
+        const pts = [];
+        const ext = new Float64Array(gsap._memory.buffer, w.wasm_ext_scratch_ptr(), 3);
+        const n = Math.max(1, samples | 0);
+        for (let i = 0; i <= n; i++) {
+            const p = i / n;
+            w.wasm_motionpath_eval(pathId, p);
+            pts.push({ progress: p, x: ext[0], y: ext[1], angle: ext[2] });
+        }
+        return pts;
+    }
+}
+
+export class GSDevTools {
+    static create(timelineOrConfig, container) {
+        const isConfig = timelineOrConfig && typeof timelineOrConfig === "object" && typeof timelineOrConfig.pause !== "function";
+        const timeline = isConfig ? timelineOrConfig.animation : timelineOrConfig;
+        const host = isConfig ? timelineOrConfig.container : container;
+        if (typeof document === "undefined") return { kill() {} };
+        const bar = document.createElement("div");
+        bar.style.cssText = "position:fixed;bottom:12px;left:12px;right:12px;background:#111827;color:#f8fafc;padding:8px 12px;border-radius:8px;display:flex;gap:10px;align-items:center;z-index:99999;font-family:monospace;font-size:12px;";
+        const btn = document.createElement("button");
+        btn.textContent = "Play / Pause";
+        let paused = false;
+        btn.addEventListener("click", () => {
+            if (!timeline) return;
+            paused = !paused;
+            paused ? timeline.pause() : timeline.play();
+        });
+        const slider = document.createElement("input");
+        slider.type = "range"; slider.min = "0"; slider.max = "1000"; slider.value = "0"; slider.style.flex = "1";
+        slider.addEventListener("input", () => {
+            if (timeline) timeline.progress(Number(slider.value) / 1000);
+        });
+        bar.appendChild(btn);
+        bar.appendChild(slider);
+        (host || document.body).appendChild(bar);
+        return { kill() { bar.remove(); } };
+    }
+}
+
+export { ScrollTriggerManager };

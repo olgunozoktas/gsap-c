@@ -1,0 +1,290 @@
+-- Formal Verification of GSAP-C Core Invariants in AnTT
+-- Checked directly by AnTT's elaborator and kernel (`antt check --no-cache`).
+-- Zero axioms, zero holes.
+
+from Prim.Native.Nat use zero, suc, ℕ
+from std.Bool use Bool, false, true, ◌&&◌, not
+from std.Path use refl, ◌≡◌
+
+-- ---------------------------------------------------------------------------
+-- 1. Tween Lifecycle State Lattice
+-- ---------------------------------------------------------------------------
+
+pub data TweenState : Type 0 where
+  st_free : TweenState
+  st_active : TweenState
+  st_paused : TweenState
+  st_completed : TweenState
+
+pub can_step : TweenState → Bool
+can_step st_free = false
+can_step st_active = true
+can_step st_paused = false
+can_step st_completed = false
+
+pub is_live : TweenState → Bool
+is_live st_free = false
+is_live st_active = true
+is_live st_paused = true
+is_live st_completed = true
+
+pub kill_state : TweenState → TweenState
+kill_state _ = st_free
+
+pub pause_state : TweenState → TweenState
+pause_state st_active = st_paused
+pause_state s = s
+
+pub free_never_steps : can_step st_free ≡ false
+unfolding can_step
+free_never_steps = refl
+
+pub paused_never_steps : can_step st_paused ≡ false
+unfolding can_step
+paused_never_steps = refl
+
+pub completed_never_steps : can_step st_completed ≡ false
+unfolding can_step
+completed_never_steps = refl
+
+pub kill_always_frees : (s : TweenState) → kill_state s ≡ st_free
+unfolding kill_state
+kill_always_frees st_free = refl
+kill_always_frees st_active = refl
+kill_always_frees st_paused = refl
+kill_always_frees st_completed = refl
+
+pub kill_prevents_step : (s : TweenState) → can_step (kill_state s) ≡ false
+unfolding kill_state can_step
+kill_prevents_step st_free = refl
+kill_prevents_step st_active = refl
+kill_prevents_step st_paused = refl
+kill_prevents_step st_completed = refl
+
+pub pause_stops_stepping : (s : TweenState) → can_step (pause_state s) ≡ false
+unfolding pause_state can_step
+pause_stops_stepping st_free = refl
+pause_stops_stepping st_active = refl
+pause_stops_stepping st_paused = refl
+pause_stops_stepping st_completed = refl
+
+-- ---------------------------------------------------------------------------
+-- 2. Repeat & Yoyo Direction Parity Algebra
+-- ---------------------------------------------------------------------------
+
+pub is_odd : ℕ → Bool
+is_odd zero = false
+is_odd (suc n) = not (is_odd n)
+
+pub xor_bool : Bool → Bool → Bool
+xor_bool false b = b
+xor_bool true false = true
+xor_bool true true = false
+
+pub yoyo_reversed : Bool → ℕ → Bool
+yoyo_reversed false _ = false
+yoyo_reversed true iter = is_odd iter
+
+pub effective_reversed : Bool → Bool → ℕ → Bool
+effective_reversed user_rev yoyo iter = xor_bool user_rev (yoyo_reversed yoyo iter)
+
+pub double_not : (b : Bool) → not (not b) ≡ b
+double_not false = refl
+double_not true = refl
+
+pub no_yoyo_never_flips : (iter : ℕ) → yoyo_reversed false iter ≡ false
+unfolding yoyo_reversed
+no_yoyo_never_flips _ = refl
+
+pub yoyo_iter_zero_forward : (yoyo : Bool) → yoyo_reversed yoyo zero ≡ false
+unfolding yoyo_reversed is_odd
+yoyo_iter_zero_forward false = refl
+yoyo_iter_zero_forward true = refl
+
+pub yoyo_iter_one_flips : yoyo_reversed true (suc zero) ≡ true
+unfolding yoyo_reversed is_odd
+yoyo_iter_one_flips = refl
+
+pub yoyo_step_toggles : (iter : ℕ) → yoyo_reversed true (suc iter) ≡ not (yoyo_reversed true iter)
+unfolding yoyo_reversed is_odd
+yoyo_step_toggles _ = refl
+
+pub yoyo_period_two : (iter : ℕ) → yoyo_reversed true (suc (suc iter)) ≡ yoyo_reversed true iter
+unfolding yoyo_reversed is_odd
+yoyo_period_two iter = double_not (is_odd iter)
+
+pub no_yoyo_preserves_user_dir : (u : Bool) → (iter : ℕ) → effective_reversed u false iter ≡ u
+unfolding effective_reversed yoyo_reversed xor_bool
+no_yoyo_preserves_user_dir false _ = refl
+no_yoyo_preserves_user_dir true _ = refl
+
+pub reverse_twice_restores : (u y : Bool) → (iter : ℕ) → effective_reversed (not (not u)) y iter ≡ effective_reversed u y iter
+unfolding effective_reversed
+reverse_twice_restores false _ _ = refl
+reverse_twice_restores true _ _ = refl
+
+-- ---------------------------------------------------------------------------
+-- 3. Overwrite-Auto Bitwise Disjointness (Pointwise Property Bitmask Safety)
+-- ---------------------------------------------------------------------------
+
+pub strip_bit : Bool → Bool → Bool
+strip_bit old_bit new_bit = old_bit && not new_bit
+
+pub bit_overlap : Bool → Bool → Bool
+bit_overlap a b = a && b
+
+-- After stripping `new_bit` from `old_bit`, overlap with `new_bit` is ALWAYS false.
+pub overwrite_bit_disjoint : (old_b new_b : Bool) → bit_overlap (strip_bit old_b new_b) new_b ≡ false
+unfolding bit_overlap strip_bit
+overwrite_bit_disjoint false false = refl
+overwrite_bit_disjoint false true = refl
+overwrite_bit_disjoint true false = refl
+overwrite_bit_disjoint true true = refl
+
+-- If `new_bit` is false, `old_bit` is completely preserved.
+pub overwrite_preserves_untouched : (old_b : Bool) → strip_bit old_b false ≡ old_b
+unfolding strip_bit
+overwrite_preserves_untouched false = refl
+overwrite_preserves_untouched true = refl
+
+-- ---------------------------------------------------------------------------
+-- 4. Step Completion & Repeat Transition Soundness
+-- ---------------------------------------------------------------------------
+
+-- step_next_state(is_active, reaches_end, has_more_repeats)
+pub step_next_state : Bool → Bool → Bool → TweenState
+step_next_state false _ _ = st_free
+step_next_state true false _ = st_active
+step_next_state true true true = st_active
+step_next_state true true false = st_completed
+
+pub final_iter_completes : step_next_state true true false ≡ st_completed
+unfolding step_next_state
+final_iter_completes = refl
+
+pub more_repeats_stay_active : step_next_state true true true ≡ st_active
+unfolding step_next_state
+more_repeats_stay_active = refl
+
+pub completed_is_not_steppable : can_step (step_next_state true true false) ≡ false
+unfolding step_next_state can_step
+completed_is_not_steppable = refl
+
+-- ---------------------------------------------------------------------------
+-- 5. Generational Handle Invalidation Safety (Zero Use-After-Free)
+-- ---------------------------------------------------------------------------
+
+pub eq_nat : ℕ → ℕ → Bool
+eq_nat zero zero = true
+eq_nat zero (suc _) = false
+eq_nat (suc _) zero = false
+eq_nat (suc a) (suc b) = eq_nat a b
+
+pub handle_valid : ℕ → ℕ → Bool
+handle_valid zero _ = false
+handle_valid (suc hg) sg = eq_nat (suc hg) sg
+
+pub zero_handle_always_invalid : (sg : ℕ) → handle_valid zero sg ≡ false
+unfolding handle_valid
+zero_handle_always_invalid _ = refl
+
+pub eq_nat_refl : (n : ℕ) → eq_nat n n ≡ true
+unfolding eq_nat
+eq_nat_refl zero = refl
+eq_nat_refl (suc n) = eq_nat_refl n
+
+pub eq_nat_suc_false : (n : ℕ) → eq_nat n (suc n) ≡ false
+unfolding eq_nat
+eq_nat_suc_false zero = refl
+eq_nat_suc_false (suc n) = eq_nat_suc_false n
+
+-- Bumping a slot's generation on kill strictly invalidates the previous generation handle!
+pub kill_invalidates_old_handle : (g : ℕ) → handle_valid (suc g) (suc (suc g)) ≡ false
+unfolding handle_valid
+kill_invalidates_old_handle g = eq_nat_suc_false (suc g)
+
+-- A freshly created handle with non-zero generation matching the slot is ALWAYS valid.
+pub fresh_handle_valid : (g : ℕ) → handle_valid (suc g) (suc g) ≡ true
+unfolding handle_valid
+fresh_handle_valid g = eq_nat_refl (suc g)
+
+-- ---------------------------------------------------------------------------
+-- 6. ScrollTrigger Zone, Pin Safety & 4-Way Toggle Transitions
+-- ---------------------------------------------------------------------------
+
+pub data ScrollZone : Type 0 where
+  sz_before : ScrollZone
+  sz_active : ScrollZone
+  sz_after : ScrollZone
+
+pub data ScrollEvent : Type 0 where
+  se_none : ScrollEvent
+  se_enter : ScrollEvent
+  se_leave : ScrollEvent
+  se_enter_back : ScrollEvent
+  se_leave_back : ScrollEvent
+
+pub is_active_zone : ScrollZone → Bool
+is_active_zone sz_before = false
+is_active_zone sz_active = true
+is_active_zone sz_after = false
+
+pub pin_is_active : Bool → ScrollZone → Bool
+pin_is_active enabled z = enabled && is_active_zone z
+
+pub scroll_transition : ScrollZone → ScrollZone → ScrollEvent
+scroll_transition sz_before sz_before = se_none
+scroll_transition sz_before sz_active = se_enter
+scroll_transition sz_before sz_after = se_leave
+scroll_transition sz_active sz_before = se_leave_back
+scroll_transition sz_active sz_active = se_none
+scroll_transition sz_active sz_after = se_leave
+scroll_transition sz_after sz_before = se_leave_back
+scroll_transition sz_after sz_active = se_enter_back
+scroll_transition sz_after sz_after = se_none
+
+pub pin_disabled_never_pins : (z : ScrollZone) → pin_is_active false z ≡ false
+unfolding pin_is_active
+pin_disabled_never_pins _ = refl
+
+pub before_never_pins : (en : Bool) → pin_is_active en sz_before ≡ false
+unfolding pin_is_active is_active_zone
+before_never_pins false = refl
+before_never_pins true = refl
+
+pub after_never_pins : (en : Bool) → pin_is_active en sz_after ≡ false
+unfolding pin_is_active is_active_zone
+after_never_pins false = refl
+after_never_pins true = refl
+
+pub active_pins_when_enabled : pin_is_active true sz_active ≡ true
+unfolding pin_is_active is_active_zone
+active_pins_when_enabled = refl
+
+pub same_zone_no_event : (z : ScrollZone) → scroll_transition z z ≡ se_none
+unfolding scroll_transition
+same_zone_no_event sz_before = refl
+same_zone_no_event sz_active = refl
+same_zone_no_event sz_after = refl
+
+-- ---------------------------------------------------------------------------
+-- 7. MorphSVG Segment Count Equalization Algebra
+-- ---------------------------------------------------------------------------
+
+pub max_nat : ℕ → ℕ → ℕ
+max_nat zero b = b
+max_nat (suc a) zero = suc a
+max_nat (suc a) (suc b) = suc (max_nat a b)
+
+pub max_nat_idem : (n : ℕ) → max_nat n n ≡ n
+unfolding max_nat
+max_nat_idem zero = refl
+max_nat_idem (suc n) = λ i . suc (max_nat_idem n i)
+
+pub max_nat_comm : (a b : ℕ) → max_nat a b ≡ max_nat b a
+unfolding max_nat
+max_nat_comm zero zero = refl
+max_nat_comm zero (suc _) = refl
+max_nat_comm (suc _) zero = refl
+max_nat_comm (suc a) (suc b) = λ i . suc (max_nat_comm a b i)
+

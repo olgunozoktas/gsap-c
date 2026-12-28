@@ -1,0 +1,8 @@
+{
+  "name": "gsap_c_proofs",
+  "native-extensions": ["nat"],
+  "mounts": {
+    "std": "/home/antigravity/tools/antt-x86_64-linux/lib",
+    "native": "/home/antigravity/tools/antt-x86_64-linux/lib/native"
+  }
+}
