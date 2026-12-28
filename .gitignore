@@ -20,3 +20,7 @@ specs/tla/states/
 video/*.mp4
 video/*.png
 
+# Generated static docs bundle
+_site/
+
+

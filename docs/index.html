@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GSAP-C Documentation — Complete API Reference &amp; 16 Live WebAssembly Demos</title>
+  <meta name="description" content="Complete API reference with 16 live WebAssembly SIMD128 interactive demos (Tweens, 38 Eases, Timelines, Context, Bulk SoA, 2D Stagger, MorphSVG, DrawSVG, MotionPath, Physics2D, Draggable+Inertia, ScrollTrigger, Flip, Observer, SplitText, ScrambleText, gsap.utils) for GSAP-C." />
+  <meta property="og:title" content="GSAP-C — Formally Verified C11 + WebAssembly Animation Engine" />
+  <meta property="og:description" content="Complete GSAP-C documentation with 16 live real-WASM interactive demos, benchmarks vs GSAP 3.15.1, and 6/6 formal verification proofs." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://olgunozoktas.github.io/gsap-c/" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e7c47'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='700' font-size='18' fill='white'%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Sticky Topbar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-wrap">
+        <button id="menu-toggle" class="menu-btn" aria-label="Toggle navigation" type="button">&#9776;</button>
+        <a href="#overview" class="brand">
+          <span class="brand-mark">G</span>
+          <span>GSAP-C</span>
+        </a>
+        <span class="version-tag">v1.0.0</span>
+        <span id="wasm-status" class="status-pill">Loading WASM...</span>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="search-wrap">
+          <input id="nav-search" class="search-input" type="search" placeholder="Filter docs..." aria-label="Filter documentation sections" />
+          <span class="search-kbd">/</span>
+        </div>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle dark mode">Dark</button>
+        <a class="icon-btn" href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs-shell">
+    <!-- Left Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <div class="nav-group-title">Getting Started</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#overview">Overview</a></li>
+          <li><a class="nav-link" href="#installation">Installation &amp; Loading</a></li>
+          <li><a class="nav-link" href="#architecture">Architecture</a></li>
+        </ul>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Core Engine (Live Demos)</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#tweens">1. Tweens (to / from / fromTo)</a></li>
+          <li><a class="nav-link" href="#eases">2. All 38 Eases &amp; Custom Eases</a></li>
+          <li><a class="nav-link" href="#timelines">3. Timelines &amp; Labels</a></li>
+          <li><a class="nav-link" href="#context-effects">4. Context, Effects &amp; QuickSetter</a></li>
+          <li><a class="nav-link" href="#bulk-soa">5. Bulk SoA TargetGroup (10k)</a></li>
+          <li><a class="nav-link" href="#staggers">6. 1D &amp; 2D Grid Staggers</a></li>
+        </ul>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">SVG &amp; Path Plugins</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#morphsvg">7. MorphSVGPlugin</a></li>
+          <li><a class="nav-link" href="#drawsvg">8. DrawSVGPlugin</a></li>
+          <li><a class="nav-link" href="#motionpath">9. MotionPath &amp; autoRotate</a></li>
+        </ul>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Physics &amp; Interaction</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#physics">10. Physics2D &amp; PhysicsProps</a></li>
+          <li><a class="nav-link" href="#draggable-inertia">11. Draggable &amp; InertiaPlugin</a></li>
+          <li><a class="nav-link" href="#scrolltrigger">12. ScrollTrigger &amp; ScrollSmoother</a></li>
+          <li><a class="nav-link" href="#flip">13. Flip Layout Transitions</a></li>
+          <li><a class="nav-link" href="#observer">14. Observer Gestures</a></li>
+        </ul>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Text &amp; Utilities</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#text-plugins">15. ScrambleText, Text &amp; SplitText</a></li>
+          <li><a class="nav-link" href="#utils">16. gsap.utils Pipeline</a></li>
+        </ul>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">Engineering &amp; Proof</div>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#benchmarks">Benchmarks &amp; Parity</a></li>
+          <li><a class="nav-link" href="#verification">Formal Verification &amp; Security</a></li>
+          <li><a class="nav-link" href="#production-guide">Production Trade-Offs</a></li>
+          <li><a class="nav-link" href="#native-c11">Native C11 &amp; CLI Examples</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Main Documentation Article -->
+    <main class="content">
+      <!-- HERO / OVERVIEW -->
+      <section id="overview" class="hero">
+        <h1>GSAP-C Documentation</h1>
+        <p class="hero-lead">
+          Clean-room, formally verified <strong>C11 + zero-runtime WebAssembly</strong> animation engine mirroring the GSAP API — with <strong>16 live interactive demos</strong> running the real <code>dist/gsap-simd.wasm</code> binary right inside every section below.
+        </p>
+        <div class="hero-cta">
+          <a href="#tweens" class="btn btn-primary">Explore All 16 Live Demos</a>
+          <a href="#installation" class="btn">Quick Start</a>
+          <a href="https://github.com/olgunozoktas/gsap-c/blob/showcase-video/gsap_c_showcase_tr.mp4" class="btn" target="_blank" rel="noopener noreferrer">1080p Showcase Video</a>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="metric-item">
+            <div class="metric-value">80.29&times;</div>
+            <div class="metric-label">10k Bulk SoA vs GSAP 3.15.1</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-value">83.4 KB</div>
+            <div class="metric-label">Zero-runtime WASM SIMD128</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-value">16 Live</div>
+            <div class="metric-label">Real-WASM Inline Examples</div>
+          </div>
+          <div class="metric-item">
+            <div class="metric-value">6 / 6</div>
+            <div class="metric-label">TLA+ · AnTT · ASan · WASM</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- INSTALLATION -->
+      <section id="installation" class="doc-section">
+        <h2>Installation &amp; WASM Loading</h2>
+        <p>
+          GSAP-C ships two prebuilt, zero-dependency WebAssembly binaries — <code>dist/gsap-simd.wasm</code> (83.4 KB, SIMD128 + <code>-flto</code>) and <code>dist/gsap.wasm</code> (83.1 KB, Scalar fallback) — alongside pure ES modules in <code>js/</code>.
+        </p>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>Browser ES Module Setup (with automatic Scalar fallback)</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>import { createFullGsap } from "./js/all.js";
+
+let gsap;
+try {
+  gsap = await createFullGsap("./dist/gsap-simd.wasm", { maxTargets: 32768, maxTweens: 32768 });
+} catch {
+  gsap = await createFullGsap("./dist/gsap.wasm", { maxTargets: 32768, maxTweens: 32768 });
+}
+
+let last = performance.now();
+function loop(now) {
+  gsap.tick(Math.min((now - last) / 1000, 0.05));
+  last = now;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);</code></pre>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>Node.js v20+ / v22+ Quick Start</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>import { readFile } from "node:fs/promises";
+import { createFullGsap } from "./js/all.js";
+
+const wasmBytes = await readFile("./dist/gsap-simd.wasm");
+const gsap = await createFullGsap(wasmBytes, { maxTargets: 16384, maxTweens: 16384 });
+
+const box = { x: 0, y: 0, opacity: 0 };
+gsap.to(box, { x: 400, y: 120, opacity: 1, duration: 1.0, ease: "power2.out" });
+gsap.tick(0.5); // box === { x: 300, y: 90, opacity: 0.75 }</code></pre>
+        </div>
+      </section>
+
+      <!-- ARCHITECTURE -->
+      <section id="architecture" class="doc-section">
+        <h2>Architecture</h2>
+        <p>
+          All 16 numeric channels (<code>x</code>, <code>y</code>, <code>z</code>, <code>scaleX</code>, <code>scaleY</code>, <code>rotation</code>, <code>rotationX</code>, <code>rotationY</code>, <code>skewX</code>, <code>skewY</code>, <code>opacity</code>, <code>width</code>, <code>height</code>, <code>colorR</code>, <code>colorG</code>, <code>colorB</code>) live in a contiguous Structure-of-Arrays (SoA) arena inside WASM linear memory, indexed by generational handles. Arbitrary JS object properties are also seamlessly animated.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Layer</th><th>Files</th><th>Role</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>Core &amp; Verified Kernels</strong></td><td class="mono">src/gsap_core.c, src/gsap_verified.c</td><td>SoA arena, generational handles, O(1) freelists, SIMD128 bulk batches, timelines, deferred overwrite.</td></tr>
+              <tr><td><strong>Freestanding Math &amp; Eases</strong></td><td class="mono">src/gsap_math.c, src/gsap_ease.c</td><td>No-libc IEEE-754 trig/exp/log/pow, 38 built-in eases, CustomEase LUT, CustomBounce/Wiggle, ExpoScale.</td></tr>
+              <tr><td><strong>Plugin Kernels</strong></td><td class="mono">src/gsap_plugins.c, gsap_morphsvg.c, gsap_scrolltrigger.c, gsap_extended.c</td><td>Physics2D/Props, MotionPath LUT, MorphSVG SIMD128 + ASCII generator, ScrollTrigger FSM, DrawSVG, Inertia.</td></tr>
+              <tr><td><strong>JS / DOM Adapter Suite</strong></td><td class="mono">js/gsap-wasm.js, dom-batcher.js, scroll-trigger.js, plugins.js, all.js</td><td>Full GSAP API, zero-copy <code>Float64Array</code> views, DOM batching, Flip, Draggable, Observer, SplitText, utils.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           1. TWEENS (to / from / fromTo / set / yoyo / overwrite)
+           ================================================================ -->
+      <section id="tweens" class="doc-section">
+        <h2>1. Core Tweens (<code>to</code>, <code>from</code>, <code>fromTo</code>, <code>set</code>, <code>overwrite</code>)</h2>
+        <p>
+          Full support for <code>gsap.to()</code>, <code>gsap.from()</code>, <code>gsap.fromTo()</code>, <code>gsap.set()</code>, <code>gsap.killTweensOf()</code>, relative strings (<code>"+=120"</code>), function-based values, <code>repeat</code>/<code>yoyo</code>, callbacks (<code>onStart</code>, <code>onUpdate</code>, <code>onRepeat</code>, <code>onComplete</code>), and conflict-safe <code>overwrite: "auto"</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Core Tween Operations</h3>
+            <span id="d1-stat" class="demo-stat">Ready</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d1-to" class="btn btn-sm btn-primary" type="button">gsap.to()</button>
+            <button id="d1-from" class="btn btn-sm" type="button">gsap.from()</button>
+            <button id="d1-fromto" class="btn btn-sm" type="button">gsap.fromTo()</button>
+            <button id="d1-yoyo" class="btn btn-sm" type="button">repeat + yoyo</button>
+            <button id="d1-rel" class="btn btn-sm" type="button">x: "+=60"</button>
+            <button id="d1-ov" class="btn btn-sm" type="button">overwrite: "auto"</button>
+            <button id="d1-reset" class="btn btn-sm" type="button">gsap.set() Reset</button>
+          </div>
+          <div class="demo-stage">
+            <div id="d1-arena" class="tween-arena">
+              <div id="d1-b0" class="tween-box">A</div>
+              <div id="d1-b1" class="tween-box cyan">B</div>
+              <div id="d1-b2" class="tween-box amber">C</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>tweens.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>gsap.to(boxes, { x: 260, rotation: 360, duration: 0.9, ease: "power2.out", stagger: 0.08 });
+gsap.from(boxes, { y: -45, opacity: 0, duration: 0.7, ease: "bounce.out" });
+gsap.fromTo(boxes, { scaleX: 0.3, scaleY: 0.3 }, { scaleX: 1, scaleY: 1, duration: 0.6, ease: "elastic.out" });
+gsap.to(boxes[0], { x: "+=60", duration: 0.4, overwrite: "auto" });</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           2. ALL 38 BUILT-IN EASES + CUSTOM EASES
+           ================================================================ -->
+      <section id="eases" class="doc-section">
+        <h2>2. All 38 Built-In Eases, <code>CustomEase</code>, <code>CustomBounce</code>, <code>CustomWiggle</code> &amp; <code>ExpoScaleEase</code></h2>
+        <p>
+          Every ease curve below is sampled directly out of the compiled C11/WASM binary — including <code>CustomEase</code> SVG paths, <code>CustomBounce</code> with synchronized squash-and-stretch, <code>CustomWiggle</code> (<code>easeOut</code>, <code>easeInOut</code>, <code>anticipate</code>, <code>uniform</code>), and <code>ExpoScaleEase</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Full Ease Visualizer (38 Built-In + Custom)</h3>
+            <span id="d2-stat" class="demo-stat">power2.out</span>
+          </div>
+          <div class="demo-controls">
+            <select id="d2-base" class="demo-select" aria-label="Base ease">
+              <option value="elastic">elastic</option>
+              <option value="back">back</option>
+              <option value="bounce">bounce</option>
+              <option value="power1">power1</option>
+              <option value="power2" selected>power2</option>
+              <option value="power3">power3</option>
+              <option value="power4">power4</option>
+              <option value="sine">sine</option>
+              <option value="expo">expo</option>
+              <option value="circ">circ</option>
+              <option value="none">none (linear)</option>
+              <option value="steps(6)">steps(6)</option>
+              <option value="slow(0.5, 0.7)">slow(0.5, 0.7)</option>
+              <option value="customEase">CustomEase (SVG path)</option>
+              <option value="customBounce">CustomBounce + Squash</option>
+              <option value="customWiggle">CustomWiggle (6, easeOut)</option>
+              <option value="expoScale">ExpoScaleEase (1 -&gt; 6)</option>
+            </select>
+            <select id="d2-dir" class="demo-select" aria-label="Ease direction">
+              <option value="out" selected>.out</option>
+              <option value="in">.in</option>
+              <option value="inOut">.inOut</option>
+            </select>
+            <button id="d2-replay" class="btn btn-sm btn-primary" type="button">Replay</button>
+          </div>
+          <div class="demo-stage">
+            <div class="ease-stage-grid">
+              <svg viewBox="0 0 260 120" width="260" height="120" aria-label="WASM sampled ease curve">
+                <line x1="16" y1="98" x2="244" y2="98" stroke="#334155" stroke-dasharray="3 3" />
+                <line x1="16" y1="22" x2="244" y2="22" stroke="#334155" stroke-dasharray="3 3" />
+                <path id="d2-curve" fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" />
+                <circle id="d2-dot" cx="16" cy="98" r="5" fill="#38bdf8" />
+              </svg>
+              <div style="display:flex;flex-direction:column;gap:10px;">
+                <div id="d2-track" class="ease-track">
+                  <div id="d2-puck" class="ease-puck">G</div>
+                </div>
+                <div class="squash-stage">
+                  <div id="d2-ball" class="squash-ball"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>custom-eases.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>gsap.registerEase("snappy", "M0,0 C0.12,0.88 0.28,1 1,1");
+const bounce = gsap.customBounce.create(0.7, 2.5);
+const wiggle = gsap.customWiggle.create(6, "easeOut");
+const zoom = gsap.expoScale.config(1, 6);
+
+gsap.to(ball, { y: 0, duration: 1.2, ease: bounce.ease });
+gsap.to(ball, { scaleX: 1.45, scaleY: 0.65, duration: 1.2, ease: bounce.squashEase });</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           3. TIMELINES, LABELS & POSITION SYNTAX
+           ================================================================ -->
+      <section id="timelines" class="doc-section">
+        <h2>3. Timelines, Labels &amp; Position Syntax</h2>
+        <p>
+          Hierarchical C11 timeline trees with named labels, relative offsets (<code>"+=0.2"</code>, <code>"-=0.3"</code>, <code>"&lt;0.15"</code>), <code>call()</code>, and time-anchored <code>play()</code>, <code>pause()</code>, <code>reverse()</code>, <code>seek()</code>, <code>progress()</code>, and <code>timeScale()</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Timeline Choreography &amp; Scrubber</h3>
+            <span id="d3-stat" class="demo-stat">progress: 0.00</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d3-play" class="btn btn-sm btn-primary" type="button">Play</button>
+            <button id="d3-pause" class="btn btn-sm" type="button">Pause</button>
+            <button id="d3-rev" class="btn btn-sm" type="button">Reverse</button>
+            <button id="d3-s05" class="btn btn-sm" type="button">0.5&times;</button>
+            <button id="d3-s1" class="btn btn-sm" type="button">1&times;</button>
+            <button id="d3-s2" class="btn btn-sm" type="button">2&times;</button>
+            <button id="d3-l1" class="btn btn-sm" type="button">seek("intro")</button>
+            <button id="d3-l2" class="btn btn-sm" type="button">seek("cards")</button>
+            <button id="d3-l3" class="btn btn-sm" type="button">seek("finish")</button>
+          </div>
+          <div class="demo-stage">
+            <div class="tl-stage-row">
+              <div id="d3-a" class="tl-box" style="color:#4ade80;">1. Hero Intro</div>
+              <div id="d3-b" class="tl-box" style="color:#38bdf8;">2. Cards (&lt;0.25)</div>
+              <div id="d3-c" class="tl-box" style="color:#fbbf24;">3. CTA (-=0.15)</div>
+            </div>
+            <input id="d3-scrub" type="range" min="0" max="1" step="0.005" value="0" style="width:100%;" aria-label="Timeline progress scrubber" />
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>timeline.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>const tl = gsap.timeline({ defaults: { duration: 0.55, ease: "back.out(1.6)" } });
+tl.addLabel("intro", 0)
+  .fromTo(a, { y: 30, opacity: 0.15, scaleX: 0.8 }, { y: 0, opacity: 1, scaleX: 1 }, "intro")
+  .addLabel("cards", 0.35)
+  .fromTo(b, { y: 30, opacity: 0.15, scaleX: 0.8 }, { y: 0, opacity: 1, scaleX: 1 }, "cards")
+  .addLabel("finish", 0.7)
+  .fromTo(c, { y: 30, opacity: 0.15, scaleX: 0.8 }, { y: 0, opacity: 1, scaleX: 1 }, "finish");</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           4. CONTEXT, REGISTER EFFECT, MATCHMEDIA & QUICKSETTER
+           ================================================================ -->
+      <section id="context-effects" class="doc-section">
+        <h2>4. <code>gsap.context()</code>, <code>registerEffect()</code>, <code>matchMedia()</code> &amp; <code>quickSetter()</code></h2>
+        <p>
+          Scope animations cleanly with <code>gsap.context()</code> (one-call <code>ctx.revert()</code> restores snapshotted target values and kills ScrollTriggers), compose reusable timeline plugins via <code>gsap.registerEffect({ extendTimeline: true })</code>, and drive 60+ FPS cursor tracking via <code>gsap.quickSetter()</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — <code>registerEffect</code> + <code>ctx.revert()</code> + <code>quickSetter</code></h3>
+            <span id="d4-stat" class="demo-stat">Move pointer inside pad</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d4-effect" class="btn btn-sm btn-primary" type="button">Run Custom Effect (in Context)</button>
+            <button id="d4-revert" class="btn btn-sm" type="button">ctx.revert() Snapshot Restore</button>
+          </div>
+          <div class="demo-stage">
+            <div class="split-stage">
+              <div class="stage-box" style="justify-content:center;min-height:150px;">
+                <div id="d4-card" class="tl-box" style="width:180px;color:#4ade80;">Effect Target</div>
+                <span id="d4-ctx-state" class="mono" style="font-size:11.5px;color:#94a3b8;">context: idle</span>
+              </div>
+              <div id="d4-pad" class="quicksetter-pad">
+                <div id="d4-dot" class="quicksetter-dot"></div>
+                <span class="pad-hint">gsap.quickSetter(dot, "x" / "y")</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>context-and-quicksetter.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>gsap.registerEffect({
+  name: "popSpin",
+  extendTimeline: true,
+  effect: (targets, cfg) => gsap.to(targets, { rotation: 360, scaleX: 1.18, scaleY: 1.18, duration: cfg.duration ?? 0.7, ease: "back.out(2)" }),
+});
+
+const ctx = gsap.context(() => gsap.timeline().popSpin(card));
+ctx.revert(); // Kills tweens and restores card's pre-animation snapshot
+
+const setX = gsap.quickSetter(dot, "x");
+const setY = gsap.quickSetter(dot, "y");
+pad.addEventListener("pointermove", (e) => { setX(e.offsetX); setY(e.offsetY); });</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           5. ZERO-COPY BULK SOA TARGET GROUP (10,000 TARGETS)
+           ================================================================ -->
+      <section id="bulk-soa" class="doc-section">
+        <h2>5. Zero-Copy Bulk SoA Engine (<code>TargetGroup</code> SIMD128)</h2>
+        <p>
+          <code>gsap.createTargetGroup(count)</code> allocates contiguous <code>Float64Array</code> channels inside WASM linear memory and schedules all <code>count</code> targets in one single SIMD128 bulk call — delivering up to <strong>80.29&times;</strong> speedup over Official GSAP.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — 10,000 Vectorized SoA Particles (WASM SIMD128)</h3>
+            <span id="d5-stat" class="demo-stat">0.00 ms/tick</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d5-center" class="btn btn-sm btn-primary" type="button">Center Radial Burst</button>
+            <button id="d5-edges" class="btn btn-sm" type="button">Edges Wave</button>
+            <button id="d5-random" class="btn btn-sm" type="button">Random Scatter</button>
+          </div>
+          <div class="demo-stage">
+            <canvas id="d5-canvas" width="820" height="220"></canvas>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>examples/03-bulk-soa-2d-stagger.mjs</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>const group = gsap.createTargetGroup(20000); // 100x200 grid
+group.to({
+  x: 500, y: 300, duration: 1.0, ease: "elastic.out(1, 0.3)",
+  stagger: { amount: 1.0, from: "center", grid: [100, 200], ease: "power2.out" },
+});
+gsap.tick(1 / 60, { syncObjects: false, syncDOM: false });
+// Zero-copy reads: group.x[i], group.y[i], group.rotation[i]</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           6. 1D & 2D GRID STAGGERS
+           ================================================================ -->
+      <section id="staggers" class="doc-section">
+        <h2>6. 1D &amp; 2D Grid Staggers (<code>distribute</code>)</h2>
+        <p>
+          Exact GSAP 2D Euclidean distance stagger distribution supporting <code>from</code> (<code>"center"</code>, <code>"edges"</code>, <code>"start"</code>, <code>"end"</code>, <code>"random"</code>, or any clicked tile index), <code>axis</code> (<code>null</code> / <code>"x"</code> / <code>"y"</code>), <code>amount</code>, <code>each</code>, and distribution eases.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — 10&times;6 Interactive DOM Stagger Grid (Click Any Tile)</h3>
+            <span id="d6-stat" class="demo-stat">from: "center"</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d6-center" class="btn btn-sm btn-primary" type="button">center</button>
+            <button id="d6-edges" class="btn btn-sm" type="button">edges</button>
+            <button id="d6-start" class="btn btn-sm" type="button">start</button>
+            <button id="d6-end" class="btn btn-sm" type="button">end</button>
+            <button id="d6-random" class="btn btn-sm" type="button">random</button>
+            <select id="d6-axis" class="demo-select" aria-label="Stagger axis">
+              <option value="">axis: both (2D radial)</option>
+              <option value="x">axis: "x"</option>
+              <option value="y">axis: "y"</option>
+            </select>
+          </div>
+          <div class="demo-stage">
+            <div id="d6-grid" class="stagger-dom-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           7. MORPHSVG PLUGIN
+           ================================================================ -->
+      <section id="morphsvg" class="doc-section">
+        <h2>7. <code>MorphSVGPlugin</code> (SIMD128 + C/WASM ASCII)</h2>
+        <p>
+          Parses arbitrary SVG path commands (<code>M/L/H/V/C/S/Q/T/A/Z</code>) in C11, subdivides curves via de Casteljau, aligns closed contours cleanly with cyclic+reverse minimization, interpolates via SIMD128 <code>f64x2</code>, and formats the resulting <code>d</code> string directly inside WASM (<strong>7.12&times; faster</strong> than Official GSAP).
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Multi-Shape MorphSVG &amp; Real C/WASM Path Output</h3>
+            <span id="d7-stat" class="demo-stat">Triangle &rarr; Star (0%)</span>
+          </div>
+          <div class="demo-controls">
+            <button data-morph-target="0" class="d7-shape btn btn-sm btn-primary" type="button">Triangle</button>
+            <button data-morph-target="1" class="d7-shape btn btn-sm" type="button">Star</button>
+            <button data-morph-target="2" class="d7-shape btn btn-sm" type="button">Hexagon</button>
+            <button data-morph-target="3" class="d7-shape btn btn-sm" type="button">Shield</button>
+            <button data-morph-target="4" class="d7-shape btn btn-sm" type="button">Bolt</button>
+            <label class="range-inline">Scrub <input id="d7-scrub" type="range" min="0" max="1" step="0.01" value="0" /></label>
+          </div>
+          <div class="demo-stage" style="display:flex;flex-direction:column;align-items:center;gap:12px;">
+            <svg viewBox="0 0 100 100" width="165" height="165" aria-label="MorphSVG live output">
+              <path id="d7-path" fill="#22c55e33" stroke="#22c55e" stroke-width="2.5" stroke-linejoin="round" />
+            </svg>
+            <div id="d7-dstr" class="morph-d-preview">d="M..."</div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>morphsvg.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>const morph = gsap.morphSVG.create(fromPathD, toPathD, { autoAlign: true });
+const driver = { x: 0 };
+gsap.to(driver, {
+  x: 1, duration: 0.9, ease: "elastic.out(1, 0.55)",
+  onUpdate: () => svgPath.setAttribute("d", morph.toPathString(driver.x)),
+});</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           8. DRAWSVG PLUGIN
+           ================================================================ -->
+      <section id="drawsvg" class="doc-section">
+        <h2>8. <code>DrawSVGPlugin</code></h2>
+        <p>
+          Computes exact <code>stroke-dasharray</code> and <code>stroke-dashoffset</code> geometry in C11/WASM from GSAP range specifications such as <code>"0% 100%"</code>, <code>"20% 80%"</code>, or <code>"50% 50%"</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Animated SVG Stroke Drawing</h3>
+            <span id="d8-stat" class="demo-stat">0% 100%</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d8-full" class="btn btn-sm btn-primary" type="button">Draw 0% &rarr; 100%</button>
+            <button id="d8-center" class="btn btn-sm" type="button">Center-Out (50% 50% &rarr; 0% 100%)</button>
+            <button id="d8-snake" class="btn btn-sm" type="button">Travelling Segment (25%)</button>
+          </div>
+          <div class="demo-stage" style="display:flex;justify-content:center;">
+            <svg viewBox="0 0 360 110" width="360" height="110" aria-label="DrawSVG live output">
+              <path d="M 24,80 C 60,15 110,15 140,60 C 170,105 215,95 245,45 C 275,-5 315,30 336,78" fill="none" stroke="#1e293b" stroke-width="5" stroke-linecap="round" />
+              <path id="d8-path" d="M 24,80 C 60,15 110,15 140,60 C 170,105 215,95 245,45 C 275,-5 315,30 336,78" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>drawsvg.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>const driver = { x: 0 };
+gsap.to(driver, {
+  x: 100, duration: 1.2, ease: "power2.inOut",
+  onUpdate: () => gsap.drawSVG.apply(svgPath, `0% ${driver.x}%`),
+});</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           9. MOTIONPATH PLUGIN
+           ================================================================ -->
+      <section id="motionpath" class="doc-section">
+        <h2>9. <code>MotionPath</code> &amp; <code>autoRotate</code></h2>
+        <p>
+          Precomputes a uniform arc-length lookup table (<code>u_lut</code>) in C11 for constant-speed travel across multi-segment cubic Bézier splines, with optional tangent-aligned <code>autoRotate</code> (boolean or degree offset).
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Cubic Bézier MotionPath + Tangent <code>autoRotate</code></h3>
+            <span id="d9-stat" class="demo-stat">rot: 0&deg;</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d9-restart" class="btn btn-sm btn-primary" type="button">Restart Flight</button>
+            <label class="range-inline"><input id="d9-auto" type="checkbox" checked /> autoRotate</label>
+            <select id="d9-offset" class="demo-select" aria-label="autoRotate angle offset">
+              <option value="0">offset: 0&deg;</option>
+              <option value="90">offset: +90&deg;</option>
+              <option value="180">offset: +180&deg;</option>
+            </select>
+          </div>
+          <div class="demo-stage" style="display:flex;justify-content:center;">
+            <svg viewBox="0 0 380 150" width="380" height="150" aria-label="MotionPath live output">
+              <path d="M 24,105 C 85,10 155,10 190,75 C 225,140 295,140 356,45" fill="none" stroke="#334155" stroke-width="2" stroke-dasharray="5 5" />
+              <g id="d9-rocket">
+                <polygon points="14,0 -9,-8 -5,0 -9,8" fill="#22c55e" />
+              </g>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           10. PHYSICS2D & PHYSICSPROPS
+           ================================================================ -->
+      <section id="physics" class="doc-section">
+        <h2>10. <code>Physics2D</code> &amp; <code>PhysicsProps</code></h2>
+        <p>
+          Closed-form 30 Hz geometric damping + gravity evaluated in O(1) inside C11/WASM, making ballistic particle trajectories 100% deterministic and scrubbable. Click anywhere on the canvas below to fire a real WASM <code>physics2D</code> burst!
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Real WASM <code>physics2D</code> Particle Launcher (Click Canvas)</h3>
+            <span id="d10-stat" class="demo-stat">Click canvas or Burst</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d10-burst" class="btn btn-sm btn-primary" type="button">Fire Burst</button>
+            <label class="range-inline">Vel <input id="d10-vel" type="range" min="150" max="520" value="340" /></label>
+            <label class="range-inline">Grav <input id="d10-grav" type="range" min="0" max="900" value="520" /></label>
+            <label class="range-inline">Fric <input id="d10-fric" type="range" min="0" max="0.10" step="0.01" value="0.03" /></label>
+          </div>
+          <div class="demo-stage">
+            <canvas id="d10-canvas" width="820" height="220" style="cursor:crosshair;"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           11. DRAGGABLE & INERTIA PLUGIN
+           ================================================================ -->
+      <section id="draggable-inertia" class="doc-section">
+        <h2>11. <code>Draggable</code>, <code>VelocityTracker</code> &amp; <code>InertiaPlugin</code></h2>
+        <p>
+          Drag and flick the green puck below inside bounded walls — <code>Draggable.create(gsap, el, { bounds, inertia: true })</code> tracks release velocity and hands the glide trajectory to the handle-pooled C11/WASM <code>InertiaPlugin</code>. Also spin the rotary dial (<code>type: "rotation"</code>)!
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Bounded Inertia Flick + Rotary Dial</h3>
+            <span id="d11-stat" class="demo-stat">Drag &amp; throw puck or spin dial</span>
+          </div>
+          <div class="demo-stage">
+            <div class="split-stage">
+              <div id="d11-arena" class="drag-arena">
+                <div id="d11-puck" class="drag-puck">FLICK</div>
+                <span class="pad-hint">bounds + inertia: true</span>
+              </div>
+              <div class="stage-box" style="justify-content:center;min-height:180px;">
+                <div id="d11-dial" class="drag-dial">SPIN</div>
+                <span id="d11-rot" class="mono" style="font-size:12px;color:#94a3b8;">rotation: 0&deg;</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>draggable-inertia.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>import { Draggable } from "./js/all.js";
+
+Draggable.create(gsap, puck, {
+  type: "x,y",
+  bounds: { minX: 0, maxX: 280, minY: -50, maxY: 50 },
+  inertia: true,
+  resistance: 750,
+});
+Draggable.create(gsap, dial, { type: "rotation" });</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           12. SCROLLTRIGGER & SCROLLSMOOTHER
+           ================================================================ -->
+      <section id="scrolltrigger" class="doc-section">
+        <h2>12. <code>ScrollTrigger</code> &amp; <code>ScrollSmoother</code></h2>
+        <p>
+          TLC-verified ScrollTrigger state machine (366 states, 6 invariants) supporting <code>scrub</code>, <code>snap</code>, <code>pin</code>, <code>toggleActions</code>, and dual-event dispatch. Scroll inside the viewport below to drive a live WASM ScrollTrigger!
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Embedded ScrollTrigger Viewport (Scroll Inside Box)</h3>
+            <span id="d12-stat" class="demo-stat">progress: 0.00 · idle</span>
+          </div>
+          <div class="demo-stage">
+            <div id="d12-viewport" class="scroll-viewport">
+              <div class="scroll-spacer">
+                <div class="scroll-sticky-card">
+                  <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12px;color:#94a3b8;">
+                    <span>Scroll inside this box (start: 60px, end: 400px)</span>
+                    <span id="d12-zone" style="color:#4ade80;">BEFORE</span>
+                  </div>
+                  <div class="scroll-bar-track"><div id="d12-bar" class="scroll-bar-fill"></div></div>
+                  <div id="d12-pill" class="scroll-target-pill">SCRUBBED</div>
+                  <div id="d12-log" class="mono" style="font-size:11.5px;color:#94a3b8;">Events: (scroll to trigger)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           13. FLIP LAYOUT TRANSITIONS
+           ================================================================ -->
+      <section id="flip" class="doc-section">
+        <h2>13. <code>Flip</code> (First-Last-Invert-Play Layout Engine)</h2>
+        <p>
+          Capture DOM geometry with <code>gsap.flip.getState(elements)</code>, apply any CSS layout change or DOM reorder, and smoothly invert-and-play back with <code>gsap.flip.from(state, { scale: true, duration: 0.55 })</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Grid &harr; List &amp; DOM Order Flip</h3>
+            <span id="d13-stat" class="demo-stat">4-column grid</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d13-toggle" class="btn btn-sm btn-primary" type="button">Switch Grid &harr; List</button>
+            <button id="d13-shuffle" class="btn btn-sm" type="button">Shuffle Order</button>
+          </div>
+          <div class="demo-stage">
+            <div id="d13-container" class="flip-container">
+              <div class="flip-item" style="border-color:#22c55e88;color:#4ade80;">01 · C11 Core</div>
+              <div class="flip-item" style="border-color:#38bdf888;color:#38bdf8;">02 · SIMD128</div>
+              <div class="flip-item" style="border-color:#fbbf2488;color:#fbbf24;">03 · TLA+ / TLC</div>
+              <div class="flip-item" style="border-color:#f472b688;color:#f472b6;">04 · AnTT Proofs</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>flip.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>const items = Array.from(container.children);
+const state = gsap.flip.getState(items);
+container.classList.toggle("list-mode");
+gsap.flip.from(state, { scale: true, duration: 0.55, ease: "power2.inOut" });</code></pre>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           14. OBSERVER GESTURES
+           ================================================================ -->
+      <section id="observer" class="doc-section">
+        <h2>14. <code>Observer</code> (Unified Wheel / Pointer / Touch Gestures)</h2>
+        <p>
+          Unifies mouse wheel, touch, and pointer drag into clean directional callbacks (<code>onUp</code>, <code>onDown</code>, <code>onLeft</code>, <code>onRight</code>) with velocity tracking. Scroll wheel or drag vertically inside the pad below!
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Wheel &amp; Drag Gesture Carousel</h3>
+            <span id="d14-stat" class="demo-stat">Slide 1 / 4</span>
+          </div>
+          <div class="demo-stage">
+            <div id="d14-pad" class="observer-pad">
+              <div id="d14-slide" class="observer-slide">01 · Zero-Runtime WASM</div>
+              <span id="d14-hint" class="mono" style="font-size:12px;color:#94a3b8;">Scroll wheel or drag up/down inside this box</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           15. SCRAMBLETEXT, TEXTPLUGIN & SPLITTEXT
+           ================================================================ -->
+      <section id="text-plugins" class="doc-section">
+        <h2>15. <code>ScrambleTextPlugin</code>, <code>TextPlugin</code> &amp; <code>SplitText</code></h2>
+        <p>
+          All typography plugins use strictly <code>textContent</code> and safe DOM spans (<strong>zero <code>innerHTML</code></strong>). Test ScrambleText, TextPlugin, and live DOM <code>SplitText</code> character animation below!
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — ScrambleText, TextPlugin &amp; SplitText</h3>
+            <span id="d15-stat" class="demo-stat">Zero innerHTML · Safe DOM</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d15-scr-upper" class="btn btn-sm btn-primary" type="button">Scramble (upperCase)</button>
+            <button id="d15-scr-rtl" class="btn btn-sm" type="button">Scramble (RTL + XO)</button>
+            <button id="d15-text" class="btn btn-sm" type="button">TextPlugin Word Swap</button>
+            <button id="d15-split" class="btn btn-sm" type="button">SplitText Chars Wave</button>
+            <button id="d15-revert" class="btn btn-sm" type="button">split.revert()</button>
+          </div>
+          <div class="demo-stage" style="display:flex;flex-direction:column;gap:12px;">
+            <div id="d15-scramble" class="scramble-output">GSAP-C WASM SIMD128</div>
+            <div id="d15-split-el" class="split-stage-text">Formally Verified Motion</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           16. GSAP.UTILS PIPELINE
+           ================================================================ -->
+      <section id="utils" class="doc-section">
+        <h2>16. <code>gsap.utils</code> Composable Utilities</h2>
+        <p>
+          Functional helpers backed by C11/WASM where applicable: <code>pipe</code>, <code>clamp</code>, <code>mapRange</code>, <code>normalize</code>, <code>interpolate</code>, <code>snap</code>, <code>wrap</code>, <code>wrapYoyo</code>, <code>random</code>, <code>distribute</code>, <code>toArray</code>, and <code>selector</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Interactive <code>gsap.utils.pipe(clamp, mapRange, snap)</code></h3>
+            <span id="d16-stat" class="demo-stat">input: 437</span>
+          </div>
+          <div class="demo-controls">
+            <label class="range-inline" style="width:100%;">
+              Input Value (-200..1200)
+              <input id="d16-input" type="range" min="-200" max="1200" value="437" style="flex:1;" />
+            </label>
+          </div>
+          <div class="demo-stage">
+            <div class="utils-meter">
+              <div class="utils-box">
+                <div id="d16-piped" class="u-val">45%</div>
+                <div class="u-lbl">pipe(clamp, mapRange, snap(5))</div>
+              </div>
+              <div class="utils-box">
+                <div id="d16-interp" class="u-val">43.7</div>
+                <div class="u-lbl">interpolate(0, 100, norm)</div>
+              </div>
+              <div class="utils-box">
+                <div id="d16-wrap" class="u-val">#38bdf8</div>
+                <div class="u-lbl">wrap(palette)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BENCHMARKS -->
+      <section id="benchmarks" class="doc-section">
+        <h2>Benchmarks &amp; Numerical Parity</h2>
+        <p>
+          Measured on Node.js v22.23.5 (x64 Linux) vs Official <strong>GSAP 3.15.1</strong> with shared <code>WebAssembly.Module</code>, post-warmup median timings, and full-array mid-frame + end-frame parity checksums.
+        </p>
+
+        <div class="bench-bars" aria-label="Speedup bar chart">
+          <div class="bench-row">
+            <span>10k Bulk SoA (power2.out)</span>
+            <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
+            <span class="num speed-good">80.29&times;</span>
+          </div>
+          <div class="bench-row">
+            <span>20k 2D Grid Stagger</span>
+            <div class="bench-track"><div class="bench-fill secondary" style="width: 92%"></div></div>
+            <span class="num speed-good">73.95&times;</span>
+          </div>
+          <div class="bench-row">
+            <span>50k Bulk SoA (power2.out)</span>
+            <div class="bench-track"><div class="bench-fill" style="width: 40.2%"></div></div>
+            <span class="num speed-good">32.28&times;</span>
+          </div>
+          <div class="bench-row">
+            <span>MorphSVG toPathString()</span>
+            <div class="bench-track"><div class="bench-fill secondary" style="width: 14%"></div></div>
+            <span class="num speed-good">7.12&times;</span>
+          </div>
+          <div class="bench-row">
+            <span>Mock DOM Batcher (5k)</span>
+            <div class="bench-track"><div class="bench-fill" style="width: 8%"></div></div>
+            <span class="num speed-good">2.84&times;</span>
+          </div>
+          <div class="bench-row">
+            <span>Drop-In JS Sync (10k)</span>
+            <div class="bench-track"><div class="bench-fill secondary" style="width: 7%"></div></div>
+            <span class="num speed-good">2.58&times;</span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Workload</th><th>GSAP 3.15.1</th><th>GSAP-C SIMD128</th><th>Speedup</th><th>Parity</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Bulk SoA 10k &times; 120f (<code>power2.out</code>)</td><td class="num">121.44 ms</td><td class="num">1.51 ms</td><td class="num speed-good">80.29&times;</td><td class="num">1.21e-16</td></tr>
+              <tr><td>2D Grid Stagger 100&times;200 (20k &times; 120f, <code>elastic.out</code>)</td><td class="num">3,951.57 ms</td><td class="num">53.44 ms</td><td class="num speed-good">73.95&times;</td><td class="num">1.60e-9</td></tr>
+              <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>)</td><td class="num">568.79 ms</td><td class="num">17.62 ms</td><td class="num speed-good">32.28&times;</td><td class="num">1.21e-16</td></tr>
+              <tr><td>MorphSVG 32-seg <code>toPathString()</code></td><td class="num">192.38 ms</td><td class="num">27.03 ms</td><td class="num speed-good">7.12&times;</td><td class="num">exact</td></tr>
+              <tr><td>Mock DOM Batcher 5k &times; 60f</td><td class="num">88.52 ms</td><td class="num">31.22 ms</td><td class="num speed-good">2.84&times;</td><td class="num">exact</td></tr>
+              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10k &times; 120f</td><td class="num">135.89 ms</td><td class="num">52.76 ms</td><td class="num speed-good">2.58&times;</td><td class="num">1.21e-16</td></tr>
+              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f (ref)</td><td class="num">568.79 ms</td><td class="num">14.66 ms (C11)</td><td class="num speed-good">38.80&times;</td><td class="num">1.21e-16</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- FORMAL VERIFICATION & SECURITY -->
+      <section id="verification" class="doc-section">
+        <h2>Formal Verification &amp; Security</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Stage</th><th>Tool / Spec</th><th>Verified Result</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>[1/6] Core Engine FSM</td><td class="mono">TLA+ / TLC (GsapEngine.tla)</td><td>4,926,153 distinct states, 7 invariants, <strong>0 errors</strong></td></tr>
+              <tr><td>[2/6] ScrollTrigger FSM</td><td class="mono">TLA+ / TLC (ScrollTrigger.tla)</td><td>366 states, 6 invariants, <strong>0 errors</strong></td></tr>
+              <tr><td>[3/6] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 holes</td></tr>
+              <tr><td>[4/6] C11 &amp; JS Contracts</td><td class="mono">AnTT Polyglot v1.5.0</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped</td></tr>
+              <tr><td>[5/6] Memory &amp; UB</td><td class="mono">ASan + UBSan + float-cast-overflow</td><td><strong>198 / 198</strong> C11 tests PASS</td></tr>
+              <tr><td>[6/6] WASM Parity &amp; Security</td><td class="mono">node tests/test_wasm.mjs</td><td><strong>684 / 684</strong> Scalar + SIMD128 parity &amp; security tests PASS</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- PRODUCTION TRADE-OFFS -->
+      <section id="production-guide" class="doc-section">
+        <h2>When to Use GSAP-C vs Official GSAP</h2>
+        <div class="two-col">
+          <div class="info-panel">
+            <h3>Sweet Spot for GSAP-C</h3>
+            <ul>
+              <li>Canvas, WebGL/Three.js, PixiJS, particle systems, and high-count <code>TargetGroup</code> SoA animations (1k–50k+ targets).</li>
+              <li>Transform, opacity, color, SVG morphing, MotionPath, Physics2D, and timeline choreography.</li>
+              <li>Native C11/C++/Rust embedding or compact 83 KB MIT-licensed WASM deployments.</li>
+            </ul>
+          </div>
+          <div class="info-panel">
+            <h3>When Official GSAP Still Wins</h3>
+            <ul>
+              <li>Complex CSS string interpolation (<code>calc()</code>, <code>vw/vh/%/em</code> unit conversion, CSS custom properties <code>--var</code>, <code>clipPath</code>/<code>filter</code>/<code>boxShadow</code>, Safari SVG <code>transformOrigin</code> quirks).</li>
+              <li>Heavy marketing layouts relying on nested cross-browser <code>ScrollTrigger</code> pin-spacers, complex flex <code>Flip</code>, or RTL <code>SplitText</code>.</li>
+              <li>Third-party packages expecting synchronous import or Official GSAP internal fields (<code>_gsap</code>).</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- NATIVE C11 & CLI EXAMPLES -->
+      <section id="native-c11" class="doc-section">
+        <h2>Native C11 Embedding &amp; CLI Examples</h2>
+        <div class="code-block">
+          <div class="code-head">
+            <span>Build, Verify &amp; Run Node Examples</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>make all                  # Build dist/gsap.wasm, dist/gsap-simd.wasm, run 198 C11 tests
+./scripts/formal-gate.sh  # Run full 6/6 TLA+ + AnTT + Polyglot + ASan/UBSan + WASM gate
+node bench/bench_all.mjs  # Run fair benchmark vs Official GSAP 3.15.1
+
+# Runnable Node.js Examples
+node examples/01-basic-tweens-and-eases.mjs
+node examples/02-timeline-choreography.mjs
+node examples/03-bulk-soa-2d-stagger.mjs
+node examples/04-morphsvg-and-motionpath.mjs
+node examples/05-scrolltrigger-and-text.mjs</code></pre>
+        </div>
+      </section>
+
+      <footer>
+        <span>GSAP-C &middot; Clean-room C11 + WebAssembly SIMD128 &middot; MIT License</span>
+        <span>
+          <a href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
+          &middot;
+          <a href="https://github.com/olgunozoktas/gsap-c/tree/main/examples" target="_blank" rel="noopener noreferrer">Examples</a>
+          &middot;
+          <a href="https://github.com/olgunozoktas/gsap-c/blob/showcase-video/gsap_c_showcase_tr.mp4" target="_blank" rel="noopener noreferrer">Showcase Video</a>
+        </span>
+      </footer>
+    </main>
+
+    <!-- Right Table of Contents -->
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On This Page</div>
+      <ul id="toc-list" class="toc-list"></ul>
+    </aside>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

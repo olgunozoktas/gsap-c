@@ -1,0 +1,806 @@
+// GSAP-C Full Documentation Runtime — 16 Live Real-WASM Interactive Demos
+// Loads dist/gsap-simd.wasm (with automatic dist/gsap.wasm Scalar fallback)
+// Strictly zero innerHTML (textContent & DOM APIs only).
+
+// ============================================================================
+// 1. Theme, Mobile Drawer, Sidebar Search, Copy Buttons, TOC & Scroll-Spy
+// ============================================================================
+
+const themeBtn = document.getElementById("theme-toggle");
+const storedTheme = (() => {
+  try { return localStorage.getItem("gsapc-docs-theme"); } catch { return null; }
+})();
+const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+let currentTheme = storedTheme || (prefersDark ? "dark" : "light");
+
+function applyTheme(t) {
+  currentTheme = t;
+  document.documentElement.setAttribute("data-theme", t);
+  if (themeBtn) themeBtn.textContent = t === "dark" ? "Light" : "Dark";
+  try { localStorage.setItem("gsapc-docs-theme", t); } catch { /* ignore */ }
+}
+applyTheme(currentTheme);
+if (themeBtn) {
+  themeBtn.addEventListener("click", () => applyTheme(currentTheme === "dark" ? "light" : "dark"));
+}
+
+const sidebar = document.getElementById("sidebar");
+const menuBtn = document.getElementById("menu-toggle");
+if (menuBtn && sidebar) {
+  menuBtn.addEventListener("click", () => sidebar.classList.toggle("open"));
+  sidebar.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => sidebar.classList.remove("open")));
+}
+
+const searchInput = document.getElementById("nav-search");
+const navLinks = Array.from(document.querySelectorAll(".sidebar .nav-link"));
+if (searchInput) {
+  searchInput.addEventListener("input", () => {
+    const q = searchInput.value.trim().toLowerCase();
+    for (const a of navLinks) {
+      a.classList.toggle("hidden-by-search", Boolean(q) && !a.textContent.toLowerCase().includes(q));
+    }
+  });
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "/" && document.activeElement !== searchInput && !ev.metaKey && !ev.ctrlKey) {
+      ev.preventDefault();
+      searchInput.focus();
+    }
+  });
+}
+
+document.querySelectorAll(".code-block .copy-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const code = btn.closest(".code-block")?.querySelector("code");
+    if (!code) return;
+    if (navigator.clipboard) navigator.clipboard.writeText(code.textContent).catch(() => {});
+    btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+  });
+});
+
+const tocList = document.getElementById("toc-list");
+const sections = Array.from(document.querySelectorAll("main section[id]"));
+const tocLinks = [];
+if (tocList) {
+  for (const sec of sections) {
+    const heading = sec.querySelector("h1, h2");
+    if (!heading) continue;
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = "#" + sec.id;
+    a.textContent = heading.textContent;
+    li.appendChild(a);
+    tocList.appendChild(li);
+    tocLinks.push({ id: sec.id, el: a });
+  }
+}
+
+function updateActiveNav() {
+  let activeId = sections[0]?.id || "overview";
+  for (const sec of sections) {
+    if (sec.getBoundingClientRect().top <= 110) activeId = sec.id;
+  }
+  for (const a of navLinks) a.classList.toggle("active", a.getAttribute("href") === "#" + activeId);
+  for (const item of tocLinks) item.el.classList.toggle("active", item.id === activeId);
+}
+window.addEventListener("scroll", updateActiveNav, { passive: true });
+updateActiveNav();
+
+// ============================================================================
+// 2. Load REAL GSAP-C WASM Engine (GitHub Pages ./js/ & local ../js/)
+// ============================================================================
+
+const statusPill = document.getElementById("wasm-status");
+
+async function loadGsapEngine() {
+  let mod;
+  let basePrefix = ".";
+  try {
+    mod = await import("./js/all.js");
+  } catch {
+    basePrefix = "..";
+    mod = await import("../js/all.js");
+  }
+
+  let mode = "SIMD128";
+  let gsap;
+  try {
+    gsap = await mod.createFullGsap(`${basePrefix}/dist/gsap-simd.wasm`, {
+      maxTargets: 14000,
+      maxTweens: 4096,
+    });
+  } catch {
+    mode = "Scalar";
+    gsap = await mod.createFullGsap(`${basePrefix}/dist/gsap.wasm`, {
+      maxTargets: 14000,
+      maxTweens: 4096,
+    });
+  }
+  return { gsap, mod, mode };
+}
+
+try {
+  const { gsap, mod, mode } = await loadGsapEngine();
+  if (statusPill) statusPill.textContent = `WASM ${mode} · 60 FPS`;
+  initAll16Demos(gsap, mod);
+} catch (err) {
+  if (statusPill) statusPill.textContent = `WASM error: ${err?.message || "serve over HTTP"}`;
+}
+
+// ============================================================================
+// 3. All 16 Live Real-WASM Interactive Demos
+// ============================================================================
+
+function initAll16Demos(gsap, { Draggable, Observer, SplitText }) {
+  // --------------------------------------------------------------------------
+  // DEMO 1: Core Tweens (to / from / fromTo / yoyo / relative / overwrite / set)
+  // --------------------------------------------------------------------------
+  const d1Boxes = ["d1-b0", "d1-b1", "d1-b2"].map((id) => document.getElementById(id));
+  const d1Stat = document.getElementById("d1-stat");
+
+  const d1Reset = () => {
+    gsap.killTweensOf(d1Boxes);
+    gsap.set(d1Boxes, { x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, opacity: 1 });
+    d1Stat.textContent = "gsap.set() reset";
+  };
+
+  document.getElementById("d1-to").addEventListener("click", () => {
+    d1Reset();
+    gsap.to(d1Boxes, { x: 240, rotation: 360, duration: 0.9, ease: "power2.out", stagger: 0.08 });
+    d1Stat.textContent = "gsap.to({ x: 240, rotation: 360 })";
+  });
+  document.getElementById("d1-from").addEventListener("click", () => {
+    d1Reset();
+    gsap.from(d1Boxes, { y: -42, opacity: 0, duration: 0.75, ease: "bounce.out", stagger: 0.09 });
+    d1Stat.textContent = "gsap.from({ y: -42, opacity: 0 })";
+  });
+  document.getElementById("d1-fromto").addEventListener("click", () => {
+    d1Reset();
+    gsap.fromTo(
+      d1Boxes,
+      { scaleX: 0.25, scaleY: 0.25, rotation: -90 },
+      { scaleX: 1, scaleY: 1, rotation: 0, duration: 0.85, ease: "elastic.out(1, 0.45)", stagger: 0.08 }
+    );
+    d1Stat.textContent = "gsap.fromTo(0.25 -> 1.0)";
+  });
+  document.getElementById("d1-yoyo").addEventListener("click", () => {
+    d1Reset();
+    gsap.to(d1Boxes, { x: 220, duration: 0.6, repeat: 1, yoyo: true, ease: "sine.inOut", stagger: 0.07 });
+    d1Stat.textContent = "repeat: 1, yoyo: true";
+  });
+  document.getElementById("d1-rel").addEventListener("click", () => {
+    gsap.to(d1Boxes, { x: "+=55", duration: 0.4, ease: "back.out(1.7)", overwrite: "auto" });
+    d1Stat.textContent = 'relative x: "+=55"';
+  });
+  document.getElementById("d1-ov").addEventListener("click", () => {
+    d1Reset();
+    gsap.to(d1Boxes[0], { x: 100, y: -22, duration: 1.4, ease: "none" });
+    setTimeout(() => {
+      gsap.to(d1Boxes[0], { x: 320, duration: 0.6, ease: "power2.out", overwrite: "auto" });
+      d1Stat.textContent = 'overwrite: "auto" replaced x, kept y!';
+    }, 280);
+  });
+  document.getElementById("d1-reset").addEventListener("click", d1Reset);
+
+  // --------------------------------------------------------------------------
+  // DEMO 2: All 38 Built-In Eases + CustomEase + CustomBounce/Squash + Wiggle + ExpoScale
+  // --------------------------------------------------------------------------
+  const d2Base = document.getElementById("d2-base");
+  const d2Dir = document.getElementById("d2-dir");
+  const d2Curve = document.getElementById("d2-curve");
+  const d2Dot = document.getElementById("d2-dot");
+  const d2Track = document.getElementById("d2-track");
+  const d2Puck = document.getElementById("d2-puck");
+  const d2Ball = document.getElementById("d2-ball");
+  const d2Stat = document.getElementById("d2-stat");
+
+  gsap.registerEase("docsSnappy", "M0,0 C0.12,0.88 0.28,1 1,1");
+  const customBounce = gsap.customBounce.create(0.7, 2.5);
+  const customWiggle = gsap.customWiggle.create(6, "easeOut");
+  const expoScale = gsap.expoScale.config(1, 6);
+
+  const d2Driver = { x: 0 };
+  let d2Tw = null;
+  let d2BallTw = null;
+  let d2Elapsed = 0;
+  const D2_DUR = 1.25;
+
+  function resolveD2Ease() {
+    const b = d2Base.value;
+    const d = d2Dir.value;
+    const noDir = b === "none" || b.startsWith("steps") || b.startsWith("slow") || b.startsWith("custom") || b === "expoScale";
+    d2Dir.disabled = noDir;
+    if (b === "customEase") return { label: 'CustomEase("M0,0 C0.12,0.88 0.28,1 1,1")', ease: "docsSnappy", squash: false };
+    if (b === "customBounce") return { label: "CustomBounce(0.7, 2.5) + squash", ease: customBounce.ease, squash: true };
+    if (b === "customWiggle") return { label: 'CustomWiggle(6, "easeOut")', ease: customWiggle, squash: false };
+    if (b === "expoScale") return { label: "ExpoScaleEase(1, 6)", ease: expoScale, squash: false };
+    const name = noDir ? b : `${b}.${d}`;
+    return { label: name, ease: name, squash: false };
+  }
+
+  function playD2() {
+    if (d2Tw) d2Tw.kill();
+    if (d2BallTw) d2BallTw.kill();
+    const { label, ease, squash } = resolveD2Ease();
+    d2Stat.textContent = label;
+
+    // Sample curve directly from WASM!
+    const probe = { x: 0 };
+    const pTw = gsap.fromTo(probe, { x: 0 }, { x: 1, duration: 1.0, ease });
+    let dPath = "";
+    for (let i = 0; i <= 64; i++) {
+      const p = i / 64;
+      pTw.progress(p);
+      dPath += (i === 0 ? "M" : " L") + (16 + p * 228).toFixed(1) + "," + (98 - probe.x * 76).toFixed(1);
+    }
+    pTw.kill();
+    d2Curve.setAttribute("d", dPath);
+
+    d2Driver.x = 0;
+    d2Elapsed = 0;
+    d2Tw = gsap.fromTo(d2Driver, { x: 0 }, { x: 1, duration: D2_DUR, ease, repeat: -1, yoyo: true });
+
+    gsap.set(d2Ball, { y: -64, scaleX: 1, scaleY: 1 });
+    if (squash) {
+      d2BallTw = gsap.timeline({ repeat: -1, repeatDelay: 0.4 })
+        .to(d2Ball, { y: 0, duration: 1.25, ease: customBounce.ease }, 0)
+        .to(d2Ball, { scaleX: 1.45, scaleY: 0.62, duration: 1.25, ease: customBounce.squashEase }, 0);
+    } else {
+      d2BallTw = gsap.fromTo(d2Ball, { y: -64 }, { y: 0, duration: D2_DUR, ease, repeat: -1, yoyo: true });
+    }
+  }
+  d2Base.addEventListener("change", playD2);
+  d2Dir.addEventListener("change", playD2);
+  document.getElementById("d2-replay").addEventListener("click", playD2);
+  playD2();
+
+  // --------------------------------------------------------------------------
+  // DEMO 3: Timeline Choreography, Labels & Scrubber
+  // --------------------------------------------------------------------------
+  const d3Els = ["d3-a", "d3-b", "d3-c"].map((id) => document.getElementById(id));
+  const d3Stat = document.getElementById("d3-stat");
+  const d3Scrub = document.getElementById("d3-scrub");
+  const d3Tl = gsap.timeline({ defaults: { duration: 0.55, ease: "back.out(1.6)" } });
+  d3Tl
+    .addLabel("intro", 0)
+    .fromTo(d3Els[0], { y: 28, opacity: 0.15, scaleX: 0.82 }, { y: 0, opacity: 1, scaleX: 1 }, "intro")
+    .addLabel("cards", 0.35)
+    .fromTo(d3Els[1], { y: 28, opacity: 0.15, scaleX: 0.82 }, { y: 0, opacity: 1, scaleX: 1 }, "cards")
+    .addLabel("finish", 0.7)
+    .fromTo(d3Els[2], { y: 28, opacity: 0.15, scaleX: 0.82 }, { y: 0, opacity: 1, scaleX: 1 }, "finish");
+
+  document.getElementById("d3-play").addEventListener("click", () => {
+    if (d3Tl.progress() >= 0.99) d3Tl.seek(0);
+    d3Tl.play();
+  });
+  document.getElementById("d3-pause").addEventListener("click", () => d3Tl.pause());
+  document.getElementById("d3-rev").addEventListener("click", () => d3Tl.reverse());
+  document.getElementById("d3-s05").addEventListener("click", () => d3Tl.timeScale(0.5));
+  document.getElementById("d3-s1").addEventListener("click", () => d3Tl.timeScale(1));
+  document.getElementById("d3-s2").addEventListener("click", () => d3Tl.timeScale(2));
+  document.getElementById("d3-l1").addEventListener("click", () => d3Tl.pause().seek(0));
+  document.getElementById("d3-l2").addEventListener("click", () => d3Tl.pause().seek(0.35));
+  document.getElementById("d3-l3").addEventListener("click", () => d3Tl.pause().seek(0.7));
+  d3Scrub.addEventListener("input", () => {
+    d3Tl.pause().progress(parseFloat(d3Scrub.value));
+  });
+
+  // --------------------------------------------------------------------------
+  // DEMO 4: gsap.context(), registerEffect() & quickSetter()
+  // --------------------------------------------------------------------------
+  const d4Card = document.getElementById("d4-card");
+  const d4CtxState = document.getElementById("d4-ctx-state");
+  const d4Pad = document.getElementById("d4-pad");
+  const d4Dot = document.getElementById("d4-dot");
+  const d4Stat = document.getElementById("d4-stat");
+
+  gsap.registerEffect({
+    name: "popSpin",
+    defaults: { duration: 0.75 },
+    extendTimeline: true,
+    effect: (targets, cfg) =>
+      gsap.to(targets, { rotation: 360, scaleX: 1.15, scaleY: 1.15, duration: cfg.duration, ease: "back.out(2)" }),
+  });
+
+  let d4Ctx = null;
+  document.getElementById("d4-effect").addEventListener("click", () => {
+    if (d4Ctx) d4Ctx.revert();
+    d4Ctx = gsap.context(() => {
+      gsap.timeline().popSpin(d4Card, { duration: 0.8 });
+    });
+    d4CtxState.textContent = "context: active (snapshot saved)";
+  });
+  document.getElementById("d4-revert").addEventListener("click", () => {
+    if (d4Ctx) {
+      d4Ctx.revert();
+      d4Ctx = null;
+    }
+    gsap.set(d4Card, { rotation: 0, scaleX: 1, scaleY: 1 });
+    d4CtxState.textContent = "context: reverted cleanly";
+  });
+
+  const setDotX = gsap.quickSetter(d4Dot, "x");
+  const setDotY = gsap.quickSetter(d4Dot, "y");
+  setDotX(140);
+  setDotY(75);
+  d4Pad.addEventListener("pointermove", (e) => {
+    const r = d4Pad.getBoundingClientRect();
+    const x = Math.max(12, Math.min(r.width - 12, e.clientX - r.left));
+    const y = Math.max(12, Math.min(r.height - 12, e.clientY - r.top));
+    setDotX(x);
+    setDotY(y);
+    d4Stat.textContent = `quickSetter -> x:${x.toFixed(0)} y:${y.toFixed(0)}`;
+  });
+
+  // --------------------------------------------------------------------------
+  // DEMO 5: 10,000-Target Bulk SoA Canvas (TargetGroup SIMD128)
+  // --------------------------------------------------------------------------
+  const d5Canvas = document.getElementById("d5-canvas");
+  const d5Ctx = d5Canvas.getContext("2d");
+  const d5Stat = document.getElementById("d5-stat");
+  const N = 10000;
+  const grp = gsap.createTargetGroup(N);
+  const W5 = d5Canvas.width;
+  const H5 = d5Canvas.height;
+  for (let i = 0; i < N; i++) { grp.x[i] = W5 * 0.5; grp.y[i] = H5 * 0.5; }
+
+  function triggerSoa(from) {
+    grp.to({
+      x: from === "edges" ? 60 : from === "random" ? W5 * 0.5 : W5 - 60,
+      y: from === "edges" ? 30 : from === "random" ? H5 * 0.5 : H5 - 30,
+      duration: 1.3,
+      ease: from === "edges" ? "back.out(1.4)" : from === "random" ? "power3.inOut" : "elastic.out(1, 0.45)",
+      overwrite: "auto",
+      stagger: { amount: 0.85, from, grid: [100, 100], ease: "power2.out" },
+    });
+  }
+  document.getElementById("d5-center").addEventListener("click", () => triggerSoa("center"));
+  document.getElementById("d5-edges").addEventListener("click", () => triggerSoa("edges"));
+  document.getElementById("d5-random").addEventListener("click", () => triggerSoa("random"));
+  triggerSoa("center");
+
+  // --------------------------------------------------------------------------
+  // DEMO 6: 2D Stagger DOM Grid (10x6 + Axis Lock)
+  // --------------------------------------------------------------------------
+  const d6Grid = document.getElementById("d6-grid");
+  const d6Stat = document.getElementById("d6-stat");
+  const d6Axis = document.getElementById("d6-axis");
+  const d6Tiles = [];
+  for (let i = 0; i < 60; i++) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = i % 2 === 0 ? "stagger-tile" : "stagger-tile alt";
+    b.setAttribute("aria-label", `Grid tile ${i}`);
+    b.addEventListener("click", () => pulseD6(i));
+    d6Grid.appendChild(b);
+    d6Tiles.push(b);
+  }
+  function pulseD6(from) {
+    const axis = d6Axis.value || undefined;
+    d6Stat.textContent = `from: ${typeof from === "number" ? from : `"${from}"`}${axis ? ` · axis: "${axis}"` : ""}`;
+    gsap.fromTo(
+      d6Tiles,
+      { scaleX: 0.28, scaleY: 0.28, rotation: -35, opacity: 0.28 },
+      {
+        scaleX: 1, scaleY: 1, rotation: 0, opacity: 1,
+        duration: 0.72, ease: "elastic.out(1, 0.5)", overwrite: "auto",
+        stagger: { amount: 0.48, from, grid: [6, 10], axis },
+      }
+    );
+  }
+  ["center", "edges", "start", "end", "random"].forEach((k) => {
+    document.getElementById(`d6-${k}`).addEventListener("click", () => pulseD6(k));
+  });
+
+  // --------------------------------------------------------------------------
+  // DEMO 7: Multi-Shape MorphSVG + Real C/WASM ASCII d="..." Preview
+  // --------------------------------------------------------------------------
+  const MORPH_SHAPES = [
+    { name: "Triangle", d: "M50,10 L90,88 L10,88 Z" },
+    { name: "Star", d: "M50,5 L61,36 L95,36 L68,57 L78,91 L50,70 L22,91 L32,57 L5,36 L39,36 Z" },
+    { name: "Hexagon", d: "M50,8 L86,29 L86,71 L50,92 L14,71 L14,29 Z" },
+    { name: "Shield", d: "M50,8 L86,22 L82,62 C78,80 64,90 50,94 C36,90 22,80 18,62 L14,22 Z" },
+    { name: "Bolt", d: "M58,6 L22,54 L47,54 L38,94 L78,44 L52,44 Z" },
+  ];
+  const d7Path = document.getElementById("d7-path");
+  const d7Stat = document.getElementById("d7-stat");
+  const d7Dstr = document.getElementById("d7-dstr");
+  const d7Scrub = document.getElementById("d7-scrub");
+  let d7From = 0;
+  let d7To = 1;
+  let d7Morph = gsap.morphSVG.create(MORPH_SHAPES[0].d, MORPH_SHAPES[1].d, { autoAlign: true });
+  const d7Driver = { x: 0 };
+  let d7Tw = null;
+
+  function renderD7(ratio) {
+    const s = d7Morph.toPathString(ratio);
+    d7Path.setAttribute("d", s);
+    d7Dstr.textContent = `d="${s.slice(0, 110)}..." (${s.length} chars)`;
+    d7Stat.textContent = `${MORPH_SHAPES[d7From].name} -> ${MORPH_SHAPES[d7To].name} (${Math.round(ratio * 100)}%)`;
+    d7Scrub.value = ratio.toFixed(2);
+  }
+  renderD7(0);
+
+  document.querySelectorAll(".d7-shape").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = parseInt(btn.dataset.morphTarget, 10);
+      if (d7Tw) d7Tw.kill();
+      const currentD = d7Morph.toPathString(d7Driver.x) || MORPH_SHAPES[d7From].d;
+      d7From = d7Driver.x > 0.5 ? d7To : d7From;
+      d7To = idx;
+      d7Morph = gsap.morphSVG.create(currentD, MORPH_SHAPES[idx].d, { autoAlign: true });
+      d7Driver.x = 0;
+      document.querySelectorAll(".d7-shape").forEach((b) => b.classList.toggle("btn-primary", b === btn));
+      d7Tw = gsap.to(d7Driver, {
+        x: 1, duration: 0.85, ease: "elastic.out(1, 0.55)",
+        onUpdate: () => renderD7(d7Driver.x),
+      });
+    });
+  });
+  d7Scrub.addEventListener("input", () => {
+    if (d7Tw) d7Tw.kill();
+    d7Driver.x = parseFloat(d7Scrub.value);
+    renderD7(d7Driver.x);
+  });
+
+  // --------------------------------------------------------------------------
+  // DEMO 8: DrawSVGPlugin
+  // --------------------------------------------------------------------------
+  const d8Path = document.getElementById("d8-path");
+  const d8Stat = document.getElementById("d8-stat");
+  const d8Len = typeof d8Path.getTotalLength === "function" ? d8Path.getTotalLength() : 420;
+  const d8Driver = { x: 0, y: 100 };
+  let d8Tw = null;
+  gsap.drawSVG.apply(d8Path, "0% 100%", d8Len);
+
+  function runDraw(fromS, fromE, toS, toE, label) {
+    if (d8Tw) d8Tw.kill();
+    d8Driver.x = fromS;
+    d8Driver.y = fromE;
+    d8Tw = gsap.to(d8Driver, {
+      x: toS, y: toE, duration: 1.2, ease: "power2.inOut",
+      onUpdate: () => {
+        const spec = `${d8Driver.x.toFixed(1)}% ${d8Driver.y.toFixed(1)}%`;
+        const r = gsap.drawSVG.apply(d8Path, spec, d8Len);
+        d8Stat.textContent = `${label} · dash:${r.dashLength.toFixed(0)} off:${r.dashOffset.toFixed(0)}`;
+      },
+    });
+  }
+  document.getElementById("d8-full").addEventListener("click", () => runDraw(0, 0, 0, 100, "0%->100%"));
+  document.getElementById("d8-center").addEventListener("click", () => runDraw(50, 50, 0, 100, "Center-Out"));
+  document.getElementById("d8-snake").addEventListener("click", () => runDraw(0, 25, 75, 100, "Travelling"));
+
+  // --------------------------------------------------------------------------
+  // DEMO 9: MotionPath + autoRotate
+  // --------------------------------------------------------------------------
+  const d9PathId = gsap.registerMotionPath([
+    [24, 105, 85, 10, 155, 10, 190, 75],
+    [190, 75, 225, 140, 295, 140, 356, 45],
+  ]);
+  const d9RocketEl = document.getElementById("d9-rocket");
+  const d9Stat = document.getElementById("d9-stat");
+  const d9Auto = document.getElementById("d9-auto");
+  const d9Offset = document.getElementById("d9-offset");
+  const d9Obj = { x: 24, y: 105, rotation: 0 };
+  let d9Tw = null;
+
+  function startD9() {
+    if (d9Tw) d9Tw.kill();
+    d9Obj.x = 24; d9Obj.y = 105; d9Obj.rotation = 0;
+    const ar = d9Auto.checked ? parseFloat(d9Offset.value) : false;
+    d9Tw = gsap.to(d9Obj, {
+      duration: 2.8, ease: "sine.inOut", repeat: -1, yoyo: true,
+      motionPath: { pathId: d9PathId, autoRotate: ar === 0 ? true : ar },
+    });
+  }
+  document.getElementById("d9-restart").addEventListener("click", startD9);
+  d9Auto.addEventListener("change", startD9);
+  d9Offset.addEventListener("change", startD9);
+  startD9();
+
+  // --------------------------------------------------------------------------
+  // DEMO 10: Real WASM Physics2D Particle Launcher
+  // --------------------------------------------------------------------------
+  const d10Canvas = document.getElementById("d10-canvas");
+  const d10Ctx = d10Canvas.getContext("2d");
+  const d10Stat = document.getElementById("d10-stat");
+  const d10Vel = document.getElementById("d10-vel");
+  const d10Grav = document.getElementById("d10-grav");
+  const d10Fric = document.getElementById("d10-fric");
+  const physPool = [];
+  const PHYS_COLS = ["#22c55e", "#38bdf8", "#fbbf24", "#f472b6"];
+
+  function fireWasmPhysicsBurst(cx, cy) {
+    const vBase = parseFloat(d10Vel.value);
+    const grav = parseFloat(d10Grav.value);
+    const fric = parseFloat(d10Fric.value);
+    for (let i = 0; i < 28; i++) {
+      const p = { x: cx, y: cy, opacity: 1, color: PHYS_COLS[i % PHYS_COLS.length], alive: true };
+      const angle = -150 + (i / 27) * 120 + (Math.random() - 0.5) * 14;
+      const velocity = vBase * (0.55 + Math.random() * 0.65);
+      const dur = 1.4 + Math.random() * 0.5;
+      gsap.to(p, {
+        duration: dur,
+        opacity: 0,
+        physics2D: { velocity, angle, gravity: grav, friction: fric },
+        onComplete: () => { p.alive = false; },
+      });
+      physPool.push(p);
+    }
+    if (physPool.length > 160) physPool.splice(0, physPool.length - 160);
+    d10Stat.textContent = `WASM physics2D active: ${physPool.filter((p) => p.alive).length} particles`;
+  }
+  document.getElementById("d10-burst").addEventListener("click", () => fireWasmPhysicsBurst(410, 175));
+  d10Canvas.addEventListener("click", (ev) => {
+    const r = d10Canvas.getBoundingClientRect();
+    fireWasmPhysicsBurst(((ev.clientX - r.left) / r.width) * d10Canvas.width, ((ev.clientY - r.top) / r.height) * d10Canvas.height);
+  });
+  fireWasmPhysicsBurst(410, 175);
+
+  // --------------------------------------------------------------------------
+  // DEMO 11: Draggable + InertiaPlugin + Rotary Dial
+  // --------------------------------------------------------------------------
+  const d11Arena = document.getElementById("d11-arena");
+  const d11Puck = document.getElementById("d11-puck");
+  const d11Dial = document.getElementById("d11-dial");
+  const d11Stat = document.getElementById("d11-stat");
+  const d11Rot = document.getElementById("d11-rot");
+
+  const maxDragX = Math.max(120, (d11Arena.clientWidth || 320) - 96);
+  Draggable.create(gsap, d11Puck, {
+    type: "x,y",
+    bounds: { minX: 0, maxX: maxDragX, minY: -50, maxY: 50 },
+    inertia: true,
+    resistance: 700,
+    onDrag() { d11Stat.textContent = `dragging -> x:${this.x.toFixed(0)} y:${this.y.toFixed(0)}`; },
+    onRelease() { d11Stat.textContent = `inertia glide -> x:${this.x.toFixed(0)} y:${this.y.toFixed(0)}`; },
+  });
+  Draggable.create(gsap, d11Dial, {
+    type: "rotation",
+    onDrag() { d11Rot.textContent = `rotation: ${this.rotation.toFixed(0)}°`; },
+  });
+
+  // --------------------------------------------------------------------------
+  // DEMO 12: ScrollTrigger Embedded Viewport
+  // --------------------------------------------------------------------------
+  const d12Vp = document.getElementById("d12-viewport");
+  const d12Stat = document.getElementById("d12-stat");
+  const d12Zone = document.getElementById("d12-zone");
+  const d12Bar = document.getElementById("d12-bar");
+  const d12Pill = document.getElementById("d12-pill");
+  const d12Log = document.getElementById("d12-log");
+  const d12Events = [];
+  const d12Driver = { x: 0, rotation: 0 };
+
+  const logSt = (name) => {
+    d12Events.push(name);
+    if (d12Events.length > 5) d12Events.shift();
+    d12Log.textContent = `Events: ${d12Events.join(" -> ")}`;
+  };
+
+  const d12Tw = gsap.to(d12Driver, {
+    x: 240, rotation: 360, duration: 1.0, ease: "none",
+    scrollTrigger: {
+      start: 60,
+      end: 400,
+      scrub: true,
+      onEnter: () => logSt("onEnter"),
+      onLeave: () => logSt("onLeave"),
+      onEnterBack: () => logSt("onEnterBack"),
+      onLeaveBack: () => logSt("onLeaveBack"),
+    },
+  });
+
+  function syncD12Scroll() {
+    const sy = d12Vp.scrollTop;
+    gsap.scrollTrigger.update(sy, 1 / 60);
+    const st = d12Tw.scrollTrigger;
+    d12Bar.style.width = `${(st.progress * 100).toFixed(1)}%`;
+    d12Pill.style.transform = `translateX(${d12Driver.x.toFixed(1)}px)`;
+    d12Zone.textContent = st.isActive ? "ACTIVE" : (st.progress >= 1 ? "AFTER" : "BEFORE");
+    d12Stat.textContent = `scrollTop:${sy.toFixed(0)} · progress:${st.progress.toFixed(2)} · dir:${st.direction}`;
+  }
+  d12Vp.addEventListener("scroll", syncD12Scroll, { passive: true });
+  syncD12Scroll();
+
+  // --------------------------------------------------------------------------
+  // DEMO 13: Flip Layout Transitions
+  // --------------------------------------------------------------------------
+  const d13Container = document.getElementById("d13-container");
+  const d13Stat = document.getElementById("d13-stat");
+
+  document.getElementById("d13-toggle").addEventListener("click", () => {
+    const items = Array.from(d13Container.children);
+    const state = gsap.flip.getState(items);
+    const listMode = d13Container.classList.toggle("list-mode");
+    d13Stat.textContent = listMode ? "1-column list (Flip)" : "4-column grid (Flip)";
+    gsap.flip.from(state, { scale: true, duration: 0.55, ease: "power2.inOut" });
+  });
+
+  document.getElementById("d13-shuffle").addEventListener("click", () => {
+    const items = Array.from(d13Container.children);
+    const state = gsap.flip.getState(items);
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [items[i], items[j]] = [items[j], items[i]];
+    }
+    for (const el of items) d13Container.appendChild(el);
+    d13Stat.textContent = "DOM order shuffled (Flip)";
+    gsap.flip.from(state, { scale: true, duration: 0.55, ease: "back.out(1.2)" });
+  });
+
+  // --------------------------------------------------------------------------
+  // DEMO 14: Observer Gestures
+  // --------------------------------------------------------------------------
+  const d14Pad = document.getElementById("d14-pad");
+  const d14Slide = document.getElementById("d14-slide");
+  const d14Stat = document.getElementById("d14-stat");
+  const d14Hint = document.getElementById("d14-hint");
+  const SLIDES = [
+    "01 · Zero-Runtime WASM",
+    "02 · 80.29x Bulk SoA",
+    "03 · 6/6 Formal Gate",
+    "04 · Full Plugin Suite",
+  ];
+  let slideIdx = 0;
+  let lastObsSwitch = 0;
+
+  function switchSlide(delta, dirLabel) {
+    const now = performance.now();
+    if (now - lastObsSwitch < 220) return;
+    lastObsSwitch = now;
+    slideIdx = (slideIdx + delta + SLIDES.length) % SLIDES.length;
+    d14Slide.textContent = SLIDES[slideIdx];
+    d14Stat.textContent = `Slide ${slideIdx + 1} / ${SLIDES.length} (${dirLabel})`;
+    gsap.fromTo(
+      d14Slide,
+      { y: delta > 0 ? 28 : -28, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.42, ease: "back.out(1.5)", overwrite: "auto" }
+    );
+  }
+
+  Observer.create({
+    target: d14Pad,
+    type: "wheel,pointer,touch",
+    tolerance: 12,
+    preventDefault: true,
+    onDown: (self) => { d14Hint.textContent = `onDown · dY:${self.deltaY.toFixed(0)}`; switchSlide(1, "down"); },
+    onUp: (self) => { d14Hint.textContent = `onUp · dY:${self.deltaY.toFixed(0)}`; switchSlide(-1, "up"); },
+    onRight: () => switchSlide(1, "right"),
+    onLeft: () => switchSlide(-1, "left"),
+  });
+
+  // --------------------------------------------------------------------------
+  // DEMO 15: ScrambleText, TextPlugin & SplitText
+  // --------------------------------------------------------------------------
+  const d15Scramble = document.getElementById("d15-scramble");
+  const d15SplitEl = document.getElementById("d15-split-el");
+  const d15Stat = document.getElementById("d15-stat");
+  const SCR_PHRASES = ["GSAP-C WASM SIMD128", "80.29x FASTER BULK SOA", "TLA+ · ANTT · ASAN 6/6"];
+  let scrIdx = 0;
+  let activeSplit = null;
+
+  document.getElementById("d15-scr-upper").addEventListener("click", () => {
+    scrIdx = (scrIdx + 1) % SCR_PHRASES.length;
+    gsap.scrambleText.to(d15Scramble, SCR_PHRASES[scrIdx], { duration: 1.0, chars: "upperCase", revealDelay: 0.12 });
+    d15Stat.textContent = 'ScrambleText (chars: "upperCase")';
+  });
+  document.getElementById("d15-scr-rtl").addEventListener("click", () => {
+    scrIdx = (scrIdx + 1) % SCR_PHRASES.length;
+    gsap.scrambleText.to(d15Scramble, SCR_PHRASES[scrIdx], { duration: 1.0, chars: "XO", rightToLeft: true });
+    d15Stat.textContent = 'ScrambleText (RTL, chars: "XO")';
+  });
+  document.getElementById("d15-text").addEventListener("click", () => {
+    const next = d15Scramble.textContent.includes("Ready") ? "Zero-Runtime C11 Engine" : "Ready at 60 FPS Everywhere!";
+    gsap.text.to(d15Scramble, next, { duration: 0.85, delimiter: " " });
+    d15Stat.textContent = 'TextPlugin (delimiter: " ")';
+  });
+  document.getElementById("d15-split").addEventListener("click", () => {
+    if (activeSplit) activeSplit.revert();
+    activeSplit = new SplitText(d15SplitEl, { type: "chars,words" });
+    gsap.fromTo(
+      activeSplit.chars,
+      { y: 26, opacity: 0, rotation: -18 },
+      { y: 0, opacity: 1, rotation: 0, duration: 0.65, ease: "back.out(1.7)", stagger: 0.025 }
+    );
+    d15Stat.textContent = `SplitText: ${activeSplit.chars.length} chars animated`;
+  });
+  document.getElementById("d15-revert").addEventListener("click", () => {
+    if (activeSplit) { activeSplit.revert(); activeSplit = null; }
+    d15Stat.textContent = "SplitText reverted cleanly";
+  });
+
+  // --------------------------------------------------------------------------
+  // DEMO 16: gsap.utils Pipeline Sandbox
+  // --------------------------------------------------------------------------
+  const d16Input = document.getElementById("d16-input");
+  const d16Stat = document.getElementById("d16-stat");
+  const d16Piped = document.getElementById("d16-piped");
+  const d16Interp = document.getElementById("d16-interp");
+  const d16Wrap = document.getElementById("d16-wrap");
+
+  const utilPipe = gsap.utils.pipe(
+    gsap.utils.clamp(0, 1000),
+    gsap.utils.mapRange(0, 1000, 0, 100),
+    gsap.utils.snap(5)
+  );
+  const utilNorm = gsap.utils.normalize(0, 1000);
+  const utilInterp = gsap.utils.interpolate(0, 100);
+  const utilWrap = gsap.utils.wrap(["#22c55e", "#38bdf8", "#fbbf24", "#f472b6"]);
+
+  function updateD16() {
+    const raw = parseFloat(d16Input.value);
+    const piped = utilPipe(raw);
+    const n = gsap.utils.clamp(0, 1, utilNorm(raw));
+    const col = utilWrap(Math.floor(Math.max(0, raw) / 100));
+    d16Stat.textContent = `input: ${raw}`;
+    d16Piped.textContent = `${piped}%`;
+    d16Interp.textContent = utilInterp(n).toFixed(1);
+    d16Wrap.textContent = col;
+    d16Wrap.style.color = col;
+  }
+  d16Input.addEventListener("input", updateD16);
+  updateD16();
+
+  // --------------------------------------------------------------------------
+  // MASTER 60 FPS WASM LOOP
+  // --------------------------------------------------------------------------
+  let lastTs = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - lastTs) / 1000, 0.05);
+    lastTs = now;
+
+    const t0 = performance.now();
+    gsap.tick(dt);
+    const tickMs = performance.now() - t0;
+
+    // Demo 2 ease dot & puck
+    d2Elapsed = (d2Elapsed + dt) % (D2_DUR * 2);
+    const pNorm = d2Elapsed <= D2_DUR ? d2Elapsed / D2_DUR : (D2_DUR * 2 - d2Elapsed) / D2_DUR;
+    d2Dot.setAttribute("cx", (16 + pNorm * 228).toFixed(1));
+    d2Dot.setAttribute("cy", (98 - d2Driver.x * 76).toFixed(1));
+    const maxTravel = Math.max(20, d2Track.clientWidth - 60);
+    d2Puck.style.transform = `translateX(${(d2Driver.x * maxTravel).toFixed(1)}px) rotate(${(d2Driver.x * 180).toFixed(1)}deg)`;
+
+    // Demo 3 timeline progress readout
+    const tp = d3Tl.progress();
+    d3Scrub.value = tp.toFixed(3);
+    d3Stat.textContent = `progress: ${tp.toFixed(2)}`;
+
+    // Demo 5 10k Bulk SoA Canvas
+    d5Stat.textContent = `${tickMs.toFixed(2)} ms/tick (10k WASM targets)`;
+    d5Ctx.fillStyle = "rgba(7, 11, 18, 0.30)";
+    d5Ctx.fillRect(0, 0, W5, H5);
+    for (let i = 0; i < N; i += 2) {
+      const col = i % 100;
+      const row = (i / 100) | 0;
+      const px = (col / 99) * (W5 - 60) + 30 + (grp.x[i] - W5 * 0.5) * 0.22;
+      const py = (row / 99) * (H5 - 36) + 18 + (grp.y[i] - H5 * 0.5) * 0.22;
+      d5Ctx.fillStyle = (i & 4) ? "#22c55e" : "#38bdf8";
+      d5Ctx.fillRect(px, py, 2, 2);
+    }
+
+    // Demo 9 MotionPath rocket
+    d9RocketEl.setAttribute(
+      "transform",
+      `translate(${d9Obj.x.toFixed(1)},${d9Obj.y.toFixed(1)}) rotate(${d9Obj.rotation.toFixed(1)})`
+    );
+    d9Stat.textContent = `x:${d9Obj.x.toFixed(0)} y:${d9Obj.y.toFixed(0)} rot:${d9Obj.rotation.toFixed(0)}°`;
+
+    // Demo 10 Physics2D Canvas
+    d10Ctx.fillStyle = "rgba(16, 24, 38, 0.35)";
+    d10Ctx.fillRect(0, 0, d10Canvas.width, d10Canvas.height);
+    for (const p of physPool) {
+      if (!p.alive || p.opacity <= 0.01) continue;
+      d10Ctx.globalAlpha = Math.max(0, Math.min(1, p.opacity));
+      d10Ctx.fillStyle = p.color;
+      d10Ctx.beginPath();
+      d10Ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      d10Ctx.fill();
+    }
+    d10Ctx.globalAlpha = 1;
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}

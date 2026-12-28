@@ -1,5 +1,7 @@
 # GSAP-C — Formally Verified C11 + Zero-Runtime WebAssembly (SIMD128) Animation Engine
 
+**Live Documentation & 16 Interactive WASM Demos:** [https://olgunozoktas.github.io/gsap-c/](https://olgunozoktas.github.io/gsap-c/)
+
 A clean-room, data-oriented **C11 + zero-runtime WebAssembly (`wasm32` Scalar & SIMD128)** rewrite of the full GSAP animation ecosystem — built for **maximum throughput**, **memory & browser security**, and **machine-checked formal verification** using **TLA+/TLC**, **AnTT**, and **AnTT Polyglot v1.5.0**.
 
 - **Zero libc / zero runtime WASM binaries** compiled with `clang --target=wasm32 -O3 -flto -mnontrapping-fptoint -Wl,--stack-first -nostdlib` (`dist/gsap.wasm` **83.1 KB** scalar, `dist/gsap-simd.wasm` **83.4 KB** SIMD128)

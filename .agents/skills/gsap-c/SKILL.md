@@ -100,5 +100,9 @@ Whenever upgrading `gsap-c` (new features, optimizations, plugin additions, bug 
   - Validate & render with: `framewright check video/gsap_c_showcase.json`, `framewright sheet video/gsap_c_showcase.json -o video/sheet.png`, and `framewright render video/gsap_c_showcase.json -o video/gsap_c_showcase.mp4 --locale tr` (or `--locale en`). Keep `video/*.mp4` and `video/*.png` git-ignored.
 - **Runnable Examples (`examples/`)**:
   - 5 verified Node.js scripts (`01-basic-tweens-and-eases.mjs` .. `05-scrolltrigger-and-text.mjs`) + zero-dependency `examples/browser-demo.html` (real `dist/gsap-simd.wasm` + `js/all.js`, zero `innerHTML`). Verify all Node examples with `for f in examples/0*.mjs; do node "$f" || exit 1; done`.
+- **Public Documentation Site (`docs/`, `scripts/build-docs.sh`, `gh-pages`)**:
+  - Full Vanilla CSS + ES module documentation website at **`https://olgunozoktas.github.io/gsap-c/`** featuring **16 live interactive demos** powered by the real `dist/gsap-simd.wasm` binary (with Scalar fallback and zero `innerHTML`).
+  - After upgrading `gsap-c` or `docs/`, rebuild and re-publish the orphan `gh-pages` branch via `./scripts/build-docs.sh /tmp/gsap-gh-pages` (keeps `main` free of duplicated binaries while keeping live GitHub Pages demos in sync with `dist/gsap-simd.wasm`).
+
 
 
