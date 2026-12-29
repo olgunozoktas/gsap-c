@@ -1361,7 +1361,9 @@ void gsap_tween_pause(gsap_engine_t *e, gsap_handle_t h) {
     if (!tw || tw->state != GSAP_STATE_ACTIVE) return;
     double cur = tween_current_total_time(e, tw);
     tw->total_time = cur;
-    if (tw->repeat == 0) tw->local_time = cur;
+    if (tw->repeat == 0 || (!(tw->flags & GSAP_TW_FLAG_REVERSED) && cur >= 0.0 && cur < tw->duration)) {
+        tw->local_time = cur;
+    }
     tw->state = GSAP_STATE_PAUSED;
     active_list_remove(e, slot);
 }
@@ -1440,8 +1442,10 @@ void gsap_tween_seek(gsap_engine_t *e, gsap_handle_t h, double time_sec) {
     if (!tw || !gsap_is_finite(time_sec)) return;
     double dur = tw->duration;
     double t = (time_sec < 0.0) ? 0.0 : (time_sec > dur ? dur : time_sec);
+    tw->iteration = 0u;
     tw->local_time = t;
     tw->total_time = t;
+    tw->prev_total_time = -1e-9;
     tween_reanchor_start(e, tw, t);
     capture_tween_starts(e, tw);
     double p = (dur > 0.0) ? (t / dur) : 1.0;
@@ -1459,10 +1463,12 @@ double gsap_tween_get_progress(const gsap_engine_t *e, gsap_handle_t h) {
     if (!gsap_tween_is_valid(e, h)) return 0.0;
     const gsap_tween_t *tw = &e->tweens[gsap_v_handle_slot(h)];
     if (tw->duration <= 0.0) return (tw->state == GSAP_STATE_COMPLETED) ? 1.0 : 0.0;
-    if (tw->state == GSAP_STATE_ACTIVE && tw->repeat == 0 && tw->timeline_slot == 0u &&
+    if (tw->state == GSAP_STATE_ACTIVE && tw->timeline_slot == 0u &&
         !(tw->flags & GSAP_TW_FLAG_REVERSED)) {
         double raw = (e->timelines[0].local_time - tw->start_time) * tw->time_scale;
-        return gsap_clamp01(raw / tw->duration);
+        if (tw->repeat == 0 || (raw >= 0.0 && raw < tw->duration - 1e-9)) {
+            return gsap_clamp01(raw / tw->duration);
+        }
     }
     return gsap_clamp01(tw->local_time / tw->duration);
 }
@@ -2621,15 +2627,22 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
     uint16_t *const dirty_mask = e->dirty_mask;
     const uint8_t track_dirty = e->track_dirty;
 
-    /* Hot dense loop over all active root-timeline tweens */
+    /* Hot dense loop over all active root-timeline tweens (register-hoisted ti/ac/dc!) */
+    const uint32_t *const active_tweens = e->active_tweens;
+    uint32_t ti = 0u;
+    uint32_t ac = e->active_count;
+    uint32_t dc = e->dirty_count;
     e->in_tick = 1u;
     e->tick_i = 0u;
-    while (e->tick_i < e->active_count) {
-        uint32_t slot = e->active_tweens[e->tick_i];
+    while (ti < ac) {
+        uint32_t slot = active_tweens[ti];
         gsap_tween_t *tw = &tweens[slot];
 
         if (tw->state != GSAP_STATE_ACTIVE || tw->timeline_slot != 0u) {
+            e->tick_i = ti;
             active_list_remove(e, slot);
+            ti = e->tick_i;
+            ac = e->active_count;
             continue;
         }
 
@@ -2639,14 +2652,17 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
             : ((root_time - tw->start_time) * tw->time_scale);
 
         if (!is_rev && raw < 0.0) {
-            e->tick_i++;
+            ti++;
             continue;
         }
 
         /* First frame active: apply deferred overwrite (O(1) swap-safe!) + capture start values */
         if (!(tw->flags & GSAP_TW_FLAG_INITED)) {
             if (tw->overwrite != GSAP_OVERWRITE_NONE && !(tw->flags & GSAP_TW_FLAG_OVERWRITE_DONE)) {
+                e->tick_i = ti;
                 apply_overwrite(e, slot, tw->target_id, tw->prop_mask, tw->overwrite);
+                ti = e->tick_i;
+                ac = e->active_count;
                 tw->flags |= GSAP_TW_FLAG_OVERWRITE_DONE;
             }
             capture_tween_starts(e, tw);
@@ -2662,10 +2678,12 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
         double dur = tw->duration;
         int32_t rep = tw->repeat;
 
-        /* Fast-path non-repeating forward tween (100% READ-ONLY on tw during steady-state frames!) */
-        if (rep == 0 && !is_rev && tw->plugin_kind == GSAP_PLUGIN_NONE &&
+        /* Fast-path forward tween (non-repeating OR first-cycle repeating/yoyo):
+         * 100% READ-ONLY on tw during steady-state frames (fits in 2 cache lines: bytes 0..119)! */
+        if (!is_rev && tw->plugin_kind == GSAP_PLUGIN_NONE &&
             !(tw->flags & (GSAP_TW_FLAG_HAS_SNAP | GSAP_TW_FLAG_DELAYED_CALL)) &&
-            !(tw->cb_flags & GSAP_CB_UPDATE)) {
+            !(tw->cb_flags & GSAP_CB_UPDATE) &&
+            (rep == 0 || (dur > 0.0 && raw < dur - TINY))) {
             double p;
             int done = 0;
             if (dur <= 0.0 || raw >= dur - TINY) {
@@ -2729,10 +2747,8 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                     uint32_t b = 1u << (tid & 31u);
                     if ((dirty_bits[w] & b) == 0u) {
                         dirty_bits[w] |= b;
-                        uint32_t dc = e->dirty_count;
                         if (dc < stride) {
-                            dirty_list[dc] = tid;
-                            e->dirty_count = dc + 1u;
+                            dirty_list[dc++] = tid;
                         }
                     }
                 }
@@ -2749,15 +2765,18 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                     }
                 }
                 target_list_unlink(e, slot);
+                e->tick_i = ti;
                 active_list_remove(e, slot);
                 if (tw->flags & GSAP_TW_FLAG_AUTO_FREE) free_tween_slot(e, slot);
+                ti = e->tick_i;
+                ac = e->active_count;
                 continue;
             }
-            e->tick_i++;
+            ti++;
             continue;
         }
 
-        /* General path: repeat, yoyo, reversed, callbacks, plugins, snap, delayedCall */
+        /* General path: multi-cycle repeat/yoyo, reversed, callbacks, plugins, snap, delayedCall */
         double rdelay = tw->repeat_delay;
         double cycle = dur + rdelay;
         int completed = 0;
@@ -2766,7 +2785,7 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
         int in_rdelay = 0;
 
         if (!is_rev && dur > 0.0 && raw < dur - TINY) {
-            /* First-cycle hot fast path for repeating/yoyo/onUpdate tweens: skips tween_total_duration & gsap_floor! */
+            /* First-cycle hot fast path for callback/plugin/snap tweens: skips tween_total_duration & gsap_floor! */
             local_t = raw;
             iter = 0u;
         } else if (is_rev && raw <= TINY) {
@@ -2845,9 +2864,21 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                         uint16_t dmask = 0;
                         uint8_t ic = tw->inline_count;
                         if (ic > 0u) {
-                            for (uint8_t k = 0u; k < ic; k++) {
-                                uint32_t pid = tw->inline_prop[k];
-                                chans[(size_t)pid * (size_t)stride + tid] = tw->inline_sc[k][0] + tw->inline_sc[k][1] * ratio;
+                            const size_t st = (size_t)stride;
+                            const size_t tsz = (size_t)tid;
+                            switch (ic) {
+                                case 4u:
+                                    chans[(size_t)tw->inline_prop[3] * st + tsz] = tw->inline_sc[3][0] + tw->inline_sc[3][1] * ratio;
+                                    /* fall through */
+                                case 3u:
+                                    chans[(size_t)tw->inline_prop[2] * st + tsz] = tw->inline_sc[2][0] + tw->inline_sc[2][1] * ratio;
+                                    /* fall through */
+                                case 2u:
+                                    chans[(size_t)tw->inline_prop[1] * st + tsz] = tw->inline_sc[1][0] + tw->inline_sc[1][1] * ratio;
+                                    /* fall through */
+                                default:
+                                    chans[(size_t)tw->inline_prop[0] * st + tsz] = tw->inline_sc[0][0] + tw->inline_sc[0][1] * ratio;
+                                    break;
                             }
                             dmask = tw->prop_mask;
                         } else {
@@ -2868,17 +2899,19 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                             uint32_t b = 1u << (tid & 31u);
                             if ((dirty_bits[w] & b) == 0u) {
                                 dirty_bits[w] |= b;
-                                uint32_t dc = e->dirty_count;
                                 if (dc < stride) {
-                                    dirty_list[dc] = tid;
-                                    e->dirty_count = dc + 1u;
+                                    dirty_list[dc++] = tid;
                                 }
                             }
                         }
-                        tw->flags |= GSAP_TW_FLAG_RENDERED;
+                        if (!(tw->flags & GSAP_TW_FLAG_RENDERED)) {
+                            tw->flags |= GSAP_TW_FLAG_RENDERED;
+                        }
                     }
                 } else {
+                    e->dirty_count = dc;
                     render_tween_at_ratio(e, tw, p, local_t);
+                    dc = e->dirty_count;
                 }
             }
             if (tw->cb_flags & GSAP_CB_UPDATE) {
@@ -2901,16 +2934,21 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                 }
             }
             target_list_unlink(e, slot);
+            e->tick_i = ti;
             active_list_remove(e, slot);
             if (tw->flags & GSAP_TW_FLAG_AUTO_FREE) free_tween_slot(e, slot);
+            ti = e->tick_i;
+            ac = e->active_count;
             continue;
         }
 
-        e->tick_i++;
+        ti++;
     }
+    e->tick_i = ti;
+    e->dirty_count = dc;
     e->in_tick = 0u;
 
-    return e->dirty_count;
+    return dc;
 }
 
 uint32_t gsap_active_total_count(const gsap_engine_t *e) {

@@ -1608,6 +1608,56 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 28: Tween & Timeline State Getters/Setters & Recursive tl.getById() (v2.9)
+  // --------------------------------------------------------------------------
+  const d28OrbA = document.getElementById("d28-orb-a");
+  const d28OrbB = document.getElementById("d28-orb-b");
+  const d28Stat = document.getElementById("d28-stat");
+  const d28Readout = document.getElementById("d28-readout");
+  let d28Master = null;
+  if (d28OrbA && d28OrbB) {
+    const subTl = gsap.timeline({ id: "d28-sub" });
+    subTl.to(d28OrbB, { id: "d28-orb-b-tw", x: 260, rotation: 360, scale: 1.15, duration: 1.2, ease: "power2.inOut" }, 0);
+
+    d28Master = gsap.timeline({ id: "d28-master", repeat: -1, yoyo: true });
+    d28Master.to(d28OrbA, { id: "d28-orb-a-tw", x: 260, rotation: 180, duration: 1.2, ease: "power2.inOut" }, 0);
+    d28Master.add(subTl, 0.35);
+
+    const bPause = document.getElementById("d28-pause");
+    const bRev = document.getElementById("d28-rev");
+    const bHalf = document.getElementById("d28-half");
+    const bLookup = document.getElementById("d28-lookup");
+
+    if (bPause) {
+      bPause.addEventListener("click", () => {
+        d28Master.paused(!d28Master.paused());
+        bPause.textContent = d28Master.paused() ? "paused(false)" : "paused(true)";
+      });
+    }
+    if (bRev) {
+      bRev.addEventListener("click", () => {
+        d28Master.reversed(!d28Master.reversed());
+        bRev.textContent = d28Master.reversed() ? "reversed(false)" : "reversed(true)";
+      });
+    }
+    if (bHalf) {
+      bHalf.addEventListener("click", () => {
+        d28Master.totalProgress(0.5);
+        if (d28Stat) d28Stat.textContent = `totalProgress(0.5) · time()=${d28Master.time().toFixed(2)}s / dur=${d28Master.duration().toFixed(2)}s`;
+      });
+    }
+    if (bLookup) {
+      bLookup.addEventListener("click", () => {
+        const foundSub = d28Master.getById("d28-sub");
+        const foundNested = d28Master.getById("d28-orb-b-tw");
+        if (d28Stat) {
+          d28Stat.textContent = `tl.getById("d28-orb-b-tw") found=${!!foundNested} (dur=${foundNested ? foundNested.duration().toFixed(1) : "—"}s) · sub=${!!foundSub}`;
+        }
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();
@@ -1706,6 +1756,12 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
       d10Ctx.fill();
     }
     d10Ctx.globalAlpha = 1;
+
+    // Demo 28 live Tween & Timeline state inspector readout
+    if (d28Master && d28Readout) {
+      d28Readout.textContent =
+        `isActive()=${d28Master.isActive()} · paused()=${d28Master.paused()} · reversed()=${d28Master.reversed()} · time()=${d28Master.time().toFixed(2)}s / ${d28Master.duration().toFixed(2)}s · progress()=${d28Master.progress().toFixed(2)}`;
+    }
 
     requestAnimationFrame(frame);
   }

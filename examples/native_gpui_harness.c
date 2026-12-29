@@ -701,6 +701,41 @@ static void test_adversarial_contracts(void) {
 
         gsap_host_destroy(rh);
     }
+
+    /* M. First-cycle repeating/yoyo zero-write fast path: progress, pause/resume, and cycle-2 yoyo parity */
+    {
+        gsap_host_config_t cfg = gsap_host_default_config();
+        cfg.max_bindings = 16; cfg.max_anims = 16;
+        gsap_host_t *yh = NULL;
+        CHECK(gsap_host_create(&cfg, &yh) == GSAP_STATUS_OK, "yoyo-ro: create");
+        gsap_binding_t b = 0;
+        CHECK(gsap_host_bind(yh, (gsap_view_ref_t){990, 1, 0}, NULL, &b) == GSAP_STATUS_OK, "yoyo-ro: bind");
+
+        gsap_anim_desc_t d = make_desc_1(GSAP_PROP_X, 200.0, 200, GSAP_EASE_NONE);
+        d.repeat = -1;
+        d.yoyo = 1;
+        gsap_anim_t a = 0;
+        CHECK(gsap_host_animate(yh, b, &d, &a) == GSAP_STATUS_OK, "yoyo-ro: animate");
+
+        /* Mid-first-cycle (t = 100ms of 200ms -> x = 100) */
+        gsap_host_advance(yh, 100 * NS_PER_MS);
+        double vx = 0.0;
+        CHECK(gsap_host_get_prop(yh, b, GSAP_PROP_X, &vx) == GSAP_STATUS_OK, "yoyo-ro: get_prop mid cycle 1");
+        CHECK_NEAR(vx, 100.0, 1e-6, "yoyo-ro: x=100 at 50% of cycle 1");
+        gsap_host_set_paused(yh, true);
+        gsap_host_advance(yh, 200 * NS_PER_MS); /* 100ms while paused */
+        CHECK(gsap_host_get_prop(yh, b, GSAP_PROP_X, &vx) == GSAP_STATUS_OK, "yoyo-ro: get_prop while paused");
+        CHECK_NEAR(vx, 100.0, 1e-6, "yoyo-ro: paused holds x=100");
+        gsap_host_set_paused(yh, false);
+
+        /* Advance 150ms more in two 75ms steps (within default 100ms max_dt_ns clamp) -> total active time = 250ms -> 50ms into cycle 2 (yoyo reverse -> x = 150) */
+        gsap_host_advance(yh, 275 * NS_PER_MS);
+        gsap_host_advance(yh, 350 * NS_PER_MS);
+        CHECK(gsap_host_get_prop(yh, b, GSAP_PROP_X, &vx) == GSAP_STATUS_OK, "yoyo-ro: get_prop cycle 2");
+        CHECK_NEAR(vx, 150.0, 1e-6, "yoyo-ro: yoyo cycle 2 x=150 at 250ms");
+
+        gsap_host_destroy(yh);
+    }
 }
 
 /* ============================================================================

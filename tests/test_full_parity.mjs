@@ -1121,4 +1121,93 @@ test("20. v2.8 Timeline currentLabel/nextLabel/previousLabel/addPause/remove & S
     assert.equal(g.scrollTrigger.getById("sec-a"), undefined);
 });
 
+// 21. v2.9 Tween & Timeline complete state getters/setters + recursive tl.getById()
+test("21. v2.9 Tween & Timeline state getters/setters (paused/reversed/time/totalDuration/isActive) & tl.getById()", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // TweenHandle state getters/setters
+    const box = { x: 0 };
+    const tw = g.to(box, {
+        id: "hero-tw",
+        x: 200,
+        duration: 1.0,
+        delay: 0.2,
+        repeat: 2,
+        repeatDelay: 0.5,
+        yoyo: true,
+        ease: "none",
+    });
+    assert.equal(tw.duration(), 1.0);
+    assert.equal(tw.delay(), 0.2);
+    assert.equal(tw.repeat(), 2);
+    assert.equal(tw.repeatDelay(), 0.5);
+    assert.equal(tw.yoyo(), true);
+    assert.ok(Math.abs(tw.totalDuration() - 4.0) < 1e-6, `totalDuration expected 4.0, got ${tw.totalDuration()}`);
+    assert.equal(tw.paused(), false);
+    assert.equal(tw.reversed(), false);
+    assert.equal(tw.isActive(), true);
+
+    g.tick(0.7); // 0.2s delay + 0.5s active => progress = 0.5, time = 0.5
+    assert.ok(Math.abs(tw.time() - 0.5) < 1e-2, `tw.time() expected 0.5, got ${tw.time()}`);
+    assert.ok(Math.abs(tw.totalProgress() - 0.5) < 1e-2);
+
+    tw.paused(true);
+    assert.equal(tw.paused(), true);
+    assert.equal(tw.isActive(), false);
+    g.tick(0.5);
+    assert.ok(Math.abs(box.x - 100) < 1e-2, `paused(true) holds box.x=100, got ${box.x}`);
+
+    tw.paused(false);
+    assert.equal(tw.paused(), false);
+    assert.equal(tw.isActive(), true);
+
+    tw.reversed(true);
+    assert.equal(tw.reversed(), true);
+    g.tick(0.25);
+    assert.ok(Math.abs(box.x - 50) < 2, `reversed(true) moves box.x back to ~50, got ${box.x}`);
+
+    tw.time(0.8);
+    assert.ok(Math.abs(box.x - 160) < 1e-2, `tw.time(0.8) seeks box.x=160, got ${box.x}`);
+    tw.kill();
+
+    // TimelineHandle state getters/setters + recursive tl.getById()
+    const a = { x: 0 }, b = { y: 0 };
+    const childTl = g.timeline({ id: "sub-tl" });
+    childTl.to(b, { id: "nested-tw", y: 80, duration: 0.5, ease: "none" }, 0);
+
+    const master = g.timeline({ id: "master", repeat: 1, repeatDelay: 0.25, yoyo: true, paused: true });
+    master.to(a, { id: "direct-tw", x: 100, duration: 1.0, ease: "none" }, 0);
+    master.add(childTl, 1.0);
+
+    assert.equal(master.paused(), true);
+    assert.equal(master.isActive(), false);
+    assert.equal(master.repeat(), 1);
+    assert.equal(master.repeatDelay(), 0.25);
+    assert.equal(master.yoyo(), true);
+    assert.ok(Math.abs(master.duration() - 1.5) < 1e-3);
+    assert.ok(Math.abs(master.totalDuration() - 3.25) < 1e-3);
+    assert.ok(Math.abs(master.endTime(false) - 1.5) < 1e-3);
+    assert.ok(Math.abs(master.endTime(true) - 3.25) < 1e-3);
+
+    // Recursive tl.getById() lookup (direct child, nested timeline, and child inside nested timeline!)
+    const directTw = master.getById("direct-tw");
+    assert.ok(directTw && directTw._id === "direct-tw", "master.getById finds direct child tween");
+    assert.equal(master.getById("sub-tl"), childTl, "master.getById finds nested timeline");
+    const nestedTw = master.getById("nested-tw");
+    assert.ok(nestedTw && nestedTw._id === "nested-tw", "master.getById finds deeply nested tween");
+    assert.equal(master.getById("non-existent"), undefined);
+
+    master.paused(false);
+    assert.equal(master.paused(), false);
+    assert.equal(master.isActive(), true);
+    master.totalTime(0.75);
+    assert.ok(Math.abs(a.x - 75) < 1e-2, `master.totalTime(0.75) expected a.x=75, got ${a.x}`);
+    master.totalProgress(0.5);
+    assert.ok(Math.abs(master.time() - 0.75) < 1e-2);
+    master.reversed(true);
+    assert.equal(master.reversed(), true);
+    master.kill();
+    assert.equal(master.isActive(), false);
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

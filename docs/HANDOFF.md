@@ -103,8 +103,26 @@ Eliminated 100% of memory writes to `gsap_tween_t` during steady-state active ti
   - Added Test 20 in `tests/test_full_parity.mjs` (**20/20 PASS**) and **Demo 27** (`#timeline-labels-nav`: interactive multi-chapter stepper with `previousLabel()`/`nextLabel()`/`currentLabel()` + `addPause()` cue point) in `docs/index.html` + `docs/app.js` (27 live demos total).
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v2.9.0 • First-Cycle Repeating/Yoyo Zero-Write Fast Path + Register-Hoisted `gsap_tick` & Complete State Inspector / `tl.getById()`
+
+Extended the 100% read-only, 2-cache-line `inline_sc` `gsap_tick` fast path to ALSO cover first-cycle forward repeating & yoyo tweens (`rep == 0 || (dur > 0.0 && raw < dur - TINY)` — eliminating 4 dirty memory writes/frame + cold `repeat_delay` cache-line reads on repeating UI animations!), hoisted `active_tweens`, `ti`, `ac`, and `dc` into CPU registers to defeat `uint32_t *` strict-aliasing reloads inside the hot loop, unrolled `switch (ic)` in the general path too, and shipped complete GSAP 3.x state getter/setter parity across `TweenHandle` & `TimelineHandle` plus recursive `TimelineHandle.getById()`:
+- **Zero-Write Repeating/Yoyo Fast Path & Register-Hoisted Loop (`src/gsap_core.c`, `tests/test_core.c`, `examples/native_gpui_harness.c`)**:
+  - Updated `gsap_tween_pause`, `gsap_tween_seek`, and `gsap_tween_get_progress` to keep analytical first-cycle progress and `repeatDelay` suppression 100% consistent (verified by new `test_zero_write_yoyo_and_repeat_delay` in `tests/test_core.c` -> **232/232** PASS and **Section M** in `examples/native_gpui_harness.c` -> **514/514** PASS).
+  - **Before (v2.2) → v2.8 → After (v2.9) (`make test-host` GCC C11, `make test-c23` Clang C23, `make asan`, Linux, 0 layout, 0 steady-state allocs, 514/514 passed)**:
+    - `100 bindings (100% dense)`: P50 `0.0042` → `0.0029` → **`0.0017 ms`** (Clang C23) / **`0.0019 ms`** (GCC C11) — **~1.8× faster at 100 bindings!**
+    - `1,000 bindings (10% sparse, 100 active)`: P50 `0.0050` → **`0.0017 ms`** (P95 **`0.0017 ms`** — **2.94× faster**)
+    - `1,000 bindings (100% dense)`: P50 **`0.0175 ms`** (GCC) / **`0.0187 ms`** (Clang), P95 **`0.0203 ms`** (**`0.49%` of a 240 Hz frame**)
+    - `10,000 bindings (100% dense)`: P50 **`0.3200 ms` (Clang) / `0.3263 ms` (GCC)**, P95 **`0.3896 ms` (Clang) / `0.3957 ms` (GCC)** (**BOTH compilers now sub-0.40 ms P95 @ 10k dense!**)
+    - `ASan + UBSan 10,000 dense`: P50 `1.24 ms` → `1.005 ms` → **`0.9645 ms`** (**first time EVER sub-1 ms under ASan+UBSan — −22%!**)
+- **Tween & Timeline State APIs, `tl.getById()` & Demo 28 (`js/gsap-wasm.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.*`)**:
+  - Added `duration()`, `totalDuration()`, `delay()`, `repeat()`, `repeatDelay()`, `yoyo()`, `startTime()`, `endTime(includeRepeats)`, `time(val)`, `totalTime(val)`, `totalProgress(val)`, `paused(val)`, and `reversed(val)` on BOTH `TweenHandle` and `TimelineHandle`, plus `TimelineHandle.isActive()` and recursive `TimelineHandle.getById(id)` (resolves direct children, nested timelines, and deeply nested tweens!).
+  - Added **Test 21** in `tests/test_full_parity.mjs` (**21/21 PASS**) and **Demo 28** (`#tween-timeline-state`: live nested Timeline State Inspector & `tl.getById()` demo) in `docs/index.html` + `docs/app.js` (28 live demos total).
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v2.9.0 Candidate**: Explore SIMD/AVX2/NEON or 2×-unrolled contiguous-target channel emission in `gsap_tick` & `gsap_host_read_changes` (pushing 10k dense below `0.28 ms` P50), plus `TweenHandle.totalTime()` / `totalProgress()` / `totalDuration()` / `iteration()` / `repeat()` / `yoyo()` / `reversed()` / `paused()` getter/setter parity and `TimelineHandle.getById()`!
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.8.0) to pick up `0.43% @ 240 Hz` (`0.0172 ms` P50 @ 1k / `0.32 ms` @ 10k dense) frames.
+- **v2.10.0 / v3.0.0 Candidate**:
+  - Native C11/C23 `gsap_host.h` v2.10: Add `gsap_host_pause_anim` / `gsap_host_resume_anim` / `gsap_host_set_timescale` per-animation controls + explore 2×-unrolled contiguous-target fast path in `gsap_tick` & `gsap_host_read_changes` (pushing 10k dense below `0.28 ms` P50!).
+  - JS/WASM: Add `TweenHandle.iteration(val)` / `TimelineHandle.iteration(val)` + `TweenHandle.then()` (Promise-awaitable tweens & timelines — matching GSAP 3.x `await gsap.to(...)` / `await tl`!) + `TimelineHandle.getTweensOf(target, nested)` + `gsap.registerPlugin()` no-op compatibility helper (so codebases calling `gsap.registerPlugin(ScrollTrigger, Flip, Draggable)` work drop-in without removing a single line!).
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.9.0).
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

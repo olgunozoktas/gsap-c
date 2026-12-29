@@ -332,7 +332,7 @@ function isDOMElement(obj) {
 }
 
 class TweenHandle {
-    constructor(gsap, handles, bulkTargets = null, bulkHandle = 0, targets = null, spec = null) {
+    constructor(gsap, handles, bulkTargets = null, bulkHandle = 0, targets = null, spec = null, meta = null) {
         this._gsap = gsap;
         this._handles = Array.isArray(handles) ? handles : (handles ? [handles] : []);
         this._h = this._handles.length > 0 ? this._handles[this._handles.length - 1] : 0;
@@ -341,14 +341,35 @@ class TweenHandle {
         this._targets = targets || bulkTargets || null;
         this._spec = spec;
         this._startTime = spec && spec.hasPos ? spec.posOverride : 0;
+        this._dur = meta && Number.isFinite(meta.duration) ? meta.duration : 0.5;
+        this._delay = meta && Number.isFinite(meta.delay) ? meta.delay : 0;
+        this._repeat = meta && Number.isFinite(meta.repeat) ? (meta.repeat | 0) : 0;
+        this._repeatDelay = meta && Number.isFinite(meta.repeatDelay) ? meta.repeatDelay : 0;
+        this._yoyo = !!(meta && meta.yoyo);
+        this._paused = !!(meta && meta.paused);
+        this._reversed = !!(meta && meta.reversed);
         this._id = null;
         this._killed = false;
     }
     targets() {
         return this._targets ? this._targets.slice() : [];
     }
+    duration() { return this._dur; }
+    totalDuration() {
+        if (this._repeat < 0) return 1e12;
+        return this._dur * (this._repeat + 1) + this._repeatDelay * this._repeat;
+    }
+    delay() { return this._delay; }
+    repeat() { return this._repeat; }
+    repeatDelay() { return this._repeatDelay; }
+    yoyo() { return this._yoyo; }
+    startTime() { return this._startTime; }
+    endTime(includeRepeats = true) {
+        const span = includeRepeats ? this.totalDuration() : this._dur;
+        return this._startTime + span / (this.timeScale() || 1);
+    }
     isActive() {
-        if (this._killed) return false;
+        if (this._killed || this._paused) return false;
         const w = this._gsap._w;
         if (this._bulkHandle) {
             const p = w.wasm_bulk_get_progress(this._bulkHandle);
@@ -363,30 +384,46 @@ class TweenHandle {
         return this._h ? w.wasm_tween_get_progress(this._h) < 1 - 1e-9 : false;
     }
     pause() {
+        this._paused = true;
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_pause(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_pause(h);
         return this;
     }
     play() {
+        this._paused = false;
+        this._reversed = false;
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_play(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_play(h);
         return this;
     }
     resume() {
+        this._paused = false;
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_resume(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_resume(h);
         return this;
     }
     reverse() {
+        this._paused = false;
+        this._reversed = true;
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_reverse(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_reverse(h);
         return this;
     }
+    paused(val) {
+        if (val === undefined) return this._paused;
+        return val ? this.pause() : this.resume();
+    }
+    reversed(val) {
+        if (val === undefined) return this._reversed;
+        return val ? this.reverse() : this.play();
+    }
     restart() {
+        this._paused = false;
+        this._reversed = false;
         this._gsap._ensureTrackDirty(1);
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_restart(this._bulkHandle);
@@ -419,6 +456,9 @@ class TweenHandle {
         this._bulkHandle = fresh._bulkHandle;
         this._bulkTargets = fresh._bulkTargets;
         this._targets = fresh._targets;
+        this._dur = fresh._dur;
+        this._paused = fresh._paused;
+        this._reversed = fresh._reversed;
         if (this._id) this._gsap._byId.set(this._id, this);
         return this;
     }
@@ -431,6 +471,14 @@ class TweenHandle {
         this._gsap._syncDirty(true, true, true);
         this._gsap._syncJsPropDrivers();
         return this;
+    }
+    time(val) {
+        if (val === undefined) return this.progress() * this._dur;
+        return this.seek(val);
+    }
+    totalTime(val) {
+        if (val === undefined) return this.time();
+        return this.seek(val);
     }
     progress(p) {
         const w = this._gsap._w;
@@ -445,6 +493,10 @@ class TweenHandle {
         this._gsap._syncDirty(true, true, true);
         this._gsap._syncJsPropDrivers();
         return this;
+    }
+    totalProgress(p) {
+        if (p === undefined) return this.progress();
+        return this.progress(p);
     }
     timeScale(ts) {
         const w = this._gsap._w;
@@ -479,7 +531,7 @@ class TweenHandle {
 }
 
 class TimelineHandle {
-    constructor(gsap, handle, defaults = null) {
+    constructor(gsap, handle, defaults = null, meta = null) {
         this._gsap = gsap;
         this._h = handle;
         this._defaults = defaults && typeof defaults === "object" ? { ...defaults } : null;
@@ -487,6 +539,13 @@ class TimelineHandle {
         this._lastDur = 0;
         this._hasLastChild = false;
         this._startTime = 0;
+        this._delay = meta && Number.isFinite(meta.delay) ? meta.delay : 0;
+        this._repeat = meta && Number.isFinite(meta.repeat) ? (meta.repeat | 0) : 0;
+        this._repeatDelay = meta && Number.isFinite(meta.repeatDelay) ? meta.repeatDelay : 0;
+        this._yoyo = !!(meta && meta.yoyo);
+        this._paused = !!(meta && meta.paused);
+        this._reversed = !!(meta && meta.reversed);
+        this._killed = false;
         this._id = null;
         this.labels = Object.create(null);
         this._children = [];
@@ -818,9 +877,61 @@ class TimelineHandle {
             },
         });
     }
-    play() { this._gsap._w.wasm_timeline_play(this._h); return this; }
-    pause() { this._gsap._w.wasm_timeline_pause(this._h); return this; }
+    getById(id) {
+        if (id === undefined || id === null || id === "") return undefined;
+        const key = String(id);
+        for (let i = 0; i < this._children.length; i++) {
+            const ch = this._children[i];
+            if (!ch) continue;
+            if (ch._id === key) return ch;
+            if (ch instanceof TimelineHandle) {
+                const nested = ch.getById(key);
+                if (nested !== undefined) return nested;
+            }
+        }
+        return undefined;
+    }
+    totalDuration() {
+        const d = this.duration();
+        if (this._repeat < 0) return 1e12;
+        return d * (this._repeat + 1) + this._repeatDelay * this._repeat;
+    }
+    delay() { return this._delay; }
+    repeat() { return this._repeat; }
+    repeatDelay() { return this._repeatDelay; }
+    yoyo() { return this._yoyo; }
+    startTime() { return this._startTime; }
+    endTime(includeRepeats = true) {
+        const span = includeRepeats ? this.totalDuration() : this.duration();
+        return this._startTime + span / (this.timeScale() || 1);
+    }
+    totalTime(val) {
+        if (val === undefined) return this.time();
+        return this.seek(val);
+    }
+    totalProgress(p) {
+        if (p === undefined) return this.progress();
+        return this.progress(p);
+    }
+    isActive() {
+        if (this._killed || this._paused) return false;
+        if (this._repeat < 0) return true;
+        const p = this.progress();
+        return p >= 0 && p < 1 - 1e-9;
+    }
+    play() {
+        this._paused = false;
+        this._reversed = false;
+        this._gsap._w.wasm_timeline_play(this._h);
+        return this;
+    }
+    pause() {
+        this._paused = true;
+        this._gsap._w.wasm_timeline_pause(this._h);
+        return this;
+    }
     resume() {
+        this._paused = false;
         if (typeof this._gsap._w.wasm_timeline_resume === "function") {
             this._gsap._w.wasm_timeline_resume(this._h);
         } else {
@@ -828,8 +939,23 @@ class TimelineHandle {
         }
         return this;
     }
-    reverse() { this._gsap._w.wasm_timeline_reverse(this._h); return this; }
+    reverse() {
+        this._paused = false;
+        this._reversed = true;
+        this._gsap._w.wasm_timeline_reverse(this._h);
+        return this;
+    }
+    paused(val) {
+        if (val === undefined) return this._paused;
+        return val ? this.pause() : this.resume();
+    }
+    reversed(val) {
+        if (val === undefined) return this._reversed;
+        return val ? this.reverse() : this.play();
+    }
     restart() {
+        this._paused = false;
+        this._reversed = false;
         this._gsap._ensureTrackDirty(1);
         this._gsap._w.wasm_timeline_restart(this._h);
         this._gsap._syncDirty(true, true, true);
@@ -860,6 +986,7 @@ class TimelineHandle {
         return this;
     }
     kill() {
+        this._killed = true;
         this._gsap._unregisterId(this);
         this._gsap._w.wasm_timeline_kill(this._h);
         this._gsap._tlCallbacks.delete(this._h);
@@ -1484,7 +1611,8 @@ export class GsapWasm {
                                 ? this._w.wasm_last_bulk_handle()
                                 : 0;
                             const grpSpec = { targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride };
-                            const grpHandle = new TweenHandle(this, [], list.slice(), bulkH, list.slice(), grpSpec);
+                            const grpMeta = { duration, delay: baseDelay, repeat, repeatDelay, yoyo, paused: !!vars.paused, reversed: !!vars.reversed };
+                            const grpHandle = new TweenHandle(this, [], list.slice(), bulkH, list.slice(), grpSpec, grpMeta);
                             if (!_skipTrack) {
                                 this._registerId(vars.id, grpHandle);
                                 if (this._activeContext) this._activeContext._track(grpHandle, list);
@@ -1744,7 +1872,8 @@ export class GsapWasm {
         }
 
         const twSpec = { targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride };
-        const twHandle = new TweenHandle(this, handles, null, 0, list.slice(), twSpec);
+        const twMeta = { duration, delay: baseDelay, repeat, repeatDelay, yoyo, paused: !!vars.paused, reversed: !!vars.reversed };
+        const twHandle = new TweenHandle(this, handles, null, 0, list.slice(), twSpec, twMeta);
 
         if (!_skipTrack) {
             this._registerId(vars.id, twHandle);
@@ -2240,7 +2369,15 @@ export class GsapWasm {
                 onReverseComplete: vars.onReverseComplete,
             });
         }
-        const tl = new TimelineHandle(this, h, vars.defaults || null);
+        const tlMeta = {
+            delay: +vars.delay || 0,
+            repeat: vars.repeat | 0,
+            repeatDelay: +vars.repeatDelay || 0,
+            yoyo: !!vars.yoyo,
+            paused: !!vars.paused,
+            reversed: !!vars.reversed,
+        };
+        const tl = new TimelineHandle(this, h, vars.defaults || null, tlMeta);
         this._registerId(vars.id, tl);
         if (vars.scrollTrigger && this.scrollTrigger) {
             const stCfg = typeof vars.scrollTrigger === "string"
@@ -2259,7 +2396,7 @@ export class GsapWasm {
         if (h && fn) {
             this._callbacks.set(h, { onComplete: () => fn(...params), isTimelineCall: false });
         }
-        const handle = new TweenHandle(this, h);
+        const handle = new TweenHandle(this, h, null, 0, null, null, { duration: +delay || 0 });
         if (this._activeContext) this._activeContext._track(handle, []);
         return handle;
     }

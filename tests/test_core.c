@@ -489,6 +489,42 @@ static void test_spring_physics(gsap_engine_t *e) {
     CHECK(v == v && vel == vel, "Spring NaN/zero/negative inputs stay finite");
 }
 
+static void test_zero_write_yoyo_and_repeat_delay(gsap_engine_t *e) {
+    gsap_engine_reset(e);
+    uint32_t tid = gsap_target_create(e);
+    gsap_target_set(e, tid, GSAP_PROP_X, 0.0);
+    gsap_handle_t h = gsap_tween_begin(
+        e, tid, GSAP_INVALID_HANDLE, 1.0, 0.0,
+        GSAP_EASE_NONE, 0.0, 0.0,
+        -1, 0.5, 1u, GSAP_OVERWRITE_NONE, 0u, 0u
+    );
+    gsap_tween_add_prop(e, h, GSAP_PROP_X, 0.0, 100.0);
+    gsap_tween_commit(e, h, 0.0, 0u);
+
+    /* First cycle: zero-write fast path */
+    gsap_tick(e, 0.4);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 40.0, 1e-6, "Zero-write repeat cycle 1 x=40");
+    CHECK_NEAR(gsap_tween_get_progress(e, h), 0.4, 1e-6, "Zero-write repeat analytical progress=0.4");
+
+    /* Pause mid first cycle and confirm progress & value hold */
+    gsap_tween_pause(e, h);
+    gsap_tick(e, 0.5);
+    CHECK_NEAR(gsap_tween_get_progress(e, h), 0.4, 1e-6, "Paused repeating tween retains progress=0.4");
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 40.0, 1e-6, "Paused repeating tween holds x=40");
+    gsap_tween_resume(e, h);
+
+    /* Enter repeatDelay (t=1.1 -> clamped at 100; t=1.2 -> suppressed redundant render!) */
+    gsap_tick(e, 0.7);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 100.0, 1e-6, "Entering repeatDelay clamps x=100");
+    uint32_t d_idle = gsap_tick(e, 0.1);
+    CHECK(d_idle == 0u, "Idle tick inside repeatDelay suppresses redundant dirty render");
+
+    /* Cycle 2 yoyo reverse: t=1.75 (0.25 into cycle 2 -> x=75) */
+    gsap_tick(e, 0.55);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 75.0, 1e-6, "Cycle 2 yoyo reverse hits x=75");
+    gsap_tween_kill(e, h);
+}
+
 int main(void) {
     size_t bytes = gsap_engine_required_bytes(4096, 4096, 64, 1024);
     void *mem = malloc(bytes);
@@ -506,6 +542,7 @@ int main(void) {
     test_morph_scroll_extended_and_security(e);
     test_audit_regressions();
     test_spring_physics(e);
+    test_zero_write_yoyo_and_repeat_delay(e);
 
     printf("ALL %d NATIVE C11 TESTS PASSED!\n", g_pass);
     free(mem);
