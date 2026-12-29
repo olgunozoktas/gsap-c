@@ -161,7 +161,11 @@
       <section id="installation" class="doc-section">
         <h2>Installation &amp; Zero-Await Synchronous Import</h2>
         <p>
+<<<<<<< HEAD
           GSAP-C v2.2.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~33 KB gzipped / <code>dist/gsap.wasm</code> ~32 KB gzipped), alongside native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
+=======
+          GSAP-C v2.0.0 ships two prebuilt, zero-dependency WebAssembly binaries — <code>dist/gsap-simd.wasm</code> (90.1 KiB raw / 33.2 KiB gzipped, SIMD128 + <code>-flto</code>) and <code>dist/gsap.wasm</code> (88.8 KiB raw / 31.7 KiB gzipped, Scalar fallback) — alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
+>>>>>>> origin/main
         </p>
 
         <div class="code-block">
@@ -1103,6 +1107,23 @@ arena.addEventListener("pointerdown", (e) =&gt; {
       <!-- BENCHMARKS -->
       <section id="benchmarks" class="doc-section">
         <h2>Live Benchmarks &amp; Numerical Parity (23/23 Wins vs GSAP 3.15.1)</h2>
+<figure class="wasm-plot">
+  <figcaption><span>WebAssembly · Median time</span><strong>50,000 staggered targets · 120 ticks</strong></figcaption>
+  <div class="plot-key">Lower is faster · 0–120 ms</div>
+  <div class="plot-group">
+    <div class="plot-name">Scalar<b>1.32&times; speedup</b></div>
+    <div class="plot-row"><span>Baseline</span><svg aria-hidden="true" width="100%" height="10"><rect width="92.292%" height="10" rx="3"/></svg><span>110.75 ms</span></div>
+    <div class="plot-row"><span>Updated</span><svg aria-hidden="true" width="100%" height="10"><rect width="69.715%" height="10" rx="3"/></svg><span>83.66 ms</span></div>
+  </div>
+  <div class="plot-group">
+    <div class="plot-name">SIMD128<b>1.43&times; speedup</b></div>
+    <div class="plot-row"><span>Baseline</span><svg aria-hidden="true" width="100%" height="10"><rect width="81.602%" height="10" rx="3"/></svg><span>97.92 ms</span></div>
+    <div class="plot-row"><span>Updated</span><svg aria-hidden="true" width="100%" height="10"><rect width="57.105%" height="10" rx="3"/></svg><span>68.53 ms</span></div>
+  </div>
+  <details><summary>Measurement method</summary><p>Compared with a4bfd4d on one AMD EPYC 9V74 CPU thread using Clang 19.1.7 (-O3) and Node.js 24.22.3. Eight alternating pairs after two warm-ups. Only ticks were timed. All four final channels matched for every target. The last target was still moving at the end of the sample.</p></details>
+  <details><summary>Incremental build cost</summary><p>Rebuilding the native library and both WebAssembly variants after a change to gsap_ease.c used 5.69 CPU seconds, down from 17.04. These medians cover four alternating pairs on identical sources with GCC 14.2 and Clang 19.1.7. Both WASM binaries matched byte for byte.</p></details>
+  <details><summary>Comparison with GSAP 3.15.1</summary><p>In six runs against GSAP 3.15.1, 10,000 uniform JavaScript objects took 34.73 ms in GSAP-C and 194.04 ms in GSAP. With different starting values the medians were 129.34 ms and 235.98 ms. For 50,000 uniform power2 targets, a specialized TypedArray.fill loop took 4.33 ms and WASM SIMD128 took 4.12 ms.</p></details>
+</figure>
         <p>
           Run the real compiled <code>dist/gsap-simd.wasm</code> benchmarks right on your own browser &amp; CPU below, or inspect our verified 20-run alternating paired measurements vs Official <strong>GSAP 3.15.1</strong> and Native C11/C23 <code>-O3</code>.
         </p>
@@ -1120,6 +1141,7 @@ arena.addEventListener("pointerdown", (e) =&gt; {
               <div class="live-bench-cell"><div class="lb-name">Bulk SoA 1k &times; 120f</div><div class="lb-ms" id="lb-1k">—</div><div class="lb-sub" id="lb-1k-sub">waiting...</div></div>
               <div class="live-bench-cell"><div class="lb-name">Bulk SoA 10k &times; 120f</div><div class="lb-ms" id="lb-10k">—</div><div class="lb-sub" id="lb-10k-sub">waiting...</div></div>
               <div class="live-bench-cell"><div class="lb-name">Bulk SoA 50k &times; 120f</div><div class="lb-ms" id="lb-50k">—</div><div class="lb-sub" id="lb-50k-sub">waiting...</div></div>
+              <div class="live-bench-cell"><div class="lb-name">4-channel stagger 50k &times; 120 ticks</div><div class="lb-ms" id="lb-stagger50">—</div><div class="lb-sub" id="lb-stagger50-sub">waiting...</div></div>
               <div class="live-bench-cell"><div class="lb-name">2D Stagger 20k &times; 120f</div><div class="lb-ms" id="lb-stagger">—</div><div class="lb-sub" id="lb-stagger-sub">waiting...</div></div>
               <div class="live-bench-cell"><div class="lb-name">MorphSVG 32-seg &times; 1k</div><div class="lb-ms" id="lb-morph">—</div><div class="lb-sub" id="lb-morph-sub">waiting...</div></div>
               <div class="live-bench-cell"><div class="lb-name">ScrollTrigger 250 &times; 1k</div><div class="lb-ms" id="lb-st">—</div><div class="lb-sub" id="lb-st-sub">waiting...</div></div>
@@ -1216,10 +1238,11 @@ arena.addEventListener("pointerdown", (e) =&gt; {
               <tr><td>[1/8] Core Engine FSM</td><td class="mono">TLA+ / TLC2 (GsapEngine.tla)</td><td>4,926,153 states (773,844 distinct), depth 20, 7 invariants, <strong>0 errors</strong></td></tr>
               <tr><td>[2/8] ScrollTrigger FSM</td><td class="mono">TLA+ / TLC2 (ScrollTrigger.tla)</td><td>366 states (58 distinct), depth 5, 6 invariants, <strong>0 errors</strong></td></tr>
               <tr><td>[3/8] Native GPUI Host FSM</td><td class="mono">TLA+ / TLC2 (GsapHost.tla)</td><td>5,180,945 states (749,076 distinct), depth 22, 8 non-tautological invariants, <strong>0 errors</strong></td></tr>
+              <tr><td>[3/8] First cycle and repeats</td><td class="mono">TLA+ / TLC2 (BulkCycle.tla)</td><td>1,152 states (1,120 distinct), <strong>0 errors</strong></td></tr>
               <tr><td>[4/8] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 rejected, 0 holes</td></tr>
-              <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot v2.0.0</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 10/10 PASS</td></tr>
-              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>211 / 211</strong> core + <strong>484 / 484</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
-              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>9</strong> full parity + <strong>13</strong> subpath types PASS</td></tr>
+              <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 10/10 PASS</td></tr>
+              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>225 / 225</strong> core + <strong>484 / 484</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
+              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>9</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
               <tr><td>[8/8] Zero-Node Supply Chain</td><td class="mono">scripts/check-supply-chain.sh</td><td><strong>6 / 6 PASS</strong> (0 npm deps, 0 CDN, 0 <code>innerHTML</code>, strict CSP, <code>inspector.js</code> excluded)</td></tr>
             </tbody>
           </table>

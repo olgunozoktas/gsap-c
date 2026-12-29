@@ -2,7 +2,7 @@
 // 1. End-to-End: Identical public calls, synchronized JS objects, Mock DOM, timelines, callbacks
 // 2. Bulk: TargetGroup SoA vs JS TypedArray (explicit representation-change comparator) & Official GSAP
 // 3. Kernel: Native C11 -O3 vs WASM Scalar vs WASM SIMD128 vs JS Float64 arithmetic
-// 4. Startup: Transfer/gzip bytes, compile, instantiate, engine init, register, first-tick & teardown
+// 4. Startup: Transfer/gzip bytes, compile, instantiate, engine init, register & first tick
 //
 // Correctness runs SEPARATELY from timing with strict per-target/per-channel tolerances (bench/oracle.mjs).
 // Zero diagnostic array scans inside timed loops.
@@ -600,6 +600,22 @@ async function benchKernels(runs) {
 // ============================================================================
 // REPORT 4: STARTUP (Raw & Gzipped Sizes, Compile, Instantiate, Init, First Tick)
 // ============================================================================
+// V8 can reuse compiled code for identical bytes, even across workers.
+// Time only the first compile in each process, excluding process startup and I/O.
+function coldCompileMs(bytes) {
+    const script = `
+        import { readFileSync } from "node:fs";
+        import { performance } from "node:perf_hooks";
+        const bytes = readFileSync(0);
+        const start = performance.now();
+        await WebAssembly.compile(bytes);
+        console.log(performance.now() - start);
+    `;
+    return Number(execFileSync(process.execPath, ["--input-type=module", "--eval", script], {
+        input: bytes, encoding: "utf8",
+    }));
+}
+
 async function benchStartup(runs) {
     const jsFiles = ["js/all.js", "js/gsap-wasm.js", "js/dom-batcher.js", "js/scroll-trigger.js", "js/plugins.js", "js/gsap-verified.js"];
     let jsRaw = 0, jsGzip = 0;
@@ -611,15 +627,18 @@ async function benchStartup(runs) {
     const wasmScalarGzip = zlib.gzipSync(scalarBytes, { level: 9 }).length;
     const wasmSimdGzip = zlib.gzipSync(simdBytes, { level: 9 }).length;
 
-    const coldCompile = [], warmInst = [], firstTick = [];
+    const coldCompile = [], warmInst = [], warmInstInit = [], firstTick = [];
     for (let r = 0; r < Math.min(runs, 10); r++) {
+        coldCompile.push(coldCompileMs(simdBytes));
+
+        // Separate samples: the public factory creates its own instance.
         const t0 = performance.now();
-        const mod = await WebAssembly.compile(simdBytes);
-        coldCompile.push(performance.now() - t0);
+        await WebAssembly.instantiate(simdMod, {});
+        warmInst.push(performance.now() - t0);
 
         const t1 = performance.now();
-        const g = await createFullGsap(mod, { maxTargets: 1024, maxTweens: 1024 });
-        warmInst.push(performance.now() - t1);
+        const g = await createFullGsap(simdMod, { maxTargets: 1024, maxTweens: 1024 });
+        warmInstInit.push(performance.now() - t1);
 
         const obj = { x: 0 };
         const t2 = performance.now();
@@ -640,7 +659,8 @@ async function benchStartup(runs) {
             totalSimdPlusJsGzipBytes: jsGzip + wasmSimdGzip,
         },
         coldCompileMs: summarizeSamples(coldCompile),
-        warmInstantiateInitMs: summarizeSamples(warmInst),
+        warmInstantiateMs: summarizeSamples(warmInst),
+        warmInstantiateInitMs: summarizeSamples(warmInstInit),
         registerAndFirstTickMs: summarizeSamples(firstTick),
     };
 }
@@ -720,7 +740,8 @@ if (report3.nativeC11_50kMs !== null) console.log(`  Native C11 -O3 50k   : ${re
 
 console.log("[4. STARTUP]");
 console.log(`  Gzipped transfer     : JS=${(report4.sizes.jsGzipBytes / 1024).toFixed(1)}KB + SIMD WASM=${(report4.sizes.wasmSimdGzipBytes / 1024).toFixed(1)}KB = ${(report4.sizes.totalSimdPlusJsGzipBytes / 1024).toFixed(1)}KB total`);
-console.log(`  Cold compile         : ${fmt(report4.coldCompileMs)}`);
-console.log(`  Warm instantiate     : ${fmt(report4.warmInstantiateInitMs)}`);
-console.log(`  First tick           : ${fmt(report4.registerAndFirstTickMs)}`);
+console.log(`  Cold compile (fresh process) : ${fmt(report4.coldCompileMs)}`);
+console.log(`  Warm instantiate             : ${fmt(report4.warmInstantiateMs)}`);
+console.log(`  Warm instantiate + full init : ${fmt(report4.warmInstantiateInitMs)}`);
+console.log(`  Register + first tick        : ${fmt(report4.registerAndFirstTickMs)}`);
 console.log(`\nSaved JSON report to ${OUT_JSON}`);

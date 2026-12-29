@@ -4,12 +4,12 @@ AR         ?= ar
 PREFIX     ?= /usr/local
 CFLAGS_NAT ?= -std=c11 -O3 -Wall -Wextra -Werror -Iinclude
 CFLAGS_C23 ?= -std=c23 -O3 -Wall -Wextra -Werror -Iinclude
-CFLAGS_WASM = --target=wasm32 -std=c11 -O3 -flto -fno-math-errno -fno-trapping-math \
+WASM_COMPILE = --target=wasm32 -std=c11 -O3 -flto -fno-math-errno -fno-trapping-math \
               -mbulk-memory -mnontrapping-fptoint -nostdlib -Iinclude \
-              -Wall -Wextra -Werror \
-              -Wl,--no-entry -Wl,--export-dynamic -Wl,--strip-all -Wl,--stack-first \
+              -Wall -Wextra -Werror
+WASM_LINK = -Wl,--no-entry -Wl,--export-dynamic -Wl,--strip-all -Wl,--stack-first \
               -Wl,--initial-memory=262144
-CFLAGS_SIMD = $(CFLAGS_WASM) -msimd128
+
 CFLAGS_ASAN = -std=c11 -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer -Wall -Wextra -Werror -Iinclude
 
 SRCS = src/gsap_verified.c src/gsap_math.c src/gsap_ease.c src/gsap_plugins.c \
@@ -23,17 +23,25 @@ PUBLIC_HDRS = include/gsap.h include/gsap_types.h include/gsap_host.h include/gs
 
 all: wasm simd sync-bundle native-lib test test-host
 
-dist/gsap.wasm: $(SRCS) src/gsap_wasm.c include/*.h
-	@mkdir -p dist
-	$(CLANG) $(CFLAGS_WASM) $(SRCS) src/gsap_wasm.c -o dist/gsap.wasm
-	@chmod 0644 dist/gsap.wasm
-	@ls -lh dist/gsap.wasm
+# Cache LLVM bitcode per translation unit and variant. Final links retain full LTO.
+WASM_SRCS := $(SRCS) src/gsap_wasm.c
+SCALAR_OBJS := $(WASM_SRCS:src/%.c=dist/obj/scalar/%.o)
+SIMD_OBJS := $(WASM_SRCS:src/%.c=dist/obj/simd/%.o)
+-include $(SCALAR_OBJS:.o=.d) $(SIMD_OBJS:.o=.d)
 
-dist/gsap-simd.wasm: $(SRCS) src/gsap_wasm.c include/*.h
-	@mkdir -p dist
-	$(CLANG) $(CFLAGS_SIMD) $(SRCS) src/gsap_wasm.c -o dist/gsap-simd.wasm
-	@chmod 0644 dist/gsap-simd.wasm
-	@ls -lh dist/gsap-simd.wasm
+$(SIMD_OBJS) dist/gsap-simd.wasm: private SIMD_FLAGS := -msimd128
+$(SCALAR_OBJS): dist/obj/scalar/%.o: src/%.c Makefile
+$(SIMD_OBJS): dist/obj/simd/%.o: src/%.c Makefile
+$(SCALAR_OBJS) $(SIMD_OBJS):
+	@mkdir -p $(@D)
+	$(CLANG) $(WASM_COMPILE) $(SIMD_FLAGS) -MMD -MP -c $< -o $@
+
+dist/gsap.wasm: $(SCALAR_OBJS)
+dist/gsap-simd.wasm: $(SIMD_OBJS)
+dist/gsap.wasm dist/gsap-simd.wasm:
+	$(CLANG) --target=wasm32 -O3 -flto -nostdlib $(SIMD_FLAGS) $(WASM_LINK) $^ -o $@
+	@chmod 0644 $@
+	@ls -lh $@
 
 dist/gsap-wasm-inline.js: dist/gsap.wasm dist/gsap-simd.wasm scripts/gen-sync-wasm.py
 	python3 scripts/gen-sync-wasm.py
@@ -42,23 +50,24 @@ wasm: dist/gsap.wasm
 simd: dist/gsap-simd.wasm
 sync-bundle: dist/gsap-wasm-inline.js
 
-dist/libgsap.a: $(HOST_SRCS) include/*.h
-	@mkdir -p dist/obj
-	@for f in $(HOST_SRCS); do \
-	  obj="dist/obj/$$(basename $$f .c).o"; \
-	  $(CC_NATIVE) $(CFLAGS_NAT) -fPIC -c $$f -o $$obj || exit 1; \
-	done
-	$(AR) rcs dist/libgsap.a dist/obj/*.o
-	@ls -lh dist/libgsap.a
+HOST_OBJS := $(HOST_SRCS:src/%.c=dist/obj/%.o)
+-include $(HOST_OBJS:.o=.d)
+dist/obj/%.o: src/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC_NATIVE) $(CFLAGS_NAT) -MMD -MP -fPIC -c $< -o $@
 
-dist/libgsap.so: dist/libgsap.a
-	$(CC_NATIVE) -shared -Wl,-soname,libgsap.so.2 dist/obj/*.o -lm -o dist/libgsap.so
-	@ls -lh dist/libgsap.so
+dist/libgsap.a: $(HOST_OBJS)
+	$(AR) rcs $@ $^
+	@ls -lh $@
+
+dist/libgsap.so: $(HOST_OBJS)
+	$(CC_NATIVE) -shared -Wl,-soname,libgsap.so.2 $^ -lm -o $@
+	@ls -lh $@
 
 native-lib: dist/libgsap.a dist/libgsap.so
 
-tests/test_core: $(SRCS) tests/test_core.c include/*.h
-	$(CC_NATIVE) $(CFLAGS_NAT) $(SRCS) tests/test_core.c -lm -o tests/test_core
+tests/test_core: tests/test_core.c dist/libgsap.a include/*.h
+	$(CC_NATIVE) $(CFLAGS_NAT) tests/test_core.c dist/libgsap.a -lm -o tests/test_core
 
 test: tests/test_core
 	./tests/test_core

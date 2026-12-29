@@ -414,11 +414,11 @@ def gen_gpui_formal_chart(theme_name, t):
     parts.append(pill(rx + rw - 86, ry + 10, "ALL PASS", t["badge_bg"], t["badge_fg"], t["badge_bd"]))
 
     gates = [
-        ("1–3. TLA+/TLC2 (3 specs)", "10.1M states · 21 invariants · 0 errors"),
+        ("1–3. TLA+/TLC2 (4 specs)", "10.1M+ states · BulkCycle · 0 errors"),
         ("4. AnTT Dependent-Type", "51 declarations admitted · 0 holes"),
-        ("5. AnTT Polyglot v2.0.0", "91 proved (34 contracts + 57 guards)"),
-        ("6. C11 + Clang C23 + ASan", "211 core + 484 host · 0 warnings / 0 UB"),
-        ("7. Parity, Audit & Types", "698 WASM + 15 audit + 9 parity + 13 .d.ts"),
+        ("5. AnTT Polyglot", "91 proved (34 contracts + 57 guards)"),
+        ("6. C11 + Clang C23 + ASan", "225 core + 484 host · 0 warnings / 0 UB"),
+        ("7. Parity, Audit & Types", "698 WASM + 15 audit + 9 parity + 19 .d.ts"),
         ("8. Zero-Node Supply Chain", "6/6 CSP · 0 npm · 0 CDN · 0 innerHTML"),
     ]
     gy = ry + 50
