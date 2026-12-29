@@ -1,4 +1,4 @@
-// TypeScript Declarations for GSAP-C v2.5.0 (Strict Mode, Zero Dependencies)
+// TypeScript Declarations for GSAP-C v2.6.0 (Strict Mode, Zero Dependencies)
 
 export type EaseSpec =
     | "none" | "linear"
@@ -309,6 +309,9 @@ export interface GsapEngine {
     };
     prefersReducedMotion(): boolean;
     config(opts?: { respectReducedMotion?: boolean }): { respectReducedMotion: boolean };
+    defaults(vars?: Partial<TweenVars>): Partial<TweenVars>;
+    parseEase(ease: EaseSpec): (progress: number) => number;
+    evalEase(easeName: EaseSpec, progress: number): number;
     getProperty(target: unknown): (prop: string, unit?: string | boolean) => number | string | undefined;
     getProperty(target: unknown, prop: string, unit?: string | boolean): number | string | undefined;
     getTweensOf(targets: unknown, onlyActive?: boolean): TweenHandle[];
@@ -361,8 +364,12 @@ export interface GsapEngine {
         normalize(min: number, max: number, value?: number): number | ((v: number) => number);
         snap(inc: number | number[], value?: number): number | ((v: number) => number);
         wrap(min: number, max: number, value?: number): number | ((v: number) => number);
+        wrapYoyo(min: number | unknown[], max?: number, value?: number): unknown;
         random(minOrArr: number | unknown[], maxOrReturnFn?: number | boolean, snapOrReturnFn?: number | boolean, returnFn?: boolean): number | unknown | (() => number | unknown);
         pipe(...fns: Array<(v: number) => number>): (v: number) => number;
+        toArray<T = unknown>(targets: unknown, scope?: unknown): T[];
+        selector(scope?: unknown): (query: string) => Element[];
+        distribute(cfg?: Record<string, unknown>): (index: number, target?: unknown, list?: unknown[]) => number;
     };
 }
 

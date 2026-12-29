@@ -1459,6 +1459,42 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 25: gsap.defaults(), gsap.parseEase() Live Curve & utils.selector() (v2.6)
+  // --------------------------------------------------------------------------
+  const d25Curve = document.getElementById("d25-curve");
+  const d25Stage = document.getElementById("d25-stage");
+  const d25Stat = document.getElementById("d25-stat");
+  if (d25Curve && d25Stage) {
+    const q25 = gsap.utils.selector({ current: d25Stage });
+    const plotEase = (easeName, dur) => {
+      const fn = gsap.parseEase(easeName);
+      const pts = [];
+      for (let i = 0; i <= 64; i++) {
+        const p = i / 64;
+        const x = 14 + p * 272;
+        const y = 78 - fn(p) * 56;
+        pts.push(`${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`);
+      }
+      d25Curve.setAttribute("d", pts.join(" "));
+      // Temporarily apply gsap.defaults() so scoped pills inherit duration + ease, then restore
+      const prev = gsap.defaults();
+      gsap.defaults({ duration: dur, ease: easeName, overwrite: "auto" });
+      const pills = q25(".d25-pill");
+      gsap.set(pills, { x: 0 });
+      gsap.to(pills, { x: 180, stagger: 0.07 });
+      gsap.defaults({ duration: prev.duration, ease: prev.ease, overwrite: prev.overwrite });
+      if (d25Stat) d25Stat.textContent = `parseEase("${easeName}") · defaults({ duration: ${dur}s }) · selector: ${pills.length} pills`;
+    };
+    const b1 = document.getElementById("d25-spring");
+    const b2 = document.getElementById("d25-elastic");
+    const b3 = document.getElementById("d25-back");
+    if (b1) b1.addEventListener("click", () => plotEase("spring.bouncy", 0.9));
+    if (b2) b2.addEventListener("click", () => plotEase("elastic.out(1, 0.4)", 1.0));
+    if (b3) b3.addEventListener("click", () => plotEase("back.out(1.7)", 0.65));
+    plotEase("spring.bouncy", 0.9);
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

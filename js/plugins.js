@@ -236,16 +236,21 @@ export function createUtils(gsap) {
 
     const toArray = (targets, scope) => {
         if (targets === null || targets === undefined) return [];
-        if (typeof targets === "string" && typeof document !== "undefined") {
-            const root = (typeof scope === "string" ? document.querySelector(scope) : scope) || document;
-            return Array.from(root.querySelectorAll(targets));
+        if (typeof targets === "string") {
+            const root = (typeof scope === "string" && typeof document !== "undefined")
+                ? document.querySelector(scope)
+                : (scope || (typeof document !== "undefined" ? document : null));
+            if (root && typeof root.querySelectorAll === "function") {
+                return Array.from(root.querySelectorAll(targets));
+            }
+            return [];
         }
         if (Array.isArray(targets)) {
             const out = [];
             for (const item of targets) {
                 if (Array.isArray(item) || (item && typeof item === "object" && typeof item[Symbol.iterator] === "function" && typeof item !== "string")) {
                     out.push(...toArray(item, scope));
-                } else if (typeof item === "string" && typeof document !== "undefined") {
+                } else if (typeof item === "string") {
                     out.push(...toArray(item, scope));
                 } else {
                     out.push(item);
@@ -259,7 +264,12 @@ export function createUtils(gsap) {
         return [targets];
     };
 
-    const selector = (scope) => (q) => toArray(q, typeof scope === "string" && typeof document !== "undefined" ? document.querySelector(scope) : scope);
+    const selector = (scope) => (q) => {
+        let root = scope;
+        if (root && typeof root === "object" && "current" in root) root = root.current;
+        if (typeof root === "string" && typeof document !== "undefined") root = document.querySelector(root);
+        return toArray(q, root);
+    };
 
     const distribute = (cfg = {}) => {
         const cache = new Map();

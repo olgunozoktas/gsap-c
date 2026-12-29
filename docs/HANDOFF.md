@@ -59,8 +59,23 @@ Eliminated 3 cross-TU function calls per tween inside `src/gsap_core.c` `gsap_ti
   - Added Tests 16–17 in `tests/test_full_parity.mjs` (**17/17 PASS**) and **Demo 24** (`#batch-spring-quickto`) in `docs/index.html` + `docs/app.js` (24 live demos total).
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v2.6.0 • Inline 4-Track Hot Cache (0.46% @ 240 Hz / 0.34 ms @ 10k Dense) + gsap.defaults & parseEase
+
+Eliminated linked-list pointer chasing into `e->tracks[]` for all 1–4 property animations (99%+ of real UI/compositor animations!) by adding an inline 4-track hot cache directly inside `gsap_tween_t` (`inline_count`, `inline_prop[4]`, `inline_start[4]`, `inline_change[4]`) maintained in sync across `capture_tween_starts`, eager batch creation, `apply_overwrite`, and `gsap_kill_tweens_of`, and added `gsap.defaults()`, `gsap.parseEase()`, React/Vue ref-aware `gsap.utils.selector()`, explicit-scope `gsap.utils.toArray()`, and **Demo 25**:
+- **Inline 4-Track SoA Cache (`include/gsap.h`, `src/gsap_core.c`)**:
+  - **Before (v2.2) → v2.5 → After (v2.6) (`make test-host` GCC C11 & `make test-c23` Clang C23, Linux, 0 layout, 0 steady-state allocs, 505/505 passed)**:
+    - `100 bindings (100% dense)`: P50 `0.0042` → `0.0022` → **`0.0018 ms`** (`−57%`)
+    - `1,000 bindings (10% sparse, 100 active)`: P50 `0.0050` → `0.0022` → **`0.0017 ms`** (**2.94× faster**)
+    - `1,000 bindings (100% dense)`: P50 `0.0444` → `0.0225` → **`0.0184 ms`** (`−59%`), GCC C11 P95 **`0.0194 ms`** (**`0.46%` of a 240 Hz frame — sub-half-percent at 240 Hz!**)
+    - `10,000 bindings (10% sparse, 1,000 active)`: P50 `0.0475` → `0.0226` → **`0.0174 ms`** (**2.73× faster**), P95 `0.0755` → **`0.0187 ms`** (**4.04× faster**)
+    - `10,000 bindings (100% dense)`: P50 `0.6559` → `0.4107` → **`0.3375–0.3560 ms`** (**1.94× faster** than v2.2!)
+- **Ecosystem Ergonomics & Demo 25 (`js/gsap-wasm.js`, `js/plugins.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.html`)**:
+  - Added `gsap.defaults(vars)` (zero-alloc fallback in `_createTweens`, prototype-pollution safe, cleared on `reset()`), `gsap.parseEase(easeSpec)` (pre-compiled WASM callable), React/Vue ref unwrapping (`{ current: el }`) in `gsap.utils.selector()`, and explicit-scope `querySelectorAll` in `gsap.utils.toArray()` (works in SSR/ShadowRoot/mock DOM).
+  - Added Test 18 in `tests/test_full_parity.mjs` (**18/18 PASS**) and **Demo 25** (`#defaults-parse-ease`: live `parseEase()` WASM curve plotter + `defaults()` scoped pills) in `docs/index.html` + `docs/app.js` (25 live demos total).
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v2.6.0 Candidate**: Inline small-track storage (e.g., 1–4 tracks embedded or contiguous flat track array per tween in `src/gsap_core.c`) to eliminate pointer-chasing `tracks[tidx].next_track` hops in `gsap_tick` and push 10k-dense Native C23 GPUI Host under `0.30 ms` P50, plus `gsap.defaults()` / `gsap.parseEase()` / `gsap.toArray()` / `gsap.selector()` ecosystem helpers and Showcase Studio interactive upgrades.
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.5.0) to pick up `0.63% @ 240 Hz` (`0.0225 ms` P50 / `0.0261 ms` P95) frames.
+- **v2.7.0 Candidate**: Explore SIMD/AVX2/NEON auto-vectorized channel write batching in `gsap_tick` for contiguous active root tweens (pushing 10k dense under `0.25 ms` P50), plus `gsap.utils.checkPrefix()` / `gsap.utils.splitColor()` / `gsap.utils.unitize()` tests & Showcase Studio interactive stage upgrades.
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.6.0) to pick up `0.46% @ 240 Hz` (`0.0184 ms` P50 @ 1k / `0.34 ms` @ 10k dense) frames.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

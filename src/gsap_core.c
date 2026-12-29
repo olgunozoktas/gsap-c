@@ -602,6 +602,27 @@ static void bulk_kill_target_props(gsap_engine_t *e, uint32_t tid, uint16_t mask
     }
 }
 
+/* Rebuild inline 4-track hot cache (0 => fall back to linked list for > 4 active tracks) */
+static inline void rebuild_inline_tracks(const gsap_engine_t *e, gsap_tween_t *tw) {
+    uint8_t n = 0u;
+    uint32_t tidx = tw->track_head;
+    while (tidx != GSAP_NO_SLOT) {
+        const gsap_track_t *tr = &e->tracks[tidx];
+        if (tr->active) {
+            if (n >= 4u) {
+                tw->inline_count = 0u;
+                return;
+            }
+            tw->inline_prop[n] = tr->prop_id;
+            tw->inline_start[n] = tr->start_val;
+            tw->inline_change[n] = tr->change_val;
+            n++;
+        }
+        tidx = tr->next_track;
+    }
+    tw->inline_count = n;
+}
+
 /* Enforce Overwrite-Auto / Overwrite-All on a target (TLA+ OverwriteExclusivity) */
 static void apply_overwrite(gsap_engine_t *e, uint32_t new_slot, uint32_t tid, uint16_t new_mask, uint8_t mode) {
     if (mode == GSAP_OVERWRITE_NONE || tid >= e->max_targets) return;
@@ -634,6 +655,10 @@ static void apply_overwrite(gsap_engine_t *e, uint32_t new_slot, uint32_t tid, u
                 }
                 if (otw->prop_mask == 0u) {
                     free_tween_slot(e, cur);
+                } else if (otw->flags & GSAP_TW_FLAG_INITED) {
+                    rebuild_inline_tracks(e, otw);
+                } else {
+                    otw->inline_count = 0u;
                 }
             }
         }
@@ -774,6 +799,7 @@ gsap_handle_t gsap_tween_begin(
     tw->snap_inc = 0.0;
     tw->auto_rotate_offset = 0.0;
     tw->plugin_idx = 0;
+    tw->inline_count = 0u;
 
     if (tl_slot == 0u) {
         tw->start_time = tl->local_time + delay;
@@ -906,6 +932,7 @@ static void capture_tween_starts(gsap_engine_t *e, gsap_tween_t *tw) {
         }
         tidx = tr->next_track;
     }
+    rebuild_inline_tracks(e, tw);
     if (tw->plugin_kind == GSAP_PLUGIN_PHYSICS2D) {
         gsap_physics2d_t *p = &e->physics[tw->plugin_idx];
         p->start_x = e->channels[channel_idx(GSAP_PROP_X, e->max_targets, tid)];
@@ -1225,6 +1252,7 @@ uint32_t gsap_to_bulk(
         tw->snap_inc = 0.0;
         tw->auto_rotate_offset = 0.0;
         tw->plugin_idx = 0;
+        tw->inline_count = 0u;
         double d = base_delay + delays[i];
         tw->start_time = root_now + d;
 
@@ -1258,6 +1286,7 @@ uint32_t gsap_to_bulk(
             free_tween_slot(e, slot);
             break;
         }
+        if (eager) rebuild_inline_tracks(e, tw);
         target_list_link(e, slot);
         active_list_add(e, slot);
         created++;
@@ -1474,7 +1503,13 @@ void gsap_kill_tweens_of(gsap_engine_t *e, uint32_t target_id, uint16_t prop_mas
                     if (tr->active && (eff_mask & (1u << tr->prop_id))) tr->active = 0;
                     tidx = tr->next_track;
                 }
-                if (tw->prop_mask == 0u) free_tween_slot(e, cur);
+                if (tw->prop_mask == 0u) {
+                    free_tween_slot(e, cur);
+                } else if (tw->flags & GSAP_TW_FLAG_INITED) {
+                    rebuild_inline_tracks(e, tw);
+                } else {
+                    tw->inline_count = 0u;
+                }
             }
         }
         cur = next;
@@ -2641,15 +2676,24 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
             uint32_t tid = tw->target_id;
             if (tid < stride) {
                 uint16_t dmask = 0;
-                uint32_t tidx = tw->track_head;
-                while (tidx != GSAP_NO_SLOT) {
-                    const gsap_track_t *tr = &tracks[tidx];
-                    if (tr->active) {
-                        uint32_t pid = tr->prop_id;
-                        chans[(size_t)pid * (size_t)stride + tid] = tr->start_val + tr->change_val * ratio;
-                        dmask |= (uint16_t)(1u << pid);
+                uint8_t ic = tw->inline_count;
+                if (ic > 0u) {
+                    for (uint8_t k = 0u; k < ic; k++) {
+                        uint32_t pid = tw->inline_prop[k];
+                        chans[(size_t)pid * (size_t)stride + tid] = tw->inline_start[k] + tw->inline_change[k] * ratio;
                     }
-                    tidx = tr->next_track;
+                    dmask = tw->prop_mask;
+                } else {
+                    uint32_t tidx = tw->track_head;
+                    while (tidx != GSAP_NO_SLOT) {
+                        const gsap_track_t *tr = &tracks[tidx];
+                        if (tr->active) {
+                            uint32_t pid = tr->prop_id;
+                            chans[(size_t)pid * (size_t)stride + tid] = tr->start_val + tr->change_val * ratio;
+                            dmask |= (uint16_t)(1u << pid);
+                        }
+                        tidx = tr->next_track;
+                    }
                 }
                 if (dmask && track_dirty) {
                     dirty_mask[tid] |= dmask;
@@ -2769,15 +2813,24 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                     uint32_t tid = tw->target_id;
                     if (tid < stride) {
                         uint16_t dmask = 0;
-                        uint32_t tidx = tw->track_head;
-                        while (tidx != GSAP_NO_SLOT) {
-                            const gsap_track_t *tr = &tracks[tidx];
-                            if (tr->active) {
-                                uint32_t pid = tr->prop_id;
-                                chans[(size_t)pid * (size_t)stride + tid] = tr->start_val + tr->change_val * ratio;
-                                dmask |= (uint16_t)(1u << pid);
+                        uint8_t ic = tw->inline_count;
+                        if (ic > 0u) {
+                            for (uint8_t k = 0u; k < ic; k++) {
+                                uint32_t pid = tw->inline_prop[k];
+                                chans[(size_t)pid * (size_t)stride + tid] = tw->inline_start[k] + tw->inline_change[k] * ratio;
                             }
-                            tidx = tr->next_track;
+                            dmask = tw->prop_mask;
+                        } else {
+                            uint32_t tidx = tw->track_head;
+                            while (tidx != GSAP_NO_SLOT) {
+                                const gsap_track_t *tr = &tracks[tidx];
+                                if (tr->active) {
+                                    uint32_t pid = tr->prop_id;
+                                    chans[(size_t)pid * (size_t)stride + tid] = tr->start_val + tr->change_val * ratio;
+                                    dmask |= (uint16_t)(1u << pid);
+                                }
+                                tidx = tr->next_track;
+                            }
                         }
                         if (dmask && track_dirty) {
                             dirty_mask[tid] |= dmask;

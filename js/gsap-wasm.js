@@ -839,6 +839,7 @@ export class GsapWasm {
         this._lagAdjusted = 33;
         this._globalPaused = false;
         this._globalTimeScale = 1;
+        this._defaults = Object.create(null);
 
         const self = this;
         this.ticker = {
@@ -1135,20 +1136,24 @@ export class GsapWasm {
             return this._createKeyframes(list, vars, tlHandle, hasPos, posOverride);
         }
 
-        const ease = parseEase(vars.ease, this._customEases, this);
+        const defs = this._defaults;
+        const easeSpec = vars.ease !== undefined ? vars.ease : defs.ease;
+        const ease = parseEase(easeSpec, this._customEases, this);
+        const defDur = defs.duration !== undefined ? +defs.duration : 0.5;
         let duration = vars.duration !== undefined
             ? +vars.duration
             : (ease.id === EASE.spring && typeof this._w.wasm_spring_settle_time === "function"
                 ? this._w.wasm_spring_settle_time(ease.p1, ease.p2, 1.0, 0.0, 1e-3)
-                : 0.5);
+                : defDur);
         if (this._respectReducedMotion && duration > 0.001 && this.prefersReducedMotion()) {
             duration = 0.001;
         }
-        const baseDelay = vars.delay !== undefined ? +vars.delay : 0;
-        const repeat = vars.repeat !== undefined ? (vars.repeat | 0) : 0;
-        const repeatDelay = vars.repeatDelay !== undefined ? +vars.repeatDelay : 0;
-        const yoyo = vars.yoyo ? 1 : 0;
-        const ovKey = vars.overwrite !== undefined ? String(vars.overwrite) : "none";
+        const baseDelay = vars.delay !== undefined ? +vars.delay : (defs.delay !== undefined ? +defs.delay : 0);
+        const repeat = vars.repeat !== undefined ? (vars.repeat | 0) : (defs.repeat !== undefined ? (defs.repeat | 0) : 0);
+        const repeatDelay = vars.repeatDelay !== undefined ? +vars.repeatDelay : (defs.repeatDelay !== undefined ? +defs.repeatDelay : 0);
+        const yoyo = (vars.yoyo !== undefined ? vars.yoyo : defs.yoyo) ? 1 : 0;
+        const ovRaw = vars.overwrite !== undefined ? vars.overwrite : defs.overwrite;
+        const ovKey = ovRaw !== undefined ? String(ovRaw) : "none";
         const ov = Object.hasOwn(OVERWRITE_MAP, ovKey) ? OVERWRITE_MAP[ovKey] : 0;
 
         let extraFlags = modeFlags;
@@ -2155,6 +2160,31 @@ export class GsapWasm {
         return fn;
     }
 
+    defaults(vars) {
+        if (vars && typeof vars === "object") {
+            const keys = Object.keys(vars);
+            for (let i = 0; i < keys.length; i++) {
+                const k = keys[i];
+                if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+                if (vars[k] === undefined) {
+                    delete this._defaults[k];
+                } else {
+                    this._defaults[k] = vars[k];
+                }
+            }
+        }
+        return Object.assign({}, this._defaults);
+    }
+
+    parseEase(easeName) {
+        if (typeof easeName === "function") return easeName;
+        this._ensureViews();
+        const e = parseEase(easeName, this._customEases, this);
+        const w = this._w;
+        const id = e.id, p1 = e.p1, p2 = e.p2;
+        return (p) => w.wasm_ease_eval(id, p, p1, p2);
+    }
+
     evalEase(easeName, p) {
         this._ensureViews();
         const e = parseEase(easeName, this._customEases, this);
@@ -2497,6 +2527,7 @@ export class GsapWasm {
         this._lastDt = 1 / 60;
         this._globalPaused = false;
         this._globalTimeScale = 1;
+        this._defaults = Object.create(null);
     }
 
     get activeCount() {

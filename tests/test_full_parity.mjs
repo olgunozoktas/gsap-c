@@ -930,4 +930,45 @@ test("17. v2.5 Spring quickTo (velocity-preserving), ticker.lagSmoothing & globa
     assert.ok(Math.abs(box.x - 100) < 1e-2, `globalTimeline resumed finishes x=100, got ${box.x}`);
 });
 
+// 18. v2.6 gsap.defaults(), gsap.parseEase(), gsap.utils.toArray() & React-ref gsap.utils.selector()
+test("18. v2.6 gsap.defaults(), gsap.parseEase(), utils.toArray() & React-ref utils.selector()", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 64 });
+
+    // gsap.defaults()
+    g.defaults({ duration: 2.0, ease: "none", overwrite: "auto" });
+    const d = g.defaults();
+    assert.equal(d.duration, 2.0);
+    assert.equal(d.ease, "none");
+
+    const o = { x: 0 };
+    g.to(o, { x: 200 }); // inherits duration: 2.0, ease: "none"
+    g.tick(1.0);
+    assert.ok(Math.abs(o.x - 100) < 1e-2, `defaults duration=2.0 linear at t=1s expected 100, got ${o.x}`);
+    g.tick(1.1);
+    assert.ok(Math.abs(o.x - 200) < 1e-2);
+
+    // Clear defaults
+    g.defaults({ duration: undefined, ease: undefined, overwrite: undefined });
+    assert.equal(g.defaults().duration, undefined);
+
+    // gsap.parseEase() compiled WASM callable
+    const quadOut = g.parseEase("power1.out");
+    assert.ok(Math.abs(quadOut(0.5) - 0.75) < 1e-6);
+    const springFn = g.parseEase("spring.bouncy");
+    let maxSpring = 0;
+    for (let i = 1; i < 20; i++) maxSpring = Math.max(maxSpring, springFn(i / 20));
+    assert.ok(maxSpring > 1.05, `parsed spring.bouncy overshoots (max=${maxSpring})`);
+    assert.ok(Math.abs(springFn(1.0) - 1.0) < 1e-3);
+
+    // gsap.utils.toArray() & React-ref gsap.utils.selector({ current: root })
+    const childA = makeMockEl(), childB = makeMockEl();
+    const rootEl = makeMockEl();
+    rootEl.querySelectorAll = (sel) => (sel === ".tile" ? [childA, childB] : []);
+    const q = g.utils.selector({ current: rootEl });
+    const found = q(".tile");
+    assert.equal(found.length, 2);
+    assert.equal(found[0], childA);
+    assert.deepEqual(g.utils.toArray([childA, [childB]]), [childA, childB]);
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

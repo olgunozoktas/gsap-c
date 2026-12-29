@@ -93,6 +93,13 @@ typedef struct {
 
     /* Optional plugin payload index */
     uint32_t plugin_idx;
+
+    /* Inline 4-track hot cache (eliminates e->tracks[] pointer chasing for 1..4 props) */
+    uint8_t  inline_count;
+    uint8_t  inline_prop[4];
+    uint8_t  _inline_pad[3];
+    double   inline_start[4];
+    double   inline_change[4];
 } gsap_tween_t;
 
 typedef struct {
