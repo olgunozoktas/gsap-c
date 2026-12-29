@@ -2562,13 +2562,18 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
     uint32_t last_ease = 0xFFFFFFFFu;
     double   last_ep1 = 0.0, last_ep2 = 0.0, last_ratio = 0.0;
     const gsap_track_t *const tracks = e->tracks;
+    gsap_tween_t *const tweens = e->tweens;
+    uint32_t *const dirty_bits = e->dirty_bits;
+    uint32_t *const dirty_list = e->dirty_list;
+    uint16_t *const dirty_mask = e->dirty_mask;
+    const uint8_t track_dirty = e->track_dirty;
 
     /* Hot dense loop over all active root-timeline tweens */
     e->in_tick = 1u;
     e->tick_i = 0u;
     while (e->tick_i < e->active_count) {
         uint32_t slot = e->active_tweens[e->tick_i];
-        gsap_tween_t *tw = &e->tweens[slot];
+        gsap_tween_t *tw = &tweens[slot];
 
         if (tw->state != GSAP_STATE_ACTIVE || tw->timeline_slot != 0u) {
             active_list_remove(e, slot);
@@ -2646,7 +2651,19 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                     }
                     tidx = tr->next_track;
                 }
-                if (dmask) mark_dirty(e, tid, dmask);
+                if (dmask && track_dirty) {
+                    dirty_mask[tid] |= dmask;
+                    uint32_t w = tid >> 5u;
+                    uint32_t b = 1u << (tid & 31u);
+                    if ((dirty_bits[w] & b) == 0u) {
+                        dirty_bits[w] |= b;
+                        uint32_t dc = e->dirty_count;
+                        if (dc < stride) {
+                            dirty_list[dc] = tid;
+                            e->dirty_count = dc + 1u;
+                        }
+                    }
+                }
                 tw->flags |= GSAP_TW_FLAG_RENDERED;
             }
             if (done) {
@@ -2723,7 +2740,7 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
         } else {
             p = is_rev ? 0.0 : 1.0;
         }
-        int yoyo_flip = ((tw->flags & GSAP_TW_FLAG_YOYO) && gsap_v_yoyo_is_odd(iter & 1u)) ? 1 : 0;
+        int yoyo_flip = ((tw->flags & GSAP_TW_FLAG_YOYO) && ((iter & 1u) != 0u)) ? 1 : 0;
         if (yoyo_flip) {
             p = 1.0 - p;
             local_t = dur - local_t;
@@ -2762,7 +2779,19 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                             }
                             tidx = tr->next_track;
                         }
-                        if (dmask) mark_dirty(e, tid, dmask);
+                        if (dmask && track_dirty) {
+                            dirty_mask[tid] |= dmask;
+                            uint32_t w = tid >> 5u;
+                            uint32_t b = 1u << (tid & 31u);
+                            if ((dirty_bits[w] & b) == 0u) {
+                                dirty_bits[w] |= b;
+                                uint32_t dc = e->dirty_count;
+                                if (dc < stride) {
+                                    dirty_list[dc] = tid;
+                                    e->dirty_count = dc + 1u;
+                                }
+                            }
+                        }
                         tw->flags |= GSAP_TW_FLAG_RENDERED;
                     }
                 } else {

@@ -846,4 +846,88 @@ test("15. v2.4 ScrollSmoother parallax data-speed / data-lag effects, getVelocit
     assert.equal(slowCard.style.transform, "");
 });
 
+// 16. v2.5 ScrollTrigger.batch() grouped scroll reveals (interval, batchMax, once, flush)
+test("16. v2.5 ScrollTrigger.batch() grouped scroll reveals (batchMax, interval, once, flush)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 64 });
+    const scroller = makeMockEl();
+    scroller.clientHeight = 500;
+    const cards = [0, 1, 2, 3, 4].map((i) => {
+        const el = makeMockEl();
+        el._rect = { top: 650 + i * 10, left: 0, width: 120, height: 200 };
+        scroller.appendChild(el);
+        return el;
+    });
+
+    const batches = [];
+    const handles = g.scrollTrigger.batch(cards, {
+        scroller,
+        start: "top 80%",
+        end: "bottom 20%",
+        batchMax: 2,
+        interval: 0.05,
+        once: true,
+        onEnter(batchEls, batchSts) {
+            batches.push({ count: batchEls.length, sts: batchSts.length });
+        },
+    });
+    assert.equal(handles.length, 5);
+
+    // Baseline before fold, then scroll into active zone so all 5 cards cross start
+    scroller.scrollTop = 0;
+    g.scrollTrigger.update(0, 1 / 60);
+    scroller.scrollTop = 350;
+    g.scrollTrigger.update(0, 1 / 60);
+    handles.flush();
+
+    // 5 cards with batchMax: 2 -> [2, 2, 1]
+    assert.deepEqual(batches.map((b) => b.count), [2, 2, 1]);
+    // once: true killed all 5 triggers after enter
+    assert.equal(g.scrollTrigger.getAll().length, 0);
+});
+
+// 17. v2.5 Velocity-preserving spring quickTo, real ticker.lagSmoothing & globalTimeline
+test("17. v2.5 Spring quickTo (velocity-preserving), ticker.lagSmoothing & globalTimeline", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 64 });
+
+    // Real lagSmoothing clamping
+    g.ticker.lagSmoothing(500, 33);
+    assert.equal(g.ticker.applyLagSmoothing(16.6), 16.6);
+    assert.equal(g.ticker.applyLagSmoothing(1200), 33);
+    g.ticker.lagSmoothing(0); // disable clamping
+    assert.equal(g.ticker.applyLagSmoothing(1200), 1200);
+    g.ticker.lagSmoothing(500, 33); // restore
+
+    // Velocity-preserving spring quickTo
+    const cursor = { x: 0, y: 0 };
+    const xTo = g.quickTo(cursor, "x", { ease: "spring.bouncy" });
+    xTo(200);
+    assert.ok(xTo.tween, "quickTo exposes latest .tween handle");
+    assert.equal(g.isTweening(cursor), true);
+
+    let peakX = 0;
+    for (let i = 0; i < 60; i++) {
+        g.tick(1 / 60);
+        if (cursor.x > peakX) peakX = cursor.x;
+    }
+    assert.ok(peakX > 210, `spring quickTo overshoots with momentum (peakX=${peakX})`);
+    for (let i = 0; i < 90; i++) g.tick(1 / 60);
+    assert.ok(Math.abs(cursor.x - 200) < 0.5, `spring quickTo settles at 200 (got ${cursor.x})`);
+
+    // globalTimeline pause/play/timeScale
+    const box = { x: 0 };
+    g.to(box, { x: 100, duration: 1, ease: "none" });
+    g.globalTimeline.timeScale(2);
+    assert.equal(g.globalTimeline.timeScale(), 2);
+    g.tick(0.25);
+    assert.ok(Math.abs(box.x - 50) < 1e-2, `globalTimeline 2x speed expected x=50, got ${box.x}`);
+    g.globalTimeline.pause();
+    assert.equal(g.globalTimeline.paused(), true);
+    g.tick(0.25);
+    assert.ok(Math.abs(box.x - 50) < 1e-2, `globalTimeline paused holds x=50, got ${box.x}`);
+    g.globalTimeline.play();
+    assert.equal(g.globalTimeline.paused(), false);
+    g.tick(0.3);
+    assert.ok(Math.abs(box.x - 100) < 1e-2, `globalTimeline resumed finishes x=100, got ${box.x}`);
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

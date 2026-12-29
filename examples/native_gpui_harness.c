@@ -658,6 +658,49 @@ static void test_adversarial_contracts(void) {
 
         gsap_host_destroy(rh);
     }
+
+    /* L. v2.5 Bit-exact incremental stale-channel zeroing in gsap_host_read_changes */
+    {
+        gsap_host_config_t c = gsap_host_default_config();
+        c.max_bindings = 4; c.max_anims = 8;
+        gsap_host_t *rh = NULL;
+        CHECK(gsap_host_create(&c, &rh) == GSAP_STATUS_OK, "stale-zero: create");
+        gsap_binding_t b = 0;
+        CHECK(gsap_host_bind(rh, (gsap_view_ref_t){99, 1, 0}, NULL, &b) == GSAP_STATUS_OK, "stale-zero: bind");
+
+        /* Frame 1: animate x, y, opacity */
+        gsap_anim_desc_t d3;
+        memset(&d3, 0, sizeof(d3));
+        d3.struct_size = sizeof(d3);
+        d3.prop_count = 3;
+        d3.prop_ids[0] = GSAP_PROP_X;       d3.to_vals[0] = 100.0;
+        d3.prop_ids[1] = GSAP_PROP_Y;       d3.to_vals[1] = 200.0;
+        d3.prop_ids[2] = GSAP_PROP_OPACITY; d3.to_vals[2] = 0.5;
+        d3.duration_ns = 100 * NS_PER_MS;
+        d3.ease_id = GSAP_EASE_NONE;
+        gsap_anim_t a1 = 0;
+        CHECK(gsap_host_animate(rh, b, &d3, &a1) == GSAP_STATUS_OK, "stale-zero: animate 3 props");
+        gsap_host_advance(rh, 100 * NS_PER_MS);
+        gsap_change_span_t sp1 = {0};
+        CHECK(gsap_host_read_changes(rh, &sp1) == GSAP_STATUS_OK && sp1.count == 1, "stale-zero: read frame 1");
+        CHECK_NEAR(sp1.items[0].values[GSAP_PROP_X], 100.0, 1e-6, "stale-zero: frame 1 x=100");
+        CHECK_NEAR(sp1.items[0].values[GSAP_PROP_Y], 200.0, 1e-6, "stale-zero: frame 1 y=200");
+        gsap_host_acknowledge(rh, sp1.change_gen);
+
+        /* Frame 2: animate ONLY opacity -> x & y must be cleared to 0.0 in change slot! */
+        gsap_anim_desc_t d1 = make_desc_1(GSAP_PROP_OPACITY, 0.25, 100, GSAP_EASE_NONE);
+        gsap_anim_t a2 = 0;
+        CHECK(gsap_host_animate(rh, b, &d1, &a2) == GSAP_STATUS_OK, "stale-zero: animate opacity only");
+        gsap_host_advance(rh, 200 * NS_PER_MS);
+        gsap_change_span_t sp2 = {0};
+        CHECK(gsap_host_read_changes(rh, &sp2) == GSAP_STATUS_OK && sp2.count == 1, "stale-zero: read frame 2");
+        CHECK(sp2.items[0].prop_mask == (uint16_t)(1u << GSAP_PROP_OPACITY), "stale-zero: frame 2 mask is opacity only");
+        CHECK_NEAR(sp2.items[0].values[GSAP_PROP_OPACITY], 0.25, 1e-6, "stale-zero: frame 2 opacity=0.25");
+        CHECK(sp2.items[0].values[GSAP_PROP_X] == 0.0, "stale-zero: unmasked x cleared to 0.0");
+        CHECK(sp2.items[0].values[GSAP_PROP_Y] == 0.0, "stale-zero: unmasked y cleared to 0.0");
+
+        gsap_host_destroy(rh);
+    }
 }
 
 /* ============================================================================

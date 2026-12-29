@@ -41,8 +41,26 @@ Unblocked the `src/gsap_core.c` `gsap_tick` ultra-fast path for `GSAP_CB_COMPLET
   - Added Tests 14–15 in `tests/test_full_parity.mjs` (15/15 PASS) and **Demo 23** (`#timeline-introspection`) in `docs/index.html` + `docs/app.js`.
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**: 4 TLA+ specs, AnTT 51 admitted, AnTT Polyglot 91 proved, 225 C11 core + 493 C11/C23/ASan GPUI host, 698 WASM + 15 audit + 15 full-parity + 19 types, 6/6 zero-Node supply chain) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v2.5.0 • 0.63% @ 240 Hz Native GPUI Host + ScrollTrigger.batch & Spring quickTo
+
+Eliminated 3 cross-TU function calls per tween inside `src/gsap_core.c` `gsap_tick` (by hoisting dirty pointers and inlining the verified bitset mark), replaced `memset(c->values, 0, 128)` per binding in `src/gsap_host.c` `gsap_host_read_changes` with **bit-exact incremental `prev_mask` stale-channel zeroing** (saving 1.28 MB/frame of cache-polluting stores at 10k while keeping every unmasked channel strictly `0.0` by induction), added a clean-frame `pcount == 0` dirty recording fast path in `gsap_host_advance`, and shipped `ScrollTrigger.batch()`, velocity-preserving analytical spring `gsap.quickTo()`, real `ticker.lagSmoothing()`, `gsap.globalTimeline`, and **Demo 24**:
+- **Native C11/C23 Core & GPUI Host Optimization (`src/gsap_core.c`, `src/gsap_host.c`, `examples/native_gpui_harness.c`)**:
+  - Added Section L in `examples/native_gpui_harness.c` verifying bit-exact unmasked-channel zeroing across shrinking `prop_mask` frames (**505/505** PASS across C11, Clang C23, and ASan/UBSan).
+  - **Before (v2.2) → v2.4 → After (v2.5) (Clang `-std=c23 -O3`, Linux, `make test-c23`, 0 layout invalidations, 0 steady-state allocs, 505/505 passed)**:
+    - `100 bindings (100% dense)`: P50 `0.0042` → `0.0027` → **`0.0022 ms`** (`−48%`)
+    - `1,000 bindings (10% sparse, 100 active)`: P50 `0.0050` → `0.0027` → **`0.0022 ms`** (**2.27× faster**), P99 `0.0118` → **`0.0023 ms`** (**5.1× faster**)
+    - `1,000 bindings (100% dense)`: P50 `0.0444` → `0.0282` → **`0.0225 ms`** (`−49%`), P95 `0.0622` → `0.0330` → **`0.0261 ms`** (**`0.63%` of a 240 Hz frame — 2.38× faster!**)
+    - `10,000 bindings (10% sparse, 1,000 active)`: P50 `0.0475` → `0.0284` → **`0.0226 ms`** (**2.10× faster**), P95 `0.0755` → `0.0384` → **`0.0271 ms`** (**2.79× faster**)
+    - `10,000 bindings (100% dense)`: P50 `0.6559` → `0.4556` → **`0.4107 ms`** (`−37%`), P95 `0.7387` → `0.5648` → **`0.4576 ms`** (**1.61× faster**, GCC C11 P50 `0.3845–0.4368 ms`)
+- **JS/DOM APIs & Demo 24 (`js/scroll-trigger.js`, `js/gsap-wasm.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.html`)**:
+  - Added `ScrollTrigger.batch(targets, { interval, batchMax, start, end, once, scroller, onEnter/Leave/EnterBack/LeaveBack })` with `.flush()`.
+  - Upgraded `gsap.quickTo(target, prop, vars)` with velocity-preserving analytical C/WASM spring physics (`ease: "spring.*"`, `spring: true`, `stiffness/damping/mass`) + `.tween` handle.
+  - Replaced `ticker.lagSmoothing()` placeholder with real configurable delta clamping (`applyLagSmoothing` wired into `startRAF()`) and added `gsap.globalTimeline`.
+  - Added Tests 16–17 in `tests/test_full_parity.mjs` (**17/17 PASS**) and **Demo 24** (`#batch-spring-quickto`) in `docs/index.html` + `docs/app.js` (24 live demos total).
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v2.5.0 Candidate**: Explore SIMD128 / auto-vectorized SoA track-evaluation batching for homogeneous native GPUI host tweens (10k dense currently `0.4556 ms` P50; target `< 0.30 ms` while keeping 0 allocs and C11+C23 parity), plus `gsap.quickTo()` spring mode (`ease: "spring.snappy"` velocity-preserving pointer tracking), `ScrollTrigger.batch()` stagger/callback parity, and interactive Showcase Studio stage enhancements.
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.4.0) to pick up sub-1%-at-240Hz `0.0282 ms` P50 / `0.0330 ms` P95 frames.
+- **v2.6.0 Candidate**: Inline small-track storage (e.g., 1–4 tracks embedded or contiguous flat track array per tween in `src/gsap_core.c`) to eliminate pointer-chasing `tracks[tidx].next_track` hops in `gsap_tick` and push 10k-dense Native C23 GPUI Host under `0.30 ms` P50, plus `gsap.defaults()` / `gsap.parseEase()` / `gsap.toArray()` / `gsap.selector()` ecosystem helpers and Showcase Studio interactive upgrades.
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.5.0) to pick up `0.63% @ 240 Hz` (`0.0225 ms` P50 / `0.0261 ms` P95) frames.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

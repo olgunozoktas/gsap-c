@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GSAP-C v2.4.0 Documentation — C11/C23, Analytical Springs, Native GPUI Host &amp; 23 Live WebAssembly Demos</title>
-  <meta name="description" content="Complete API reference with 23 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, sub-1% 240 Hz Native GPUI Host (0.033 ms P95), analytical C/WASM spring physics, timeline tweenTo/tweenFromTo, and 8/8 formal verification proofs." />
-  <meta property="og:title" content="GSAP-C v2.4.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
-  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 23 live real-WASM interactive demos, 100% Complete/Beyond parity across every GSAP subsystem, sub-1% 240 Hz Native C23 GPUI Host, and 8/8 formal verification proofs." />
+  <title>GSAP-C v2.5.0 Documentation — C11/C23, Analytical Springs, Native GPUI Host &amp; 24 Live WebAssembly Demos</title>
+  <meta name="description" content="Complete API reference with 24 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, 0.63% @ 240 Hz Native GPUI Host (0.026 ms P95), analytical C/WASM spring physics & quickTo, ScrollTrigger.batch, and 8/8 formal verification proofs." />
+  <meta property="og:title" content="GSAP-C v2.5.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
+  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 24 live real-WASM interactive demos, 100% Complete/Beyond parity across every GSAP subsystem, 0.63% @ 240 Hz Native C23 GPUI Host, and 8/8 formal verification proofs." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://olgunozoktas.github.io/gsap-c/" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
@@ -23,7 +23,7 @@
           <span class="brand-mark">G</span>
           <span>GSAP-C</span>
         </a>
-        <span class="version-tag">v2.4.0</span>
+        <span class="version-tag">v2.5.0</span>
       </div>
 
       <div class="topbar-center">
@@ -96,7 +96,7 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Beyond GSAP (v2.2–v2.4 Exclusives)</div>
+        <div class="nav-group-title">Beyond GSAP (v2.2–v2.5 Exclusives)</div>
         <ul class="nav-list">
           <li><a class="nav-link" href="#spring-physics">18. Analytical C/WASM Springs</a></li>
           <li><a class="nav-link" href="#complex-css-keyframes">19. Keyframes &amp; Complex CSS</a></li>
@@ -104,6 +104,7 @@
           <li><a class="nav-link" href="#responsive-scroll">21. ContainerAnimation &amp; Inline Plugins</a></li>
           <li><a class="nav-link" href="#scroll-markers">22. Visual Markers, Velocity &amp; Rich Snap</a></li>
           <li><a class="nav-link" href="#timeline-introspection">23. tweenTo, getProperty &amp; Parallax</a></li>
+          <li><a class="nav-link" href="#batch-spring-quickto">24. ScrollTrigger.batch &amp; Spring quickTo</a></li>
         </ul>
       </div>
 
@@ -124,12 +125,12 @@
       <section id="overview" class="hero">
         <div class="hero-badge-row">
           <span class="hero-badge">23 / 23 Clean Sweep vs GSAP 3.15.1</span>
-          <span class="hero-badge secondary">17/17 Complete/Beyond &middot; 0.79% @ 240 Hz</span>
+          <span class="hero-badge secondary">17/17 Complete/Beyond &middot; 0.63% @ 240 Hz</span>
           <span class="hero-badge">0 npm &middot; 0 CDN &middot; 8/8 Formally Verified</span>
         </div>
-        <h1>GSAP-C v2.4.0 Documentation</h1>
+        <h1>GSAP-C v2.5.0 Documentation</h1>
         <p class="hero-lead">
-          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and sub-1%-at-240Hz O(active) <strong>Native GPUI Host Adapter</strong> — featuring <strong>23 live interactive demos</strong>, 100% Complete/Beyond parity across every GSAP subsystem (full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollSmoother</code> parallax, <code>tl.tweenTo()</code>, <code>gsap.getProperty()</code> &amp; visual <code>ScrollTrigger</code> markers), analytical velocity-preserving spring physics, and real-time in-browser WASM benchmarks.
+          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and 0.63%-at-240Hz O(active) <strong>Native GPUI Host Adapter</strong> — featuring <strong>24 live interactive demos</strong>, 100% Complete/Beyond parity across every GSAP subsystem (full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollTrigger.batch()</code>, <code>ScrollSmoother</code> parallax, <code>tl.tweenTo()</code>, <code>gsap.getProperty()</code>, real <code>ticker.lagSmoothing()</code> &amp; <code>globalTimeline</code>), analytical velocity-preserving spring <code>quickTo()</code>, and real-time in-browser WASM benchmarks.
         </p>
         <div class="hero-cta">
           <a href="#spring-physics" class="btn btn-primary">Try Analytical C/WASM Springs</a>
@@ -153,8 +154,8 @@
             <div class="metric-label">N=10 Micro-Tween (1.91&times; faster)</div>
           </div>
           <div class="metric-item">
-            <div class="metric-value">0.033 ms</div>
-            <div class="metric-label">Native C23 GPUI P95 @ 1k (0.79% / 240 Hz)</div>
+            <div class="metric-value">0.026 ms</div>
+            <div class="metric-label">Native C23 GPUI P95 @ 1k (0.63% / 240 Hz)</div>
           </div>
         </div>
       </section>
@@ -163,7 +164,7 @@
       <section id="installation" class="doc-section">
         <h2>Installation &amp; Zero-Await Synchronous Import</h2>
         <p>
-          GSAP-C v2.4.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~33 KB gzipped / <code>dist/gsap.wasm</code> ~32 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
+          GSAP-C v2.5.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~33 KB gzipped / <code>dist/gsap.wasm</code> ~32 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
         </p>
 
         <div class="code-block">
@@ -1219,6 +1220,53 @@ console.log(gsap.isTweening(ship), get("x", "px"), get("rotation", "deg"));</cod
         </div>
       </section>
 
+      <!-- ================================================================
+           24. SCROLLTRIGGER.BATCH & VELOCITY-PRESERVING SPRING QUICKTO (v2.5)
+           ================================================================ -->
+      <section id="batch-spring-quickto" class="doc-section">
+        <h2>24. <code>ScrollTrigger.batch()</code>, Spring <code>quickTo()</code>, <code>lagSmoothing()</code> &amp; <code>globalTimeline</code> <span class="badge-new">v2.5</span></h2>
+        <p>
+          Group staggered viewport reveals with <code>ScrollTrigger.batch(cards, { batchMax: 4, interval: 0.1, onEnter })</code>, drive zero-jank pointer followers with velocity-preserving analytical spring <code>gsap.quickTo(el, "x", { ease: "spring.bouncy" })</code>, clamp background tab jumps via <code>gsap.ticker.lagSmoothing(500, 33)</code>, and control global playback via <code>gsap.globalTimeline</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Spring <code>quickTo()</code> Pointer Arena + <code>ScrollTrigger.batch()</code> Waves</h3>
+            <span id="d24-stat" class="demo-stat">Move pointer inside arena or fire batch reveal</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d24-reveal" class="btn btn-sm btn-primary" type="button">Fire Batch Reveal (batchMax: 4)</button>
+            <button id="d24-burst" class="btn btn-sm" type="button">Impulse Spring quickTo()</button>
+          </div>
+          <div class="demo-stage" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+            <div id="d24-arena" style="position:relative;height:94px;border-radius:10px;border:1px dashed rgba(24,226,153,0.35);background:rgba(15,23,42,0.52);cursor:crosshair;overflow:hidden;">
+              <div id="d24-orb" style="position:absolute;top:0;left:0;width:36px;height:36px;border-radius:999px;background:radial-gradient(circle at 30% 30%,#38bdf8,#18e299);box-shadow:0 0 22px rgba(24,226,153,0.65);pointer-events:none;"></div>
+              <div style="position:absolute;right:12px;bottom:6px;font-family:var(--font-mono);font-size:10.5px;color:#94a3b8;pointer-events:none;">spring.bouncy quickTo(x, y) — analytical velocity preserved</div>
+            </div>
+            <div id="d24-grid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;"></div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>batch-and-spring-quickto.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>// Velocity-preserving C/WASM spring quickTo (beyond Official GSAP!)
+const xTo = gsap.quickTo("#orb", "x", { ease: "spring.bouncy" });
+const yTo = gsap.quickTo("#orb", "y", { ease: "spring.bouncy" });
+arena.addEventListener("pointermove", (e) =&gt; { xTo(e.offsetX); yTo(e.offsetY); });
+
+// Batched viewport reveal + background-tab lag smoothing
+gsap.ticker.lagSmoothing(500, 33);
+ScrollTrigger.batch(".card", {
+  batchMax: 4,
+  interval: 0.1,
+  onEnter: (batch) =&gt; gsap.to(batch, { opacity: 1, y: 0, stagger: 0.06, ease: "spring.snappy" }),
+});</code></pre>
+        </div>
+      </section>
+
       <!-- BENCHMARKS -->
       <section id="benchmarks" class="doc-section">
         <h2>Live Benchmarks &amp; Numerical Parity (23/23 Wins vs GSAP 3.15.1)</h2>
@@ -1319,7 +1367,7 @@ console.log(gsap.isTweening(ship), get("x", "px"), get("rotation", "deg"));</cod
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.4</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
+              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.5</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
             </thead>
             <tbody>
               <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, uniform)</td><td class="num">626.55 ms</td><td class="num">6.32 ms (SIMD)</td><td class="num speed-good">93.9&times;</td><td class="num">2.12&times; vs JS-TA loop (<code>.fill()</code> 5.06 ms); 2.39e-7</td></tr>
@@ -1335,7 +1383,7 @@ console.log(gsap.isTweening(ship), get("x", "px"), get("rotation", "deg"));</cod
               <tr><td>Real Chrome 1,000 DOM (staggered hetero)</td><td class="num">132.30 ms (P95 4.48)</td><td class="num">35.64 ms (P95 1.07)</td><td class="num speed-good">3.71&times;</td><td class="num">P95 &minus;76.2%; 100% element parity PASS</td></tr>
               <tr><td>Real Chrome 1,000 DOM (layout <code>width/height</code>)</td><td class="num">32.59 ms (P95 0.43)</td><td class="num">18.51 ms (P95 0.35)</td><td class="num speed-good">1.76&times;</td><td class="num">P95 &minus;18.8%, P99 0.45 vs 12.61 ms; PASS</td></tr>
               <tr><td>Real Chrome 1,000 DOM (Complex CSS: <code>filter</code>/<code>clipPath</code>/<code>boxShadow</code>/<code>--var</code>)</td><td class="num">332.68 ms (P95 7.19)</td><td class="num">204.40 ms (P95 4.04)</td><td class="num speed-good">1.63&times;</td><td class="num">P95 &minus;43.8%, P99 7.85 vs 62.66 ms (&minus;87.5%); PASS</td></tr>
-              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f / O(active) C23 GPUI Host (1k / 10k 10%)</td><td class="num">626.55 ms</td><td class="num">5.14 ms / P50 0.028 ms (P95 0.033 ms)</td><td class="num speed-good">0.79% @ 240 Hz</td><td class="num">0 layout passes, 0 steady-state allocs, O(active) + cached tick</td></tr>
+              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f / O(active) C23 GPUI Host (1k / 10k 10%)</td><td class="num">626.55 ms</td><td class="num">5.14 ms / P50 0.0225 ms (P95 0.0261 ms)</td><td class="num speed-good">0.63% @ 240 Hz</td><td class="num">10k dense 0.41 ms P50, 0 layout, 0 steady allocs</td></tr>
             </tbody>
           </table>
         </div>
@@ -1356,8 +1404,8 @@ console.log(gsap.isTweening(ship), get("x", "px"), get("rotation", "deg"));</cod
               <tr><td>[3/8] First cycle and repeats</td><td class="mono">TLA+ / TLC2 (BulkCycle.tla)</td><td>1,152 states (1,120 distinct), <strong>0 errors</strong></td></tr>
               <tr><td>[4/8] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 rejected, 0 holes</td></tr>
               <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 10/10 PASS</td></tr>
-              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>225 / 225</strong> core + <strong>493 / 493</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
-              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>15</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
+              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>225 / 225</strong> core + <strong>505 / 505</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
+              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>17</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
               <tr><td>[8/8] Zero-Node Supply Chain</td><td class="mono">scripts/check-supply-chain.sh</td><td><strong>6 / 6 PASS</strong> (0 npm deps, 0 CDN, 0 <code>innerHTML</code>, strict CSP, <code>inspector.js</code> excluded)</td></tr>
             </tbody>
           </table>
@@ -1366,14 +1414,14 @@ console.log(gsap.isTweening(ship), get("x", "px"), get("rotation", "deg"));</cod
 
       <!-- PRODUCTION TRADE-OFFS -->
       <section id="production-guide" class="doc-section">
-        <h2>GSAP-C v2.4 vs Official GSAP — Beyond Parity</h2>
+        <h2>GSAP-C v2.5 vs Official GSAP — Beyond Parity</h2>
         <div class="two-col">
           <div class="info-panel">
-            <h3>Where GSAP-C v2.4 Beats &amp; Surpasses Official GSAP</h3>
+            <h3>Where GSAP-C v2.5 Beats &amp; Surpasses Official GSAP</h3>
             <ul>
               <li><strong>Every target count (1 to 50,000+):</strong> Clean <strong>23/23 sweep</strong> from <strong>N=1</strong> (<code>1.04&times;</code>) and <strong>N=10</strong> (<code>1.91&times;</code> total / <code>2.36&times;</code> tick) through <strong>10k drop-in JS</strong> (<code>5.74&times;</code>) and <strong>50k Bulk SoA</strong> (<code>93.9&times;</code> uniform / <code>54.0&times;</code> hetero).</li>
-              <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (<code>gsap.springTo()</code> + native GPUI <code>GSAP_EASE_SPRING</code> auto-duration), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and sub-1%-at-240Hz O(active) <strong>Native C11/C23 GPUI Host</strong> (<code>0.033 ms P95</code> = <strong>0.79%</strong> of 240 Hz frame @ 1k bindings).</li>
-              <li><strong>100% Complete / Beyond Compatibility Across All 17 Subsystems:</strong> 100% sync <code>gsap-c/sync</code> import, full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollSmoother</code> parallax, <code>tl.tweenTo/tweenFromTo</code>, <code>gsap.getProperty/isTweening/getTweensOf</code>, visual <code>ScrollTrigger</code> <code>markers</code> + <code>getVelocity()</code> + rich <code>snap</code>, and MIT <code>MotionPathHelper.editPath()</code>.</li>
+              <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (<code>gsap.springTo()</code>, spring <code>quickTo()</code> &amp; native GPUI <code>GSAP_EASE_SPRING</code> auto-duration), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and 0.63%-at-240Hz O(active) <strong>Native C11/C23 GPUI Host</strong> (<code>0.0261 ms P95</code> @ 1k bindings, <code>0.41 ms P50</code> @ 10k dense).</li>
+              <li><strong>100% Complete / Beyond Compatibility Across All 17 Subsystems:</strong> 100% sync <code>gsap-c/sync</code> import, full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollTrigger.batch()</code>, <code>ScrollSmoother</code> parallax, <code>tl.tweenTo/tweenFromTo</code>, <code>gsap.getProperty/isTweening/getTweensOf</code>, <code>ticker.lagSmoothing()</code>, <code>globalTimeline</code>, visual <code>ScrollTrigger</code> <code>markers</code> + <code>getVelocity()</code> + rich <code>snap</code>, and MIT <code>MotionPathHelper.editPath()</code>.</li>
             </ul>
           </div>
           <div class="info-panel">
@@ -1419,7 +1467,7 @@ python3 bench/browser_bench.py</code></pre>
       </section>
 
       <footer>
-        <span>GSAP-C v2.4.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
+        <span>GSAP-C v2.5.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
         <span>
           <a href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
           &middot;

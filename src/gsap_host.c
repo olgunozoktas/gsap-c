@@ -813,19 +813,35 @@ gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
         uint32_t pcount = host->pending_count;
         uint64_t frame_gen = host->change_gen + 1u;
         uint32_t wrote = 0u;
-        for (uint32_t i = 0; i < dirty_n; i++) {
-            uint32_t slot = dl[i];
-            if (slot < max_b && bindings[slot].live) {
-                uint16_t mask = dm[slot];
-                if (!mask) continue;
-                if (pending_pos[slot] == GSAP_HOST_PENDING_NONE) {
-                    if (pcount >= max_b) continue;
+        if (pcount == 0u) {
+            /* Clean-frame fast path (DirtyListUnique guarantees every dl[i] is distinct) */
+            for (uint32_t i = 0; i < dirty_n; i++) {
+                uint32_t slot = dl[i];
+                if (slot < max_b && bindings[slot].live) {
+                    uint16_t mask = dm[slot];
+                    if (!mask) continue;
                     pending_list[pcount] = slot;
                     pending_pos[slot] = pcount++;
+                    pending_masks[slot] = mask;
+                    pending_wgen[slot] = frame_gen;
+                    wrote = 1u;
                 }
-                pending_masks[slot] |= mask;
-                pending_wgen[slot] = frame_gen;
-                wrote = 1u;
+            }
+        } else {
+            for (uint32_t i = 0; i < dirty_n; i++) {
+                uint32_t slot = dl[i];
+                if (slot < max_b && bindings[slot].live) {
+                    uint16_t mask = dm[slot];
+                    if (!mask) continue;
+                    if (pending_pos[slot] == GSAP_HOST_PENDING_NONE) {
+                        if (pcount >= max_b) continue;
+                        pending_list[pcount] = slot;
+                        pending_pos[slot] = pcount++;
+                    }
+                    pending_masks[slot] |= mask;
+                    pending_wgen[slot] = frame_gen;
+                    wrote = 1u;
+                }
             }
         }
         host->pending_count = pcount;
@@ -900,23 +916,35 @@ gsap_status_t gsap_host_sample_binding(
 gsap_status_t gsap_host_read_changes(gsap_host_t *host, gsap_change_span_t *out_span) {
     if (!host || !out_span) return GSAP_STATUS_INVALID_ARG;
     uint32_t out_n = 0u;
+    const uint32_t max_b = host->cfg.max_bindings;
     uint32_t limit = host->pending_count;
-    if (limit > host->cfg.max_bindings) limit = host->cfg.max_bindings;
-    const double *channels = host->engine->channels;
+    if (limit > max_b) limit = max_b;
+    const double *const channels = host->engine->channels;
     const size_t stride = (size_t)host->engine->max_targets;
-    for (uint32_t i = 0; i < limit && out_n < host->cfg.max_bindings; i++) {
-        uint32_t slot = host->pending_list[i];
-        if (slot >= host->cfg.max_bindings) continue;
-        uint16_t mask = host->pending_masks[slot];
-        if (!mask || !host->bindings[slot].live) continue;
-        host_binding_slot_t *b = &host->bindings[slot];
-        gsap_host_change_t *c = &host->changes[out_n++];
+    const uint32_t *const pending_list = host->pending_list;
+    const uint16_t *const pending_masks = host->pending_masks;
+    const host_binding_slot_t *const bindings = host->bindings;
+    gsap_host_change_t *const changes = host->changes;
+    for (uint32_t i = 0; i < limit && out_n < max_b; i++) {
+        uint32_t slot = pending_list[i];
+        if (slot >= max_b) continue;
+        uint16_t mask = pending_masks[slot];
+        if (!mask || !bindings[slot].live) continue;
+        const host_binding_slot_t *b = &bindings[slot];
+        gsap_host_change_t *c = &changes[out_n++];
+        /* Bit-exact incremental stale-channel zeroing: changes[] starts zeroed at create(),
+         * so only channels previously written in c->prop_mask and absent from mask need clearing! */
+        uint32_t stale = (uint32_t)c->prop_mask & ~(uint32_t)mask;
+        while (stale) {
+            uint32_t p = host_ctz32(stale);
+            stale &= (stale - 1u);
+            c->values[p] = 0.0;
+        }
         c->view_id = b->view_id;
         c->view_gen = b->view_gen;
         c->binding = pack_binding(slot, b->gen);
         c->prop_mask = mask;
         c->damage_flags = classify_damage(mask);
-        memset(c->values, 0, sizeof(c->values));
         uint32_t m = mask;
         while (m) {
             uint32_t p = host_ctz32(m);
@@ -925,7 +953,7 @@ gsap_status_t gsap_host_read_changes(gsap_host_t *host, gsap_change_span_t *out_
         }
     }
     host->change_count = out_n;
-    out_span->items = host->changes;
+    out_span->items = changes;
     out_span->count = out_n;
     out_span->_pad = 0u;
     out_span->change_gen = host->change_gen;
@@ -940,11 +968,15 @@ gsap_status_t gsap_host_acknowledge(gsap_host_t *host, uint64_t change_gen) {
     /* Fast path: acknowledging the latest generation clears all pending slots linearly */
     if (change_gen == host->change_gen) {
         uint32_t n = host->pending_count;
+        const uint32_t *const plist = host->pending_list;
+        uint16_t *const pmasks = host->pending_masks;
+        uint64_t *const pwgen = host->pending_write_gen;
+        uint32_t *const ppos = host->pending_pos;
         for (uint32_t i = 0; i < n; i++) {
-            uint32_t slot = host->pending_list[i];
-            host->pending_masks[slot] = 0u;
-            host->pending_write_gen[slot] = 0u;
-            host->pending_pos[slot] = GSAP_HOST_PENDING_NONE;
+            uint32_t slot = plist[i];
+            pmasks[slot] = 0u;
+            pwgen[slot] = 0u;
+            ppos[slot] = GSAP_HOST_PENDING_NONE;
         }
         host->pending_count = 0u;
         return GSAP_STATUS_OK;

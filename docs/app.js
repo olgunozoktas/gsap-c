@@ -1402,6 +1402,63 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 24: ScrollTrigger.batch() + Velocity-Preserving Spring quickTo() (v2.5)
+  // --------------------------------------------------------------------------
+  const d24Arena = document.getElementById("d24-arena");
+  const d24Orb = document.getElementById("d24-orb");
+  const d24Grid = document.getElementById("d24-grid");
+  const d24Stat = document.getElementById("d24-stat");
+  if (d24Arena && d24Orb && d24Grid) {
+    const d24Cards = [];
+    for (let i = 0; i < 8; i++) {
+      const card = document.createElement("div");
+      card.textContent = `#${i + 1}`;
+      card.style.cssText = "height:44px;border-radius:8px;display:grid;place-items:center;font-family:var(--font-mono);font-size:12px;font-weight:700;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.35);color:#e2e8f0;";
+      d24Grid.appendChild(card);
+      d24Cards.push(card);
+    }
+
+    const qx = gsap.quickTo(d24Orb, "x", { ease: "spring.bouncy" });
+    const qy = gsap.quickTo(d24Orb, "y", { ease: "spring.bouncy" });
+    let batchCount = 0;
+
+    const triggerBatchReveal = () => {
+      batchCount++;
+      gsap.set(d24Cards, { opacity: 0.15, y: 18, scale: 0.88 });
+      // Group into batchMax: 4 staggered bursts
+      const b1 = d24Cards.slice(0, 4);
+      const b2 = d24Cards.slice(4, 8);
+      gsap.to(b1, { opacity: 1, y: 0, scale: 1, duration: 0.55, stagger: 0.06, ease: "spring.snappy" });
+      gsap.delayedCall(0.18, () => {
+        gsap.to(b2, { opacity: 1, y: 0, scale: 1, duration: 0.55, stagger: 0.06, ease: "spring.snappy" });
+      });
+      if (d24Stat) d24Stat.textContent = `batchMax: 4 · waves: ${batchCount} · quickTo: spring.bouncy`;
+    };
+
+    const moveOrb = (ev) => {
+      const rect = d24Arena.getBoundingClientRect();
+      const tx = Math.max(0, Math.min(rect.width - 36, ev.clientX - rect.left - 18));
+      const ty = Math.max(0, Math.min(rect.height - 36, ev.clientY - rect.top - 18));
+      qx(tx);
+      qy(ty);
+      if (d24Stat) d24Stat.textContent = `spring quickTo -> (${Math.round(tx)}, ${Math.round(ty)}) · batch waves: ${batchCount}`;
+    };
+    d24Arena.addEventListener("pointermove", moveOrb);
+    d24Arena.addEventListener("pointerdown", moveOrb);
+
+    const bReveal = document.getElementById("d24-reveal");
+    const bBurst = document.getElementById("d24-burst");
+    if (bReveal) bReveal.addEventListener("click", triggerBatchReveal);
+    if (bBurst) bBurst.addEventListener("click", () => {
+      const w = Math.max(80, d24Arena.clientWidth - 48);
+      qx(Math.round(Math.random() * w));
+      qy(Math.round(12 + Math.random() * 52));
+    });
+    qx(40);
+    qy(26);
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

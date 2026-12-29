@@ -1,4 +1,4 @@
-// TypeScript Declarations for GSAP-C v2.4.0 (Strict Mode, Zero Dependencies)
+// TypeScript Declarations for GSAP-C v2.5.0 (Strict Mode, Zero Dependencies)
 
 export type EaseSpec =
     | "none" | "linear"
@@ -276,9 +276,19 @@ export interface GsapEngine {
         remove(fn: (time: number, deltaMs: number, frame: number) => void): void;
         fps(val?: number): number;
         lagSmoothing(threshold?: number, adjustedLag?: number): void;
+        applyLagSmoothing(rawDeltaMs: number): number;
         deltaRatio(fps?: number): number;
         readonly time: number;
         readonly frame: number;
+    };
+    readonly globalTimeline: {
+        time(): number;
+        timeScale(ts?: number): number | unknown;
+        paused(val?: boolean): boolean | unknown;
+        pause(): unknown;
+        play(): unknown;
+        resume(): unknown;
+        getChildren(): (TweenHandle | TimelineHandle)[];
     };
     to(targets: unknown, vars: TweenVars): TweenHandle;
     from(targets: unknown, vars: TweenVars): TweenHandle;
@@ -305,7 +315,7 @@ export interface GsapEngine {
     isTweening(target: unknown): boolean;
     delayedCall(delay: number, fn: (...args: unknown[]) => void, params?: unknown[]): TweenHandle;
     killTweensOf(targets: unknown, propName?: string): void;
-    quickTo(target: unknown, prop: string, vars?: TweenVars): (value: number) => TweenHandle;
+    quickTo(target: unknown, prop: string, vars?: TweenVars & SpringOptions & { spring?: boolean }): ((value: number) => TweenHandle | SpringHandle) & { tween?: TweenHandle | SpringHandle | null };
     quickSetter(target: unknown, prop: string): (value: number) => void;
     createTargetGroup(count: number): TargetGroup;
     registerDOMGroup(elements: ArrayLike<Element>): TargetGroup;
@@ -321,6 +331,21 @@ export interface GsapEngine {
     stopRAF(): void;
     scrollTrigger: {
         create(cfg: ScrollTriggerConfig): ScrollTriggerHandle;
+        batch(targets: unknown, vars?: {
+            interval?: number;
+            batchMax?: number;
+            start?: string | number | (() => string | number);
+            end?: string | number | (() => string | number);
+            once?: boolean;
+            scroller?: unknown;
+            horizontal?: boolean;
+            markers?: boolean | Record<string, unknown>;
+            onEnter?: (elements: unknown[], triggers: ScrollTriggerHandle[]) => void;
+            onLeave?: (elements: unknown[], triggers: ScrollTriggerHandle[]) => void;
+            onEnterBack?: (elements: unknown[], triggers: ScrollTriggerHandle[]) => void;
+            onLeaveBack?: (elements: unknown[], triggers: ScrollTriggerHandle[]) => void;
+            onRefresh?: (st: ScrollTriggerHandle) => void;
+        }): ScrollTriggerHandle[] & { flush(): void };
         update(scrollY?: number, dt?: number): number;
         refresh(): void;
         getAll(): ScrollTriggerHandle[];

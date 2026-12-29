@@ -834,17 +834,71 @@ export class GsapWasm {
 
         this._refreshMemoryViews();
 
+        this._lastDt = 1 / 60;
+        this._lagThreshold = 500;
+        this._lagAdjusted = 33;
+        this._globalPaused = false;
+        this._globalTimeScale = 1;
+
         const self = this;
         this.ticker = {
             add(fn) { if (typeof fn === "function") self._tickerListeners.add(fn); return fn; },
             remove(fn) { self._tickerListeners.delete(fn); },
             fps(val) { if (Number.isFinite(val) && val > 0) self._tickerFps = val; return self._tickerFps; },
-            lagSmoothing() {},
+            lagSmoothing(threshold = 500, adjustedLag = 33) {
+                const th = Number(threshold);
+                if (!Number.isFinite(th) || th <= 0) {
+                    self._lagThreshold = 0;
+                    self._lagAdjusted = 0;
+                } else {
+                    self._lagThreshold = th;
+                    const adj = Number(adjustedLag);
+                    self._lagAdjusted = (Number.isFinite(adj) && adj >= 0) ? Math.min(adj, th) : Math.min(33, th);
+                }
+            },
+            applyLagSmoothing(rawDeltaMs) {
+                if (!Number.isFinite(rawDeltaMs) || rawDeltaMs < 0) return 0;
+                if (self._lagThreshold > 0 && rawDeltaMs > self._lagThreshold) {
+                    return self._lagAdjusted;
+                }
+                return rawDeltaMs;
+            },
             deltaRatio(fps = 60) { return self._lastDt > 0 ? self._lastDt * fps : 1; },
             get time() { return self._tickerTime; },
             get frame() { return self._tickerFrame; },
         };
-        this._lastDt = 1 / 60;
+        this.globalTimeline = {
+            time() { return self._tickerTime; },
+            timeScale(ts) {
+                if (ts === undefined) return self._globalTimeScale;
+                const v = Number(ts);
+                if (Number.isFinite(v) && v >= 0) {
+                    self._globalTimeScale = v;
+                    self._w.wasm_timeline_set_timescale(0, v);
+                }
+                return self.globalTimeline;
+            },
+            paused(val) {
+                if (val === undefined) return self._globalPaused;
+                return val ? self.globalTimeline.pause() : self.globalTimeline.play();
+            },
+            pause() {
+                self._globalPaused = true;
+                self.exportRoot().pause();
+                return self.globalTimeline;
+            },
+            play() {
+                self._globalPaused = false;
+                self.exportRoot().play();
+                return self.globalTimeline;
+            },
+            resume() {
+                self._globalPaused = false;
+                self.exportRoot().resume();
+                return self.globalTimeline;
+            },
+            getChildren() { return self.exportRoot().children; },
+        };
     }
 
     _ensureTrackDirty(flag) {
@@ -2053,14 +2107,52 @@ export class GsapWasm {
         if (typeof prop !== "string" || !Object.hasOwn(PROP, prop)) {
             throw new Error(`Unknown quickTo prop: ${prop}`);
         }
+        const easeStr = typeof vars.ease === "string" ? vars.ease.trim().toLowerCase() : "";
+        const useSpring = Boolean(vars.spring) || vars.stiffness !== undefined || easeStr.startsWith("spring");
+        if (useSpring) {
+            let stiffness = vars.stiffness;
+            let damping = vars.damping;
+            let mass = vars.mass;
+            if (easeStr && Object.hasOwn(SPRING_PRESETS, easeStr)) {
+                const p = SPRING_PRESETS[easeStr];
+                if (stiffness === undefined) stiffness = p.k;
+                if (damping === undefined) damping = p.c;
+                if (mass === undefined) mass = p.m;
+            } else if (easeStr.startsWith("spring(")) {
+                const m = /^spring\(\s*([^,\s)]+)(?:\s*,\s*([^,\s)]+))?(?:\s*,\s*([^,\s)]+))?\s*\)$/.exec(easeStr);
+                if (m) {
+                    if (stiffness === undefined && m[1]) stiffness = parseFloat(m[1]);
+                    if (damping === undefined && m[2]) damping = parseFloat(m[2]);
+                    if (mass === undefined && m[3]) mass = parseFloat(m[3]);
+                }
+            }
+            const springOpts = {
+                stiffness: Number.isFinite(stiffness) && stiffness > 0 ? stiffness : 220,
+                damping: Number.isFinite(damping) && damping > 0 ? damping : 18,
+                mass: Number.isFinite(mass) && mass > 0 ? mass : 1,
+                onUpdate: vars.onUpdate,
+                onComplete: vars.onComplete,
+            };
+            const fn = (value) => {
+                const h = this.springTo(target, { [prop]: value }, springOpts);
+                fn.tween = h;
+                return h;
+            };
+            fn.tween = null;
+            return fn;
+        }
         const tid = this._ensureTarget(target);
         const isPlain = typeof target === "object" && target !== null && !isDOMElement(target);
         const baseVars = Object.assign(Object.create(null), { duration: 0.5, ease: "power3.out", overwrite: "auto" }, vars);
-        return (value) => {
+        const fn = (value) => {
             if (isPlain) this._ensureTarget(target, true);
             baseVars[prop] = value;
-            return this._createTweens(tid, null, baseVars, 0, 0, 0, 0);
+            const h = this._createTweens(tid, null, baseVars, 0, 0, 0, 0);
+            fn.tween = h;
+            return h;
         };
+        fn.tween = null;
+        return fn;
     }
 
     evalEase(easeName, p) {
@@ -2403,6 +2495,8 @@ export class GsapWasm {
         this._tickerTime = 0;
         this._tickerFrame = 0;
         this._lastDt = 1 / 60;
+        this._globalPaused = false;
+        this._globalTimeScale = 1;
     }
 
     get activeCount() {
@@ -2417,10 +2511,14 @@ export class GsapWasm {
         if (this._rafId !== null || typeof requestAnimationFrame === "undefined") return;
         this._lastTs = performance.now();
         const loop = (now) => {
-            const dt = Math.min(0.1, (now - this._lastTs) / 1000);
+            const rawMs = Math.max(0, now - this._lastTs);
             this._lastTs = now;
-            this.tick(dt);
-            for (const fn of this._tickerListeners) fn(this._tickerTime, dt * 1000, this._tickerFrame);
+            const smoothedMs = this.ticker.applyLagSmoothing(rawMs);
+            const dt = smoothedMs / 1000;
+            if (!this._globalPaused) {
+                this.tick(dt);
+            }
+            for (const fn of this._tickerListeners) fn(this._tickerTime, smoothedMs, this._tickerFrame);
             this._rafId = requestAnimationFrame(loop);
         };
         this._rafId = requestAnimationFrame(loop);

@@ -916,6 +916,96 @@ export class ScrollTriggerManager {
         return fired;
     }
 
+    /**
+     * GSAP ScrollTrigger.batch(targets, vars)
+     * Groups elements entering/leaving the viewport within `interval` seconds (or `batchMax`)
+     * into batched callbacks (`onEnter`, `onLeave`, `onEnterBack`, `onLeaveBack`), backed by
+     * the TLA+-verified C/WASM ScrollTrigger kernel.
+     */
+    batch(targets, vars = {}) {
+        let list = [];
+        if (typeof targets === "string" && typeof document !== "undefined") {
+            list = Array.from(document.querySelectorAll(targets));
+        } else if (Array.isArray(targets)) {
+            list = targets.filter(Boolean);
+        } else if (targets && typeof targets.length === "number" && typeof targets !== "string") {
+            list = Array.from(targets).filter(Boolean);
+        } else if (targets) {
+            list = [targets];
+        }
+
+        const intervalMs = vars.interval !== undefined ? Math.max(0, Number(vars.interval) * 1000) : 100;
+        const batchMax = vars.batchMax !== undefined && Number(vars.batchMax) > 0
+            ? Math.floor(Number(vars.batchMax))
+            : Infinity;
+        const once = Boolean(vars.once);
+
+        const queues = {
+            enter: { els: [], sts: [], timer: null, cb: vars.onEnter },
+            leave: { els: [], sts: [], timer: null, cb: vars.onLeave },
+            enterBack: { els: [], sts: [], timer: null, cb: vars.onEnterBack },
+            leaveBack: { els: [], sts: [], timer: null, cb: vars.onLeaveBack },
+        };
+
+        const flushQueue = (key) => {
+            const q = queues[key];
+            if (q.timer !== null) {
+                clearTimeout(q.timer);
+                q.timer = null;
+            }
+            if (q.els.length === 0) return;
+            const batchEls = q.els.slice();
+            const batchSts = q.sts.slice();
+            q.els.length = 0;
+            q.sts.length = 0;
+            if (typeof q.cb === "function") {
+                q.cb(batchEls, batchSts);
+            }
+        };
+
+        const enqueue = (key, el, st) => {
+            const q = queues[key];
+            if (typeof q.cb !== "function") return;
+            q.els.push(el);
+            q.sts.push(st);
+            if (q.els.length >= batchMax || intervalMs <= 0) {
+                flushQueue(key);
+            } else if (q.timer === null) {
+                q.timer = setTimeout(() => flushQueue(key), intervalMs);
+            }
+        };
+
+        const handles = [];
+        for (let i = 0; i < list.length; i++) {
+            const el = list[i];
+            const stCfg = {
+                trigger: el,
+                start: vars.start !== undefined ? vars.start : "top bottom",
+                end: vars.end !== undefined ? vars.end : "bottom top",
+                scroller: vars.scroller,
+                horizontal: vars.horizontal,
+                markers: vars.markers,
+                onRefresh: vars.onRefresh,
+                onEnter: (st) => {
+                    enqueue("enter", el, st);
+                    if (once) st.kill();
+                },
+                onLeave: (st) => enqueue("leave", el, st),
+                onEnterBack: (st) => enqueue("enterBack", el, st),
+                onLeaveBack: (st) => enqueue("leaveBack", el, st),
+            };
+            handles.push(this.create(stCfg));
+        }
+
+        handles.flush = () => {
+            flushQueue("enter");
+            flushQueue("leave");
+            flushQueue("enterBack");
+            flushQueue("leaveBack");
+        };
+        return handles;
+    }
+
     getAll() {
         return Array.from(this._entries.values(), (entry) => entry.handle);
     }
