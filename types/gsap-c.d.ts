@@ -131,6 +131,13 @@ export interface TimelineHandle {
     fromTo(targets: unknown, fromVars: TweenVars, toVars: TweenVars, position?: number | string): this;
     set(targets: unknown, vars: TweenVars, position?: number | string): this;
     addLabel(name: string, position?: number | string): this;
+    removeLabel(name: string): this;
+    remove(child: TimelineHandle | TweenHandle | string): this;
+    currentLabel(): string | undefined;
+    currentLabel(value: string): this;
+    nextLabel(afterTime?: number): string | undefined;
+    previousLabel(beforeTime?: number): string | undefined;
+    addPause(position?: number | string, callback?: (...args: unknown[]) => void, params?: unknown[]): this;
     add(child: TimelineHandle | TweenHandle | string | (() => void), position?: number | string): this;
     call(fn: (...args: unknown[]) => void, params?: unknown[], position?: number | string): this;
     time(): number;
@@ -357,6 +364,9 @@ export interface GsapEngine {
         }): ScrollTriggerHandle[] & { flush(): void };
         update(scrollY?: number, dt?: number): number;
         refresh(): void;
+        getById(id: string): ScrollTriggerHandle | undefined;
+        sort(func?: (a: ScrollTriggerHandle, b: ScrollTriggerHandle) => number): ScrollTriggerHandle[];
+        clearScrollMemory(): void;
         getAll(): ScrollTriggerHandle[];
         killAll(): void;
     };

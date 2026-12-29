@@ -614,8 +614,8 @@ static inline void rebuild_inline_tracks(const gsap_engine_t *e, gsap_tween_t *t
                 return;
             }
             tw->inline_prop[n] = tr->prop_id;
-            tw->inline_start[n] = tr->start_val;
-            tw->inline_change[n] = tr->change_val;
+            tw->inline_sc[n][0] = tr->start_val;
+            tw->inline_sc[n][1] = tr->change_val;
             n++;
         }
         tidx = tr->next_track;
@@ -1359,7 +1359,9 @@ void gsap_tween_pause(gsap_engine_t *e, gsap_handle_t h) {
     uint32_t slot = 0;
     gsap_tween_t *tw = resolve_tween(e, h, &slot);
     if (!tw || tw->state != GSAP_STATE_ACTIVE) return;
-    tw->total_time = tween_current_total_time(e, tw);
+    double cur = tween_current_total_time(e, tw);
+    tw->total_time = cur;
+    if (tw->repeat == 0) tw->local_time = cur;
     tw->state = GSAP_STATE_PAUSED;
     active_list_remove(e, slot);
 }
@@ -1457,6 +1459,11 @@ double gsap_tween_get_progress(const gsap_engine_t *e, gsap_handle_t h) {
     if (!gsap_tween_is_valid(e, h)) return 0.0;
     const gsap_tween_t *tw = &e->tweens[gsap_v_handle_slot(h)];
     if (tw->duration <= 0.0) return (tw->state == GSAP_STATE_COMPLETED) ? 1.0 : 0.0;
+    if (tw->state == GSAP_STATE_ACTIVE && tw->repeat == 0 && tw->timeline_slot == 0u &&
+        !(tw->flags & GSAP_TW_FLAG_REVERSED)) {
+        double raw = (e->timelines[0].local_time - tw->start_time) * tw->time_scale;
+        return gsap_clamp01(raw / tw->duration);
+    }
     return gsap_clamp01(tw->local_time / tw->duration);
 }
 
@@ -2655,7 +2662,7 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
         double dur = tw->duration;
         int32_t rep = tw->repeat;
 
-        /* Fast-path non-repeating forward tween (supports GSAP_CB_START & GSAP_CB_COMPLETE!) */
+        /* Fast-path non-repeating forward tween (100% READ-ONLY on tw during steady-state frames!) */
         if (rep == 0 && !is_rev && tw->plugin_kind == GSAP_PLUGIN_NONE &&
             !(tw->flags & (GSAP_TW_FLAG_HAS_SNAP | GSAP_TW_FLAG_DELAYED_CALL)) &&
             !(tw->cb_flags & GSAP_CB_UPDATE)) {
@@ -2668,8 +2675,6 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                 done = 1;
             } else {
                 p = (raw == last_raw && dur == last_dur) ? last_p : (raw / dur);
-                tw->local_time = raw;
-                tw->total_time = raw;
             }
             double ratio;
             if (p == last_p && tw->ease_id == last_ease && tw->ease_p1 == last_ep1 && tw->ease_p2 == last_ep2) {
@@ -2693,16 +2698,16 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                     const size_t tsz = (size_t)tid;
                     switch (ic) {
                         case 4u:
-                            chans[(size_t)tw->inline_prop[3] * st + tsz] = tw->inline_start[3] + tw->inline_change[3] * ratio;
+                            chans[(size_t)tw->inline_prop[3] * st + tsz] = tw->inline_sc[3][0] + tw->inline_sc[3][1] * ratio;
                             /* fall through */
                         case 3u:
-                            chans[(size_t)tw->inline_prop[2] * st + tsz] = tw->inline_start[2] + tw->inline_change[2] * ratio;
+                            chans[(size_t)tw->inline_prop[2] * st + tsz] = tw->inline_sc[2][0] + tw->inline_sc[2][1] * ratio;
                             /* fall through */
                         case 2u:
-                            chans[(size_t)tw->inline_prop[1] * st + tsz] = tw->inline_start[1] + tw->inline_change[1] * ratio;
+                            chans[(size_t)tw->inline_prop[1] * st + tsz] = tw->inline_sc[1][0] + tw->inline_sc[1][1] * ratio;
                             /* fall through */
                         default:
-                            chans[(size_t)tw->inline_prop[0] * st + tsz] = tw->inline_start[0] + tw->inline_change[0] * ratio;
+                            chans[(size_t)tw->inline_prop[0] * st + tsz] = tw->inline_sc[0][0] + tw->inline_sc[0][1] * ratio;
                             break;
                     }
                     dmask = tw->prop_mask;
@@ -2731,7 +2736,9 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                         }
                     }
                 }
-                tw->flags |= GSAP_TW_FLAG_RENDERED;
+                if (!(tw->flags & GSAP_TW_FLAG_RENDERED)) {
+                    tw->flags |= GSAP_TW_FLAG_RENDERED;
+                }
             }
             if (done) {
                 tw->state = GSAP_STATE_COMPLETED;
@@ -2840,7 +2847,7 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                         if (ic > 0u) {
                             for (uint8_t k = 0u; k < ic; k++) {
                                 uint32_t pid = tw->inline_prop[k];
-                                chans[(size_t)pid * (size_t)stride + tid] = tw->inline_start[k] + tw->inline_change[k] * ratio;
+                                chans[(size_t)pid * (size_t)stride + tid] = tw->inline_sc[k][0] + tw->inline_sc[k][1] * ratio;
                             }
                             dmask = tw->prop_mask;
                         } else {

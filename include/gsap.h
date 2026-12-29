@@ -50,7 +50,7 @@ typedef struct {
 } gsap_track_t;
 
 typedef struct {
-    /* Hot tick fields (packed contiguously into first 2 cache lines for 1..4-track fast path) */
+    /* Hot read-only steady-state tick fields (bytes 0..119 = exact 2 cache lines for 1..3 props!) */
     uint8_t  state;
     uint8_t  plugin_kind;
     uint8_t  cb_flags;
@@ -70,14 +70,11 @@ typedef struct {
     double   time_scale;
     double   ease_p1;
     double   ease_p2;
-    double   local_time;     /* current local iteration time [0..duration] */
-    double   total_time;     /* current total time [0..total_dur] */
 
-    /* Inline 4-track hot cache (eliminates e->tracks[] pointer chasing for 1..4 props) */
-    double   inline_start[4];
-    double   inline_change[4];
+    /* Inline 4-track hot cache interleaved [start, change] (0..2 live inside bytes 72..119!) */
+    double   inline_sc[4][2];
 
-    /* Cold lifecycle, linked-list & plugin fields */
+    /* Cold lifecycle, linked-list & plugin fields (untouched during steady-state active ticks!) */
     uint8_t  overwrite;
     uint8_t  _cold_pad[3];
     uint32_t track_head;
@@ -88,6 +85,8 @@ typedef struct {
     uint32_t active_pos;     /* dense active list position (root timeline only) */
     uint32_t iteration;
     uint32_t plugin_idx;
+    double   local_time;     /* current local iteration time [0..duration] */
+    double   total_time;     /* current total time [0..total_dur] */
     double   repeat_delay;
     double   prev_total_time;
     double   snap_inc;

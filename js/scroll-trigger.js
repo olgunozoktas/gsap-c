@@ -1011,6 +1011,40 @@ export class ScrollTriggerManager {
         return handles;
     }
 
+    getById(id) {
+        if (typeof id !== "string" || !id) return undefined;
+        for (const entry of this._entries.values()) {
+            if (entry.config && entry.config.id === id) return entry.handle;
+        }
+        return undefined;
+    }
+
+    sort(func) {
+        const arr = Array.from(this._entries.values());
+        if (typeof func === "function") {
+            arr.sort((a, b) => func(a.handle, b.handle));
+        } else {
+            arr.sort((a, b) =>
+                (b.refreshPriority - a.refreshPriority) ||
+                (a.startPx - b.startPx) ||
+                (a.order - b.order)
+            );
+        }
+        this._entries.clear();
+        for (let i = 0; i < arr.length; i++) {
+            arr[i].order = i;
+            this._entries.set(arr[i].id, arr[i]);
+        }
+        return arr.map((e) => e.handle);
+    }
+
+    clearScrollMemory() {
+        for (const entry of this._entries.values()) {
+            entry.lastScrollPos = null;
+            entry.velocity = 0;
+        }
+    }
+
     getAll() {
         return Array.from(this._entries.values(), (entry) => entry.handle);
     }

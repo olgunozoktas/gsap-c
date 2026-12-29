@@ -588,6 +588,72 @@ class TimelineHandle {
         }
         return this;
     }
+    removeLabel(name) {
+        if (typeof name === "string" && Object.hasOwn(this.labels, name)) {
+            delete this.labels[name];
+        }
+        return this;
+    }
+    remove(child) {
+        if (typeof child === "string") return this.removeLabel(child);
+        const idx = this._children.indexOf(child);
+        if (idx !== -1) {
+            this._children.splice(idx, 1);
+            if (child && typeof child.kill === "function") child.kill();
+        }
+        return this;
+    }
+    currentLabel(value) {
+        if (value !== undefined) {
+            if (typeof value === "string" && Object.hasOwn(this.labels, value)) {
+                this.seek(this.labels[value]);
+            }
+            return this;
+        }
+        const cur = this.time();
+        let bestName = undefined;
+        let bestTime = -Infinity;
+        for (const name of Object.keys(this.labels)) {
+            const t = this.labels[name];
+            if (t <= cur + 1e-9 && t >= bestTime) {
+                bestTime = t;
+                bestName = name;
+            }
+        }
+        return bestName;
+    }
+    nextLabel(afterTime) {
+        const ref = (afterTime !== undefined && Number.isFinite(+afterTime)) ? +afterTime : this.time();
+        let bestName = undefined;
+        let bestTime = Infinity;
+        for (const name of Object.keys(this.labels)) {
+            const t = this.labels[name];
+            if (t > ref + 1e-9 && t < bestTime) {
+                bestTime = t;
+                bestName = name;
+            }
+        }
+        return bestName;
+    }
+    previousLabel(beforeTime) {
+        const ref = (beforeTime !== undefined && Number.isFinite(+beforeTime)) ? +beforeTime : this.time();
+        let bestName = undefined;
+        let bestTime = -Infinity;
+        for (const name of Object.keys(this.labels)) {
+            const t = this.labels[name];
+            if (t < ref - 1e-9 && t > bestTime) {
+                bestTime = t;
+                bestName = name;
+            }
+        }
+        return bestName;
+    }
+    addPause(position = "+=0", callback = null, params = []) {
+        return this.call(() => {
+            this.pause();
+            if (typeof callback === "function") callback(...params);
+        }, [], position);
+    }
     add(child, position) {
         const { hasPos, pos } = this._resolvePosition(position);
         const start = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);

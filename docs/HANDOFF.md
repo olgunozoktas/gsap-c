@@ -90,8 +90,21 @@ Packed all hot `gsap_tick` fields into the leading cache lines of `gsap_tween_t`
   - Added Test 19 in `tests/test_full_parity.mjs` (**19/19 PASS**), **Demo 26** (`#id-invalidate-utils`) in `docs/index.html` + `docs/app.js` (26 live demos total), and live **Spring `quickTo`** pointer tracking toggle in Showcase Studio Stage 2.
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v2.8.0 • Zero-Write Steady-State Tick (0.43% @ 240 Hz / 0.32 ms @ 10k Dense) + Timeline Label Nav, addPause & ScrollTrigger.getById
+
+Eliminated 100% of memory writes to `gsap_tween_t` during steady-state active ticks (computing active forward progress analytically in `gsap_tween_get_progress` & syncing `local_time` on `gsap_tween_pause`), packed all hot read-only fields + 3 interleaved compositor tracks (`inline_sc[4][2]`) into bytes `0..119` (**exact 2 cache lines**), and added GSAP 3.x Timeline label navigation & cue-point pauses plus `ScrollTrigger` registry methods:
+- **Zero-Write Steady-State Tick & 2-Cache-Line `inline_sc` (`include/gsap.h`, `src/gsap_core.c`)**:
+  - **Before (v2.2) → v2.7 → After (v2.8) (`make test-host` GCC C11, `make test-c23` Clang C23, `make asan`, Linux, 0 layout, 0 steady-state allocs, 505/505 passed)**:
+    - `1,000 bindings (100% dense)`: P50 `0.0444` → `0.0181` → **`0.0172 ms`**, P95 `0.0622` → `0.0186` → **`0.0180 ms`** (**`0.43%` of a 240 Hz frame — 3.45× faster P95 vs v2.2!**)
+    - `10,000 bindings (100% dense)`: P50 `0.6559` → `0.3404` → **`0.3151–0.3225 ms`** (GCC) / **`0.3305 ms`** (Clang) — **2.08× faster than v2.2**, P95 **`0.3790–0.3801 ms`** (`−49%`), ASan/UBSan 10k dense dropped `1.17 ms` → **`1.0058 ms`** (`−14%` proving zero steady-state tween writeback!).
+- **Timeline Label Nav, `addPause`, `ScrollTrigger.getById` & Demo 27 (`js/gsap-wasm.js`, `js/scroll-trigger.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.*`)**:
+  - Added `TimelineHandle.currentLabel()`, `nextLabel()`, `previousLabel()`, `remove()`, `removeLabel()`, and `addPause(position, callback, params)`.
+  - Added `ScrollTrigger.getById(id)`, `ScrollTrigger.sort(func)`, and `ScrollTrigger.clearScrollMemory()`.
+  - Added Test 20 in `tests/test_full_parity.mjs` (**20/20 PASS**) and **Demo 27** (`#timeline-labels-nav`: interactive multi-chapter stepper with `previousLabel()`/`nextLabel()`/`currentLabel()` + `addPause()` cue point) in `docs/index.html` + `docs/app.js` (27 live demos total).
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v2.8.0 Candidate**: Explore direct native `gsap_host_read_changes` / `gsap_tick` fused SoA batch stepping or contiguous active-slot fast path for 10k dense (targeting `< 0.25 ms` P50 @ 10k dense), plus `TimelineHandle.remove()` / `TimelineHandle.removeLabel()` / `TimelineHandle.nextLabel()` / `previousLabel()` / `currentLabel()` and `gsap.utils.selector()` / `ScrollTrigger.clearScrollMemory()` parity!
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.7.0) to pick up `0.45% @ 240 Hz` (`0.0170–0.0181 ms` P50 @ 1k / `0.34 ms` @ 10k dense) frames.
+- **v2.9.0 Candidate**: Explore SIMD/AVX2/NEON or 2×-unrolled contiguous-target channel emission in `gsap_tick` & `gsap_host_read_changes` (pushing 10k dense below `0.28 ms` P50), plus `TweenHandle.totalTime()` / `totalProgress()` / `totalDuration()` / `iteration()` / `repeat()` / `yoyo()` / `reversed()` / `paused()` getter/setter parity and `TimelineHandle.getById()`!
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.8.0) to pick up `0.43% @ 240 Hz` (`0.0172 ms` P50 @ 1k / `0.32 ms` @ 10k dense) frames.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

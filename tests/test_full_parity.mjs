@@ -1053,4 +1053,72 @@ test("19. v2.7 gsap.getById(), invalidate(), shiftChildren(), ScrollTrigger inva
     assert.deepEqual(shuffled.slice().sort((x, y) => x - y), [1, 2, 3, 4, 5]);
 });
 
+// 20. v2.8 Timeline label navigation (currentLabel/nextLabel/previousLabel), addPause(), remove/removeLabel & ScrollTrigger getById/sort/clearScrollMemory
+test("20. v2.8 Timeline currentLabel/nextLabel/previousLabel/addPause/remove & ScrollTrigger getById/sort", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+    const ship = { x: 0, y: 0 };
+    const tl = g.timeline({ paused: true });
+    tl.addLabel("intro", 0)
+      .to(ship, { x: 100, duration: 1.0, ease: "none" }, 0)
+      .addLabel("mid", 1.0)
+      .to(ship, { y: 100, duration: 1.0, ease: "none" }, 1.0)
+      .addLabel("finale", 2.0);
+
+    // Label navigation
+    assert.equal(tl.currentLabel(), "intro");
+    assert.equal(tl.nextLabel(), "mid");
+    assert.equal(tl.previousLabel(), undefined);
+
+    tl.currentLabel("mid");
+    assert.ok(Math.abs(tl.time() - 1.0) < 1e-3);
+    assert.equal(tl.currentLabel(), "mid");
+    assert.equal(tl.previousLabel(), "intro");
+    assert.equal(tl.nextLabel(), "finale");
+    assert.equal(tl.nextLabel(1.5), "finale");
+    assert.equal(tl.previousLabel(1.5), "mid");
+
+    // removeLabel() & remove(child)
+    const extra = { x: 0 };
+    tl.to(extra, { x: 50, duration: 0.5 }, 0);
+    const extraTw = tl.recent();
+    const countBefore = tl.getChildren().length;
+    tl.remove(extraTw);
+    assert.equal(tl.getChildren().length, countBefore - 1);
+    tl.removeLabel("mid");
+    assert.equal(tl.labels.mid, undefined);
+    assert.equal(tl.nextLabel(0), "finale");
+
+    // addPause() pauses playback at cue point and fires optional callback
+    const actor = { x: 0 };
+    let pauseHit = 0;
+    const tlPause = g.timeline();
+    tlPause.to(actor, { x: 200, duration: 2.0, ease: "none" }, 0)
+           .addPause(1.0, (tag) => { pauseHit = tag; }, [42]);
+    g.tick(0.5);
+    assert.ok(Math.abs(actor.x - 50) < 2, `before pause expected x~50, got ${actor.x}`);
+    g.tick(0.55); // crosses 1.0s pause cue
+    assert.equal(pauseHit, 42, "addPause callback must fire with params");
+    const xAtPause = actor.x;
+    g.tick(0.5); // stays paused!
+    assert.ok(Math.abs(actor.x - xAtPause) < 1e-2, `timeline must remain paused after addPause (was ${xAtPause}, now ${actor.x})`);
+    tlPause.play();
+    g.tick(1.1);
+    assert.ok(Math.abs(actor.x - 200) < 1e-2, `after play() timeline resumes to x=200, got ${actor.x}`);
+
+    // ScrollTrigger.getById(), sort(), clearScrollMemory()
+    const stB = g.scrollTrigger.create({ id: "sec-b", start: 400, end: 800, refreshPriority: 0 });
+    const stA = g.scrollTrigger.create({ id: "sec-a", start: 100, end: 300, refreshPriority: 2 });
+    assert.equal(g.scrollTrigger.getById("sec-a"), stA);
+    assert.equal(g.scrollTrigger.getById("sec-b"), stB);
+    assert.equal(g.scrollTrigger.getById("nope"), undefined);
+
+    const sorted = g.scrollTrigger.sort();
+    assert.equal(sorted[0], stA, "higher refreshPriority / earlier start sorts first");
+    assert.equal(sorted[1], stB);
+    g.scrollTrigger.clearScrollMemory();
+    stA.kill();
+    stB.kill();
+    assert.equal(g.scrollTrigger.getById("sec-a"), undefined);
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

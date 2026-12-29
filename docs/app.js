@@ -1554,6 +1554,60 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 27: Timeline Label Nav (currentLabel/nextLabel/previousLabel) & addPause() (v2.8)
+  // --------------------------------------------------------------------------
+  const d27Ship = document.getElementById("d27-ship");
+  const d27Stat = document.getElementById("d27-stat");
+  if (d27Ship) {
+    let d27PauseCount = 0;
+    const d27Tl = gsap.timeline({ id: "d27-chapters", paused: true });
+    d27Tl.addLabel("launch", 0)
+      .to(d27Ship, { x: 110, rotation: 90, duration: 0.7, ease: "power2.inOut" }, "launch")
+      .addLabel("orbit", 0.7)
+      .addPause("orbit", () => {
+        d27PauseCount++;
+        if (d27Stat) d27Stat.textContent = `addPause @ "orbit" (cue #${d27PauseCount}) · next: "${d27Tl.nextLabel()}"`;
+      })
+      .to(d27Ship, { x: 240, rotation: 270, scale: 1.18, duration: 0.7, ease: "spring.bouncy" }, "orbit")
+      .addLabel("dock", 1.4)
+      .to(d27Ship, { x: 340, rotation: 360, scale: 1, duration: 0.6, ease: "power3.out" }, "dock")
+      .addLabel("complete", 2.0);
+
+    const updateD27Stat = (prefix) => {
+      if (!d27Stat) return;
+      const cur = d27Tl.currentLabel() || "none";
+      const prev = d27Tl.previousLabel() || "—";
+      const next = d27Tl.nextLabel() || "—";
+      d27Stat.textContent = `${prefix} · current: "${cur}" · prev: "${prev}" · next: "${next}"`;
+    };
+    const bPrev = document.getElementById("d27-prev");
+    const bPlay = document.getElementById("d27-play");
+    const bNext = document.getElementById("d27-next");
+    if (bPrev) {
+      bPrev.addEventListener("click", () => {
+        const p = d27Tl.previousLabel();
+        if (p) d27Tl.tweenTo(p, { duration: 0.45, ease: "power2.out", onComplete: () => updateD27Stat("previousLabel()") });
+        else updateD27Stat("At first label");
+      });
+    }
+    if (bPlay) {
+      bPlay.addEventListener("click", () => {
+        if (d27Tl.progress() >= 0.99) d27Tl.restart();
+        else d27Tl.play();
+        updateD27Stat("Playing (pauses at orbit)");
+      });
+    }
+    if (bNext) {
+      bNext.addEventListener("click", () => {
+        const n = d27Tl.nextLabel();
+        if (n) d27Tl.tweenTo(n, { duration: 0.45, ease: "power2.out", onComplete: () => updateD27Stat("nextLabel()") });
+        else updateD27Stat("At final label");
+      });
+    }
+    updateD27Stat("Ready");
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();
