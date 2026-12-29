@@ -105,6 +105,8 @@ uint32_t gsap_scrolltrigger_create(
     st->last_event = GSAP_SCROLL_EV_NONE;
     st->event_mask = 0u;
     st->direction = 1;
+    st->custom_axis = 0u;
+    st->last_custom_pos = 0.0;
     refresh_trigger_geometry(st, reg->last_scroll_y);
 
     if (actions) {
@@ -177,6 +179,112 @@ static void apply_toggle_action(gsap_engine_t *e, const gsap_scrolltrigger_t *st
     }
 }
 
+void gsap_scrolltrigger_set_custom_axis(
+    gsap_scroll_registry_t *reg,
+    uint32_t trigger_id,
+    uint8_t enabled
+) {
+    gsap_scrolltrigger_t *st = resolve_mut(reg, trigger_id);
+    if (!st) return;
+    st->custom_axis = enabled ? 1u : 0u;
+    st->last_custom_pos = 0.0;
+}
+
+static uint32_t update_one_trigger(
+    gsap_engine_t *e,
+    gsap_scrolltrigger_t *st,
+    double scroll_pos,
+    double dy,
+    int8_t dir,
+    double dt
+) {
+    uint8_t old_z = st->zone;
+    uint8_t new_z = zone_of(scroll_pos, st->start_px, st->end_px);
+    st->zone = new_z;
+    st->pin_active = (uint8_t)gsap_v_scroll_pin_active(st->pin_enabled, new_z);
+    if (dy != 0.0) st->direction = dir;
+
+    /* Determine 1 or 2 boundary events (BEFORE->AFTER fires ENTER then LEAVE) */
+    uint8_t ev1 = GSAP_SCROLL_EV_NONE;
+    uint8_t ev2 = GSAP_SCROLL_EV_NONE;
+    if (old_z != new_z) {
+        if (old_z == GSAP_SCROLL_BEFORE && new_z == GSAP_SCROLL_ACTIVE) {
+            ev1 = GSAP_SCROLL_EV_ENTER;
+        } else if (old_z == GSAP_SCROLL_BEFORE && new_z == GSAP_SCROLL_AFTER) {
+            ev1 = GSAP_SCROLL_EV_ENTER;
+            ev2 = GSAP_SCROLL_EV_LEAVE;
+        } else if (old_z == GSAP_SCROLL_ACTIVE && new_z == GSAP_SCROLL_AFTER) {
+            ev1 = GSAP_SCROLL_EV_LEAVE;
+        } else if (old_z == GSAP_SCROLL_AFTER && new_z == GSAP_SCROLL_ACTIVE) {
+            ev1 = GSAP_SCROLL_EV_ENTER_BACK;
+        } else if (old_z == GSAP_SCROLL_AFTER && new_z == GSAP_SCROLL_BEFORE) {
+            ev1 = GSAP_SCROLL_EV_ENTER_BACK;
+            ev2 = GSAP_SCROLL_EV_LEAVE_BACK;
+        } else if (old_z == GSAP_SCROLL_ACTIVE && new_z == GSAP_SCROLL_BEFORE) {
+            ev1 = GSAP_SCROLL_EV_LEAVE_BACK;
+        }
+    }
+
+    uint8_t emask = 0u;
+    if (ev1 != GSAP_SCROLL_EV_NONE) emask |= (uint8_t)(1u << (ev1 - 1u));
+    if (ev2 != GSAP_SCROLL_EV_NONE) emask |= (uint8_t)(1u << (ev2 - 1u));
+    st->event_mask = emask;
+    st->last_event = (ev2 != GSAP_SCROLL_EV_NONE) ? ev2 : ev1;
+
+    double raw_p = safe_progress(scroll_pos, st->start_px, st->end_px, new_z);
+    /* Only apply snap inside ACTIVE zone to preserve ProgressConsistentWithZone (BEFORE=0, AFTER=1) */
+    if (new_z == GSAP_SCROLL_ACTIVE && st->snap_inc > 0.0) {
+        raw_p = gsap_clamp01(gsap_snap_increment(raw_p, st->snap_inc));
+    }
+
+    /* Idle early-out optimization when zone & progress are completely unchanged */
+    if (emask == 0u && st->progress == raw_p &&
+        (st->scrub < 0.0 || st->smooth_progress == raw_p)) {
+        return 0u;
+    }
+    st->progress = raw_p;
+
+    if (st->scrub >= 0.0) {
+        double prev_smooth = st->smooth_progress;
+        if (st->scrub == 0.0) {
+            st->smooth_progress = raw_p;
+        } else if (dt > 0.0) {
+            double alpha = 1.0 - gsap_exp(-dt / st->scrub);
+            st->smooth_progress += (raw_p - st->smooth_progress) * alpha;
+            if (gsap_fabs(raw_p - st->smooth_progress) < 1e-5) {
+                st->smooth_progress = raw_p;
+            }
+        }
+        /* Note: when scrub > 0 and dt == 0, smooth_progress stays unchanged (no instant snap) */
+        if (e && st->anim_handle != GSAP_INVALID_HANDLE &&
+            (st->smooth_progress != prev_smooth || emask != 0u)) {
+            if (st->is_timeline) gsap_timeline_progress(e, st->anim_handle, st->smooth_progress);
+            else gsap_tween_progress(e, st->anim_handle, st->smooth_progress);
+        }
+    } else if (emask != 0u) {
+        if (ev1 != GSAP_SCROLL_EV_NONE) apply_toggle_action(e, st, st->actions[ev1 - 1u]);
+        if (ev2 != GSAP_SCROLL_EV_NONE) apply_toggle_action(e, st, st->actions[ev2 - 1u]);
+    }
+
+    return (emask != 0u) ? 1u : 0u;
+}
+
+uint32_t gsap_scrolltrigger_update_one(
+    gsap_engine_t *e,
+    gsap_scroll_registry_t *reg,
+    uint32_t trigger_id,
+    double scroll_pos,
+    double dt
+) {
+    gsap_scrolltrigger_t *st = resolve_mut(reg, trigger_id);
+    if (!st || !gsap_is_finite(scroll_pos)) return 0u;
+    if (!gsap_is_finite(dt) || dt < 0.0) dt = 0.0;
+    double dy = scroll_pos - st->last_custom_pos;
+    int8_t dir = (dy < 0.0) ? -1 : 1;
+    st->last_custom_pos = scroll_pos;
+    return update_one_trigger(e, st, scroll_pos, dy, dir, dt);
+}
+
 uint32_t gsap_scroll_update_all(
     gsap_engine_t *e,
     gsap_scroll_registry_t *reg,
@@ -195,77 +303,8 @@ uint32_t gsap_scroll_update_all(
 
     for (uint32_t i = 0; i < reg->count; i++) {
         gsap_scrolltrigger_t *st = &reg->triggers[i];
-        if (!st->used) continue;
-
-        uint8_t old_z = st->zone;
-        uint8_t new_z = zone_of(scroll_y, st->start_px, st->end_px);
-        st->zone = new_z;
-        st->pin_active = (uint8_t)gsap_v_scroll_pin_active(st->pin_enabled, new_z);
-        if (dy != 0.0) st->direction = dir;
-
-        /* Determine 1 or 2 boundary events (BEFORE->AFTER fires ENTER then LEAVE) */
-        uint8_t ev1 = GSAP_SCROLL_EV_NONE;
-        uint8_t ev2 = GSAP_SCROLL_EV_NONE;
-        if (old_z != new_z) {
-            if (old_z == GSAP_SCROLL_BEFORE && new_z == GSAP_SCROLL_ACTIVE) {
-                ev1 = GSAP_SCROLL_EV_ENTER;
-            } else if (old_z == GSAP_SCROLL_BEFORE && new_z == GSAP_SCROLL_AFTER) {
-                ev1 = GSAP_SCROLL_EV_ENTER;
-                ev2 = GSAP_SCROLL_EV_LEAVE;
-            } else if (old_z == GSAP_SCROLL_ACTIVE && new_z == GSAP_SCROLL_AFTER) {
-                ev1 = GSAP_SCROLL_EV_LEAVE;
-            } else if (old_z == GSAP_SCROLL_AFTER && new_z == GSAP_SCROLL_ACTIVE) {
-                ev1 = GSAP_SCROLL_EV_ENTER_BACK;
-            } else if (old_z == GSAP_SCROLL_AFTER && new_z == GSAP_SCROLL_BEFORE) {
-                ev1 = GSAP_SCROLL_EV_ENTER_BACK;
-                ev2 = GSAP_SCROLL_EV_LEAVE_BACK;
-            } else if (old_z == GSAP_SCROLL_ACTIVE && new_z == GSAP_SCROLL_BEFORE) {
-                ev1 = GSAP_SCROLL_EV_LEAVE_BACK;
-            }
-        }
-
-        uint8_t emask = 0u;
-        if (ev1 != GSAP_SCROLL_EV_NONE) emask |= (uint8_t)(1u << (ev1 - 1u));
-        if (ev2 != GSAP_SCROLL_EV_NONE) emask |= (uint8_t)(1u << (ev2 - 1u));
-        st->event_mask = emask;
-        st->last_event = (ev2 != GSAP_SCROLL_EV_NONE) ? ev2 : ev1;
-
-        double raw_p = safe_progress(scroll_y, st->start_px, st->end_px, new_z);
-        /* Only apply snap inside ACTIVE zone to preserve ProgressConsistentWithZone (BEFORE=0, AFTER=1) */
-        if (new_z == GSAP_SCROLL_ACTIVE && st->snap_inc > 0.0) {
-            raw_p = gsap_clamp01(gsap_snap_increment(raw_p, st->snap_inc));
-        }
-
-        /* Idle early-out optimization when zone & progress are completely unchanged */
-        if (emask == 0u && st->progress == raw_p &&
-            (st->scrub < 0.0 || st->smooth_progress == raw_p)) {
-            continue;
-        }
-        st->progress = raw_p;
-
-        if (st->scrub >= 0.0) {
-            double prev_smooth = st->smooth_progress;
-            if (st->scrub == 0.0) {
-                st->smooth_progress = raw_p;
-            } else if (dt > 0.0) {
-                double alpha = 1.0 - gsap_exp(-dt / st->scrub);
-                st->smooth_progress += (raw_p - st->smooth_progress) * alpha;
-                if (gsap_fabs(raw_p - st->smooth_progress) < 1e-5) {
-                    st->smooth_progress = raw_p;
-                }
-            }
-            /* Note: when scrub > 0 and dt == 0, smooth_progress stays unchanged (no instant snap) */
-            if (e && st->anim_handle != GSAP_INVALID_HANDLE &&
-                (st->smooth_progress != prev_smooth || emask != 0u)) {
-                if (st->is_timeline) gsap_timeline_progress(e, st->anim_handle, st->smooth_progress);
-                else gsap_tween_progress(e, st->anim_handle, st->smooth_progress);
-            }
-        } else if (emask != 0u) {
-            if (ev1 != GSAP_SCROLL_EV_NONE) apply_toggle_action(e, st, st->actions[ev1 - 1u]);
-            if (ev2 != GSAP_SCROLL_EV_NONE) apply_toggle_action(e, st, st->actions[ev2 - 1u]);
-        }
-
-        if (emask != 0u) events_fired++;
+        if (!st->used || st->custom_axis) continue;
+        events_fired += update_one_trigger(e, st, scroll_y, dy, dir, dt);
     }
     return events_fired;
 }

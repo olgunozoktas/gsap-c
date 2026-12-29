@@ -19,9 +19,9 @@ PUBLIC_HDRS = include/gsap.h include/gsap_types.h include/gsap_host.h include/gs
               include/gsap_math.h include/gsap_ease.h include/gsap_plugins.h \
               include/gsap_morphsvg.h include/gsap_scrolltrigger.h include/gsap_extended.h
 
-.PHONY: all wasm simd native-lib test test-host test-c23 asan install docs check-supply-chain deploy-pages clean
+.PHONY: all wasm simd sync-bundle native-lib test test-host test-c23 asan install docs check-supply-chain deploy-pages clean
 
-all: wasm simd native-lib test test-host
+all: wasm simd sync-bundle native-lib test test-host
 
 dist/gsap.wasm: $(SRCS) src/gsap_wasm.c include/*.h
 	@mkdir -p dist
@@ -35,8 +35,12 @@ dist/gsap-simd.wasm: $(SRCS) src/gsap_wasm.c include/*.h
 	@chmod 0644 dist/gsap-simd.wasm
 	@ls -lh dist/gsap-simd.wasm
 
+dist/gsap-wasm-inline.js: dist/gsap.wasm dist/gsap-simd.wasm scripts/gen-sync-wasm.py
+	python3 scripts/gen-sync-wasm.py
+
 wasm: dist/gsap.wasm
 simd: dist/gsap-simd.wasm
+sync-bundle: dist/gsap-wasm-inline.js
 
 dist/libgsap.a: $(HOST_SRCS) include/*.h
 	@mkdir -p dist/obj

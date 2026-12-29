@@ -34,6 +34,7 @@
     <option value="compositor" selected>Transform + Opacity (uniform compositor)</option>
     <option value="staggered">Transform + Opacity (staggered heterogeneous)</option>
     <option value="layout">Width + Height (layout-triggering 8px -> 42px)</option>
+    <option value="complex_css">Complex CSS (filter + clipPath + boxShadow + --var)</option>
   </select>
   <button id="btnRun" type="button">Run Isolated Comparison</button>
 </div>
@@ -82,11 +83,26 @@ async function runBenchmark() {
   const mode = document.getElementById("selMode").value;
   const frames = 60;
   const dt = 1 / 60;
+  const complexFrom = {
+    filter: "blur(0px) brightness(1)",
+    clipPath: "inset(0% 0% 0% 0% round 0px)",
+    boxShadow: "0px 0px 0px rgba(0,0,0,0)",
+    "--glow": 0,
+  };
   const vars = mode === "compositor"
     ? { x: 360, y: 40, rotation: 180, opacity: 0.3, duration: 1.0, ease: "power2.out" }
     : mode === "staggered"
       ? { x: 360, y: 40, rotation: 180, opacity: 0.3, duration: 0.5, ease: "power2.out", stagger: { amount: 0.5, from: "start" } }
-      : { width: 42, height: 24, duration: 1.0, ease: "power2.out" };
+      : mode === "complex_css"
+        ? {
+            filter: "blur(8px) brightness(1.4)",
+            clipPath: "inset(10% 20% 30% 40% round 12px)",
+            boxShadow: "0px 12px 24px rgba(34,211,238,0.5)",
+            "--glow": 1,
+            duration: 1.0,
+            ease: "power2.out",
+          }
+        : { width: 42, height: 24, duration: 1.0, ease: "power2.out" };
 
   // 1. Official GSAP (isolated run)
   const elsA = buildArena(document.getElementById("arenaA"), count);
@@ -95,7 +111,9 @@ async function runBenchmark() {
   window.gsap.globalTimeline.clear();
   const twA = mode === "layout"
     ? window.gsap.fromTo(elsA, { width: 8, height: 8 }, vars)
-    : window.gsap.to(elsA, vars);
+    : mode === "complex_css"
+      ? window.gsap.fromTo(elsA, complexFrom, vars)
+      : window.gsap.to(elsA, vars);
   const fA = [];
   const tA0 = performance.now();
   for (let f = 1; f <= frames; f++) {
@@ -109,15 +127,20 @@ async function runBenchmark() {
   // 2. GSAP-C SIMD128 (isolated run; exact same 8px -> 42px start in layout mode)
   const elsB = buildArena(document.getElementById("arenaB"), count);
   const g = await createFullGsap(simdMod, { maxTargets: count + 32, maxTweens: count + 32 });
-  const grp = g.registerDOMGroup(elsB);
-  if (mode === "layout") {
-    for (let i = 0; i < count; i++) {
-      g._w.wasm_target_set(grp.firstTarget + i, 11, 8);
-      g._w.wasm_target_set(grp.firstTarget + i, 12, 8);
+  let grp = null;
+  if (mode === "complex_css") {
+    g.fromTo(elsB, complexFrom, vars);
+  } else {
+    grp = g.registerDOMGroup(elsB);
+    if (mode === "layout") {
+      for (let i = 0; i < count; i++) {
+        g._w.wasm_target_set(grp.firstTarget + i, 11, 8);
+        g._w.wasm_target_set(grp.firstTarget + i, 12, 8);
+      }
+      g._w.wasm_clear_frame_buffers();
     }
-    g._w.wasm_clear_frame_buffers();
+    grp.to(vars);
   }
-  grp.to(vars);
   const fB = [];
   const tB0 = performance.now();
   for (let f = 1; f <= frames; f++) {
@@ -133,6 +156,12 @@ async function runBenchmark() {
     if (mode === "layout") {
       if (Math.abs(parseFloat(elsA[i].style.width) - parseFloat(elsB[i].style.width)) > 0.05 ||
           Math.abs(parseFloat(elsA[i].style.height) - parseFloat(elsB[i].style.height)) > 0.05) {
+        mismatchCount++;
+      }
+    } else if (mode === "complex_css") {
+      const gA = parseFloat(elsA[i].style.getPropertyValue("--glow"));
+      const gB = parseFloat(elsB[i].style.getPropertyValue("--glow"));
+      if (Math.abs(gA - gB) > 1e-3 || !elsB[i].style.filter.includes("blur(8px)") || !elsB[i].style.clipPath.includes("12px")) {
         mismatchCount++;
       }
     } else {

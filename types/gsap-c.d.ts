@@ -159,24 +159,41 @@ export interface TargetGroup {
 
 export interface ScrollTriggerConfig {
     trigger?: unknown;
+    endTrigger?: unknown;
+    scroller?: unknown;
+    horizontal?: boolean;
+    containerAnimation?: TweenHandle | TimelineHandle;
+    container?: unknown;
+    containerTravel?: number;
     animation?: TweenHandle | TimelineHandle;
-    start?: number | string;
-    end?: number | string;
+    start?: number | string | (() => number | string);
+    end?: number | string | (() => number | string);
     scrub?: boolean | number;
+    snap?: number;
     pin?: boolean | unknown;
+    pinSpacing?: boolean;
+    pinType?: "fixed" | "transform";
+    refreshPriority?: number;
+    invalidateOnRefresh?: boolean;
     toggleActions?: string;
     onEnter?: (self: ScrollTriggerHandle) => void;
     onLeave?: (self: ScrollTriggerHandle) => void;
     onEnterBack?: (self: ScrollTriggerHandle) => void;
     onLeaveBack?: (self: ScrollTriggerHandle) => void;
     onUpdate?: (self: ScrollTriggerHandle) => void;
+    onRefresh?: (self: ScrollTriggerHandle) => void;
 }
 
 export interface ScrollTriggerHandle {
     readonly id: number;
+    readonly start: number;
+    readonly end: number;
     readonly progress: number;
     readonly isActive: boolean;
+    readonly pinActive: boolean;
     readonly direction: number;
+    readonly spacer: unknown;
+    refresh(): void;
     kill(): void;
 }
 
@@ -249,12 +266,24 @@ export interface GsapEngine {
     };
 }
 
+export type GsapFullInstance = GsapEngine;
+
 export function createGsapWasm(
     wasmBytesOrModuleOrUrl: WebAssembly.Module | ArrayBuffer | ArrayBufferView | string,
     config?: GsapConfig
 ): Promise<GsapEngine>;
 
+export function createGsapWasmSync(
+    wasmBytesOrModule: WebAssembly.Module | ArrayBuffer | ArrayBufferView,
+    config?: GsapConfig
+): GsapEngine;
+
 export function createFullGsap(
     wasmBytesOrModuleOrUrl: WebAssembly.Module | ArrayBuffer | ArrayBufferView | string,
     config?: GsapConfig
 ): Promise<GsapEngine>;
+
+export function createFullGsapSync(
+    wasmBytesOrModule: WebAssembly.Module | ArrayBuffer | ArrayBufferView,
+    config?: GsapConfig
+): GsapEngine;

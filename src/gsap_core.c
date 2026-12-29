@@ -206,6 +206,7 @@ void gsap_engine_reset(gsap_engine_t *e) {
     e->bulk_batch_count   = 0;
     e->bulk_double_cursor = 0;
     e->bulk_kill_cursor   = 0;
+    e->last_bulk_handle   = 0;
     e->in_tick            = 0;
     e->tick_i             = 0;
 
@@ -214,6 +215,11 @@ void gsap_engine_reset(gsap_engine_t *e) {
 
     for (uint32_t i = 0; i < GSAP_MAX_BULK_BATCHES; i++) {
         e->bulk_batches[i].active = 0u;
+        e->bulk_batches[i].paused = 0u;
+        e->bulk_batches[i].reversed = 0u;
+        e->bulk_batches[i].gen = 0u;
+        e->bulk_batches[i].time_scale = 1.0;
+        e->bulk_batches[i].local_time = 0.0;
     }
 
     uint32_t bitset_words = gsap_v_bitset_words_needed(e->max_targets);
@@ -1063,8 +1069,10 @@ uint32_t gsap_to_bulk(
     const gsap_stagger_t *stagger
 ) {
     if (!e || !prop_ids || !to_vals || count == 0u || prop_count == 0u || prop_count > GSAP_PROP_COUNT) {
+        if (e) e->last_bulk_handle = 0u;
         return 0u;
     }
+    e->last_bulk_handle = 0u;
     if (first_target >= e->max_targets || count > e->max_targets - first_target) {
         return 0u;
     }
@@ -1124,6 +1132,13 @@ uint32_t gsap_to_bulk(
         bb->inited = (base_delay <= 0.0) ? 1u : 0u;
         bb->max_delay = 0.0;
         bb->prev_raw = -1.0;
+        bb->time_scale = 1.0;
+        bb->local_time = -base_delay;
+        bb->paused = 0u;
+        bb->reversed = 0u;
+        bb->gen = (bb->gen + 1u) & 0x00FFFFFFu;
+        if (bb->gen == 0u) bb->gen = 1u;
+        e->last_bulk_handle = (bb->gen << 8) | (bslot + 1u);
 
         for (uint32_t p = 0; p < prop_count; p++) {
             uint32_t pid = prop_ids[p];
@@ -2037,26 +2052,14 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
     }
 }
 
-/* Vectorized SoA Bulk Batch Stepper (SIMD128, zero bulk_changes, staggered tiled path!) */
-static void step_bulk_batches(gsap_engine_t *e, double root_time) {
-    if (e->bulk_batch_count == 0u) return;
+/* Evaluate one vectorized SoA bulk batch at elapsed time `raw` >= 0. Returns 1 if completed. */
+static int eval_one_bulk_batch(gsap_engine_t *e, gsap_bulk_batch_t *bb, double raw) {
     const uint32_t stride = e->max_targets;
     double *const chans = e->channels;
     const double TINY = 1e-9;
-    uint32_t any_still_active = 0u;
 
-    for (uint32_t b = 0; b < e->bulk_batch_count; b++) {
-        gsap_bulk_batch_t *bb = &e->bulk_batches[b];
-        if (!bb->active) continue;
-
-        double raw = root_time - bb->start_time;
-        if (raw < 0.0) {
-            any_still_active = 1u;
-            continue;
-        }
-
-        uint32_t cnt = bb->count;
-        uint32_t first = bb->first_target;
+    uint32_t cnt = bb->count;
+    uint32_t first = bb->first_target;
 
         /* Lazy start capture if delayed */
         if (!bb->inited) {
@@ -2380,8 +2383,36 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
             done = all_done;
         }
         bb->prev_raw = raw;
+        return done;
+}
 
-        if (done) {
+static void step_bulk_batches(gsap_engine_t *e, double root_dt) {
+    if (e->bulk_batch_count == 0u) return;
+    uint32_t any_still_active = 0u;
+
+    for (uint32_t b = 0; b < e->bulk_batch_count; b++) {
+        gsap_bulk_batch_t *bb = &e->bulk_batches[b];
+        if (!bb->active) continue;
+        if (bb->paused) {
+            any_still_active = 1u;
+            continue;
+        }
+        double dir = bb->reversed ? -1.0 : 1.0;
+        bb->local_time += root_dt * bb->time_scale * dir;
+        if (bb->reversed && bb->local_time <= 0.0) {
+            bb->local_time = 0.0;
+            bb->prev_raw = -1.0;
+            (void)eval_one_bulk_batch(e, bb, 0.0);
+            bb->paused = 1u;
+            any_still_active = 1u;
+            continue;
+        }
+        if (bb->local_time < 0.0) {
+            any_still_active = 1u;
+            continue;
+        }
+        int done = eval_one_bulk_batch(e, bb, bb->local_time);
+        if (done && !bb->reversed) {
             bb->active = 0u;
             bb->active_targets = 0u;
         } else {
@@ -2397,6 +2428,102 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
     }
 }
 
+static gsap_bulk_batch_t *resolve_bulk_batch(gsap_engine_t *e, uint32_t bh) {
+    if (!e || bh == 0u) return NULL;
+    uint32_t slot_p1 = bh & 0xFFu;
+    if (slot_p1 == 0u || slot_p1 > GSAP_MAX_BULK_BATCHES) return NULL;
+    gsap_bulk_batch_t *bb = &e->bulk_batches[slot_p1 - 1u];
+    if (!bb->active || bb->gen != (bh >> 8)) return NULL;
+    return bb;
+}
+
+uint32_t gsap_last_bulk_handle(const gsap_engine_t *e) {
+    return e ? e->last_bulk_handle : 0u;
+}
+
+void gsap_bulk_pause(gsap_engine_t *e, uint32_t bh) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (bb) bb->paused = 1u;
+}
+
+void gsap_bulk_play(gsap_engine_t *e, uint32_t bh) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (bb) { bb->paused = 0u; bb->reversed = 0u; }
+}
+
+void gsap_bulk_resume(gsap_engine_t *e, uint32_t bh) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (bb) bb->paused = 0u;
+}
+
+void gsap_bulk_reverse(gsap_engine_t *e, uint32_t bh) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (bb) { bb->reversed = 1u; bb->paused = 0u; }
+}
+
+void gsap_bulk_restart(gsap_engine_t *e, uint32_t bh) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (!bb) return;
+    bb->local_time = 0.0;
+    bb->prev_raw = -1.0;
+    bb->paused = 0u;
+    bb->reversed = 0u;
+    (void)eval_one_bulk_batch(e, bb, 0.0);
+}
+
+void gsap_bulk_seek(gsap_engine_t *e, uint32_t bh, double time_sec) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (!bb || !gsap_is_finite(time_sec)) return;
+    double t = (time_sec < 0.0) ? 0.0 : time_sec;
+    bb->local_time = t;
+    bb->prev_raw = -1.0;
+    (void)eval_one_bulk_batch(e, bb, t);
+}
+
+void gsap_bulk_progress(gsap_engine_t *e, uint32_t bh, double p) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (!bb || !gsap_is_finite(p)) return;
+    double pc = gsap_clamp01(p);
+    double total = bb->duration + (bb->has_stagger ? bb->max_delay : 0.0);
+    double t = pc * total;
+    bb->local_time = t;
+    bb->prev_raw = -1.0;
+    (void)eval_one_bulk_batch(e, bb, t);
+}
+
+double gsap_bulk_get_progress(const gsap_engine_t *e, uint32_t bh) {
+    if (!e || bh == 0u) return 0.0;
+    uint32_t slot_p1 = bh & 0xFFu;
+    if (slot_p1 == 0u || slot_p1 > GSAP_MAX_BULK_BATCHES) return 0.0;
+    const gsap_bulk_batch_t *bb = &e->bulk_batches[slot_p1 - 1u];
+    if (!bb->active || bb->gen != (bh >> 8)) return 1.0;
+    double total = bb->duration + (bb->has_stagger ? bb->max_delay : 0.0);
+    if (total <= 0.0) return 1.0;
+    return gsap_clamp01(bb->local_time / total);
+}
+
+void gsap_bulk_set_timescale(gsap_engine_t *e, uint32_t bh, double ts) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (bb && gsap_is_finite(ts) && ts > 0.0) bb->time_scale = ts;
+}
+
+double gsap_bulk_get_timescale(const gsap_engine_t *e, uint32_t bh) {
+    if (!e || bh == 0u) return 1.0;
+    uint32_t slot_p1 = bh & 0xFFu;
+    if (slot_p1 == 0u || slot_p1 > GSAP_MAX_BULK_BATCHES) return 1.0;
+    const gsap_bulk_batch_t *bb = &e->bulk_batches[slot_p1 - 1u];
+    if (!bb->active || bb->gen != (bh >> 8)) return 1.0;
+    return bb->time_scale;
+}
+
+void gsap_bulk_kill(gsap_engine_t *e, uint32_t bh) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (!bb) return;
+    bb->active = 0u;
+    bb->active_targets = 0u;
+    bb->paused = 0u;
+}
+
 uint32_t gsap_tick(gsap_engine_t *e, double dt) {
     if (!e || !gsap_is_finite(dt) || dt < 0.0 || dt > 1e6) return 0u;
 
@@ -2405,8 +2532,10 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
 
     /* Advance root timeline */
     gsap_timeline_t *root = &e->timelines[0];
+    double root_dt = 0.0;
     if (root->state == GSAP_STATE_ACTIVE) {
-        root->raw_time += dt * root->time_scale;
+        root_dt = dt * root->time_scale;
+        root->raw_time += root_dt;
         root->local_time = root->raw_time;
     }
 
@@ -2416,7 +2545,7 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
 
     const double root_time = root->local_time;
     if (e->bulk_batch_count > 0u) {
-        step_bulk_batches(e, root_time);
+        step_bulk_batches(e, root_dt);
     }
     const uint32_t stride = e->max_targets;
     double *const chans = e->channels;

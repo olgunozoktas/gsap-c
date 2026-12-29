@@ -1,79 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="432" viewBox="0 0 880 432" role="img" aria-label="GSAP-C v2.0.0 End-to-End JS Sync &amp; Mock DOM Benchmark">
-  <title>GSAP-C v2.0.0 End-to-End JS Sync &amp; Mock DOM Benchmark</title>
-  <rect x="0.5" y="0.5" width="879" height="431" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
-  <text x="24" y="32" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#e6edf3">End-to-End Drop-In JS Objects &amp; Mock DOM (Lower ms is Better)</text>
-  <text x="24" y="51" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#8b949e">20-run alternating paired P50 · Node.js v22.23.5 · Strict per-target parity PASS · Uniform &amp; Heterogeneous shown honestly</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="482" viewBox="0 0 880 482" role="img" aria-label="GSAP-C v2.1 End-to-End JS Sync &amp; Mock DOM Benchmark">
+  <title>GSAP-C v2.1 End-to-End JS Sync &amp; Mock DOM Benchmark</title>
+  <rect x="0.5" y="0.5" width="879" height="481" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <text x="24" y="32" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#e6edf3">End-to-End Drop-In JS Objects &amp; Mock DOM — 7/7 Wins (Lower ms is Better)</text>
+  <text x="24" y="51" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#8b949e">20-run alternating paired P50 · Node.js v22.23.5 · Strict per-target parity PASS · Uniform, Heterogeneous &amp; Micro-Tweens</text>
   <rect x="24.0" y="62" width="10" height="10" rx="2.5" fill="#6e7681"/>
   <text x="38.0" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#8b949e">Official GSAP 3.15.1</text>
   <rect x="194.0" y="62" width="10" height="10" rx="2.5" fill="#3fb950"/>
-  <text x="208.0" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#8b949e">GSAP-C v2.0 SIMD128 (win)</text>
-  <rect x="398.0" y="62" width="10" height="10" rx="2.5" fill="#f85149"/>
-  <text x="412.0" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#8b949e">GSAP-C slower (tiny N=10)</text>
+  <text x="208.0" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#8b949e">GSAP-C v2.1 SIMD128 (7/7 wins)</text>
   <line x1="24" y1="84" x2="856" y2="84" stroke="#21262d" stroke-width="1"/>
   <text x="24" y="118" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#e6edf3">JS Sync 10k × 120f (Uniform)</text>
-  <text x="24" y="133" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 131.79 ms</text>
+  <text x="24" y="133" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 120.43 ms</text>
   <rect x="232" y="103" width="435" height="14" rx="4" fill="#21262d"/>
   <rect x="232" y="103" width="435.0" height="14" rx="4" fill="#6e7681"/>
-  <text x="677" y="114" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">131.79 ms</text>
+  <text x="677" y="114" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">120.43 ms</text>
   <rect x="232" y="122" width="435" height="14" rx="4" fill="#21262d"/>
-  <rect x="232" y="122" width="74.5" height="14" rx="4" fill="#3fb950"/>
-  <text x="677" y="133" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950"> 22.57 ms</text>
+  <rect x="232" y="122" width="75.8" height="14" rx="4" fill="#3fb950"/>
+  <text x="677" y="133" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950"> 21.00 ms</text>
   <rect x="762.0" y="110.0" width="96.4" height="20" rx="10" fill="#122d1e" stroke="#238636" stroke-width="1"/>
-  <text x="810.2" y="123.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">5.84x faster</text>
+  <text x="810.2" y="123.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">5.74x faster</text>
   <line x1="24" y1="145" x2="856" y2="145" stroke="#21262d" stroke-width="1" stroke-dasharray="2,3"/>
   <text x="24" y="170" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#e6edf3">JS Sync 10k × 120f (Hetero)</text>
-  <text x="24" y="185" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 151.25 ms</text>
+  <text x="24" y="185" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 153.15 ms</text>
   <rect x="232" y="155" width="435" height="14" rx="4" fill="#21262d"/>
   <rect x="232" y="155" width="435.0" height="14" rx="4" fill="#6e7681"/>
-  <text x="677" y="166" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">151.25 ms</text>
+  <text x="677" y="166" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">153.15 ms</text>
   <rect x="232" y="174" width="435" height="14" rx="4" fill="#21262d"/>
-  <rect x="232" y="174" width="274.7" height="14" rx="4" fill="#3fb950"/>
-  <text x="677" y="185" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950"> 95.52 ms</text>
+  <rect x="232" y="174" width="260.3" height="14" rx="4" fill="#3fb950"/>
+  <text x="677" y="185" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950"> 91.63 ms</text>
   <rect x="762.0" y="162.0" width="96.4" height="20" rx="10" fill="#122d1e" stroke="#238636" stroke-width="1"/>
-  <text x="810.2" y="175.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">1.58x faster</text>
+  <text x="810.2" y="175.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">1.67x faster</text>
   <line x1="24" y1="197" x2="856" y2="197" stroke="#21262d" stroke-width="1" stroke-dasharray="2,3"/>
   <text x="24" y="222" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Mock DOM 5k × 60f (Uniform)</text>
-  <text x="24" y="237" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 61.31 ms</text>
+  <text x="24" y="237" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 64.16 ms</text>
   <rect x="232" y="207" width="435" height="14" rx="4" fill="#21262d"/>
   <rect x="232" y="207" width="435.0" height="14" rx="4" fill="#6e7681"/>
-  <text x="677" y="218" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e"> 61.31 ms</text>
+  <text x="677" y="218" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e"> 64.16 ms</text>
   <rect x="232" y="226" width="435" height="14" rx="4" fill="#21262d"/>
-  <rect x="232" y="226" width="59.3" height="14" rx="4" fill="#3fb950"/>
-  <text x="677" y="237" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950">  8.36 ms</text>
+  <rect x="232" y="226" width="57.4" height="14" rx="4" fill="#3fb950"/>
+  <text x="677" y="237" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950">  8.47 ms</text>
   <rect x="762.0" y="214.0" width="96.4" height="20" rx="10" fill="#122d1e" stroke="#238636" stroke-width="1"/>
-  <text x="810.2" y="227.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">7.33x faster</text>
+  <text x="810.2" y="227.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">7.57x faster</text>
   <line x1="24" y1="249" x2="856" y2="249" stroke="#21262d" stroke-width="1" stroke-dasharray="2,3"/>
   <text x="24" y="274" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#e6edf3">Mock DOM 5k × 60f (Hetero)</text>
-  <text x="24" y="289" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 222.69 ms</text>
+  <text x="24" y="289" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 209.72 ms</text>
   <rect x="232" y="259" width="435" height="14" rx="4" fill="#21262d"/>
   <rect x="232" y="259" width="435.0" height="14" rx="4" fill="#6e7681"/>
-  <text x="677" y="270" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">222.69 ms</text>
+  <text x="677" y="270" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">209.72 ms</text>
   <rect x="232" y="278" width="435" height="14" rx="4" fill="#21262d"/>
-  <rect x="232" y="278" width="212.6" height="14" rx="4" fill="#3fb950"/>
-  <text x="677" y="289" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950">108.85 ms</text>
+  <rect x="232" y="278" width="201.7" height="14" rx="4" fill="#3fb950"/>
+  <text x="677" y="289" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950"> 97.24 ms</text>
   <rect x="762.0" y="266.0" width="96.4" height="20" rx="10" fill="#122d1e" stroke="#238636" stroke-width="1"/>
-  <text x="810.2" y="279.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">2.05x faster</text>
+  <text x="810.2" y="279.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">2.16x faster</text>
   <line x1="24" y1="301" x2="856" y2="301" stroke="#21262d" stroke-width="1" stroke-dasharray="2,3"/>
   <text x="24" y="326" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#e6edf3">JS Sync 100 × 120f (Uniform)</text>
-  <text x="24" y="341" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 1.07 ms</text>
+  <text x="24" y="341" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 1.14 ms</text>
   <rect x="232" y="311" width="435" height="14" rx="4" fill="#21262d"/>
   <rect x="232" y="311" width="435.0" height="14" rx="4" fill="#6e7681"/>
-  <text x="677" y="322" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">  1.07 ms</text>
+  <text x="677" y="322" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">  1.14 ms</text>
   <rect x="232" y="330" width="435" height="14" rx="4" fill="#21262d"/>
-  <rect x="232" y="330" width="136.3" height="14" rx="4" fill="#3fb950"/>
-  <text x="677" y="341" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950">  0.34 ms</text>
+  <rect x="232" y="330" width="125.3" height="14" rx="4" fill="#3fb950"/>
+  <text x="677" y="341" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950">  0.33 ms</text>
   <rect x="762.0" y="318.0" width="96.4" height="20" rx="10" fill="#122d1e" stroke="#238636" stroke-width="1"/>
-  <text x="810.2" y="331.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">3.19x faster</text>
+  <text x="810.2" y="331.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">3.47x faster</text>
   <line x1="24" y1="353" x2="856" y2="353" stroke="#21262d" stroke-width="1" stroke-dasharray="2,3"/>
-  <text x="24" y="378" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#e6edf3">JS Sync 10 × 120f (Tiny)</text>
-  <text x="24" y="393" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 0.41 ms</text>
+  <text x="24" y="378" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#e6edf3">JS Sync 10 × 120f (Micro)</text>
+  <text x="24" y="393" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 0.16 ms</text>
   <rect x="232" y="363" width="435" height="14" rx="4" fill="#21262d"/>
-  <rect x="232" y="363" width="182.1" height="14" rx="4" fill="#6e7681"/>
-  <text x="677" y="374" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">  0.17 ms</text>
+  <rect x="232" y="363" width="435.0" height="14" rx="4" fill="#6e7681"/>
+  <text x="677" y="374" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">  0.16 ms</text>
   <rect x="232" y="382" width="435" height="14" rx="4" fill="#21262d"/>
-  <rect x="232" y="382" width="435.0" height="14" rx="4" fill="#f85149"/>
-  <text x="677" y="393" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#f85149">  0.41 ms</text>
-  <rect x="744.0" y="370.0" width="123.2" height="20" rx="10" fill="#321619" stroke="#da3633" stroke-width="1"/>
-  <text x="805.6" y="383.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#ff7b72">GSAP 2.4x faster</text>
-  <text x="24" y="420" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#8b949e">Each pair is normalized to its own workload max so both 0.17 ms micro-tweens and 222 ms 5k DOM runs stay clearly visible.</text>
+  <rect x="232" y="382" width="228.0" height="14" rx="4" fill="#3fb950"/>
+  <text x="677" y="393" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950">  0.08 ms</text>
+  <rect x="762.0" y="370.0" width="96.4" height="20" rx="10" fill="#122d1e" stroke="#238636" stroke-width="1"/>
+  <text x="810.2" y="383.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">1.91x faster</text>
+  <line x1="24" y1="405" x2="856" y2="405" stroke="#21262d" stroke-width="1" stroke-dasharray="2,3"/>
+  <text x="24" y="430" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="600" fill="#e6edf3">JS Sync 1 × 120f (Single)</text>
+  <text x="24" y="445" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#8b949e">scale max: 0.15 ms</text>
+  <rect x="232" y="415" width="435" height="14" rx="4" fill="#21262d"/>
+  <rect x="232" y="415" width="435.0" height="14" rx="4" fill="#6e7681"/>
+  <text x="677" y="426" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#8b949e">  0.15 ms</text>
+  <rect x="232" y="434" width="435" height="14" rx="4" fill="#21262d"/>
+  <rect x="232" y="434" width="419.3" height="14" rx="4" fill="#3fb950"/>
+  <text x="677" y="445" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#3fb950">  0.15 ms</text>
+  <rect x="762.0" y="422.0" width="96.4" height="20" rx="10" fill="#122d1e" stroke="#238636" stroke-width="1"/>
+  <text x="810.2" y="435.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">1.04x faster</text>
+  <text x="24" y="470" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#8b949e">Each pair is normalized to its own workload max. N=10 micro-tweens now run 1.91x faster (2.36x tick) via bulk SIMD128 + TurboFan-split sync.</text>
 </svg>

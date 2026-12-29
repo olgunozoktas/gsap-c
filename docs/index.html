@@ -940,49 +940,51 @@ gsap.code.focusLines(codeEl, [3, 4, 5], { duration: 0.35, dimOpacity: 0.3 });</c
           </div>
           <div class="bench-row">
             <span>20k 2D Grid Stagger (elastic.out)</span>
-            <div class="bench-track"><div class="bench-fill secondary" style="width: 71%"></div></div>
-            <span class="num speed-good">75.99&times;</span>
+            <div class="bench-track"><div class="bench-fill secondary" style="width: 74%"></div></div>
+            <span class="num speed-good">74.37&times;</span>
           </div>
           <div class="bench-row">
             <span>50k Bulk SoA (heterogeneous)</span>
-            <div class="bench-track"><div class="bench-fill" style="width: 44%"></div></div>
-            <span class="num speed-good">47.1&times;</span>
+            <div class="bench-track"><div class="bench-fill" style="width: 54%"></div></div>
+            <span class="num speed-good">54.0&times;</span>
           </div>
           <div class="bench-row">
             <span>Mock DOM Batcher 5k (uniform)</span>
-            <div class="bench-track"><div class="bench-fill secondary" style="width: 14%"></div></div>
-            <span class="num speed-good">7.33&times;</span>
+            <div class="bench-track"><div class="bench-fill secondary" style="width: 16%"></div></div>
+            <span class="num speed-good">7.57&times;</span>
           </div>
           <div class="bench-row">
             <span>Drop-In JS Sync 10k (uniform)</span>
-            <div class="bench-track"><div class="bench-fill" style="width: 12%"></div></div>
-            <span class="num speed-good">5.84&times;</span>
+            <div class="bench-track"><div class="bench-fill" style="width: 13%"></div></div>
+            <span class="num speed-good">5.74&times;</span>
           </div>
           <div class="bench-row">
-            <span>Real Chrome 1k DOM (staggered)</span>
-            <div class="bench-track"><div class="bench-fill secondary" style="width: 9%"></div></div>
-            <span class="num speed-good">3.74&times;</span>
+            <span>Real Chrome 1k DOM (staggered / complex CSS)</span>
+            <div class="bench-track"><div class="bench-fill secondary" style="width: 10%"></div></div>
+            <span class="num speed-good">3.71&times; / 1.63&times;</span>
           </div>
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.0.0</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
+              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.1</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
             </thead>
             <tbody>
-              <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, uniform)</td><td class="num">743.06 ms</td><td class="num">6.59 ms (SIMD)</td><td class="num speed-good">107.3&times;</td><td class="num">2.21&times; vs JS-TA loop (<code>.fill()</code> 5.54 ms); 2.39e-7</td></tr>
-              <tr><td>Bulk SoA 50k &times; 120f (<code>elastic.out</code>, uniform)</td><td class="num">724.99 ms</td><td class="num">6.62 ms (SIMD)</td><td class="num speed-good">104.2&times;</td><td class="num">2.15&times; vs JS-TA loop (<code>.fill()</code> 5.42 ms); 2.42e-7</td></tr>
-              <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, heterogeneous)</td><td class="num">869.33 ms</td><td class="num">14.35 ms (Scalar) / 18.08 ms (SIMD)</td><td class="num speed-good">47.1&times;</td><td class="num">2.80&times; vs hetero JS-TA (40.17 ms); 3.25e-7</td></tr>
-              <tr><td>2D Grid Stagger 100&times;200 (20k &times; 120f, <code>elastic.out</code>)</td><td class="num">2,762.58 ms</td><td class="num">36.35 ms (SIMD)</td><td class="num speed-good">75.99&times;</td><td class="num">Oracle PASS (atol=1e-4, rtol=1e-5)</td></tr>
-              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10k &times; 120f (uniform)</td><td class="num">131.79 ms</td><td class="num">22.57 ms</td><td class="num speed-good">5.84&times;</td><td class="num">6.87&times; tick; <code>_numBox</code> zero GC churn</td></tr>
-              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10k &times; 120f (heterogeneous)</td><td class="num">151.25 ms</td><td class="num">95.52 ms</td><td class="num speed-good">1.58&times;</td><td class="num">1.62&times; tick; all 10k targets unique</td></tr>
-              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10 &times; 120f (tiny)</td><td class="num">0.17 ms</td><td class="num">0.41 ms</td><td class="num">0.42&times;</td><td class="num">GSAP wins on tiny 10-target micro-tweens</td></tr>
-              <tr><td>Mock DOM Batcher 5k &times; 60f (uniform / hetero)</td><td class="num">61.31 / 222.69 ms</td><td class="num">8.36 / 108.85 ms</td><td class="num speed-good">7.33&times; / 2.05&times;</td><td class="num">Exact per-element DOM string match</td></tr>
-              <tr><td>Real Chrome 1,000 DOM (uniform compositor)</td><td class="num">104.80 ms (P95 1.87)</td><td class="num">37.41 ms (P95 0.78)</td><td class="num speed-good">2.80&times;</td><td class="num">P95 -58.3%, P99 1.27 vs 32.36 ms; PASS</td></tr>
-              <tr><td>Real Chrome 1,000 DOM (staggered hetero)</td><td class="num">143.63 ms (P95 4.80)</td><td class="num">38.44 ms (P95 1.07)</td><td class="num speed-good">3.74&times;</td><td class="num">P95 -77.6%; 100% element parity PASS</td></tr>
-              <tr><td>Real Chrome 1,000 DOM (layout <code>width/height</code>)</td><td class="num">31.87 ms (P95 0.49)</td><td class="num">18.95 ms (P95 0.34)</td><td class="num speed-good">1.68&times;</td><td class="num">P95 -28.9%; aligned 8px &rarr; 42px; PASS</td></tr>
-              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f / C23 GPUI Host (1k)</td><td class="num">743.06 ms</td><td class="num">5.21 ms / P95 0.0744 ms</td><td class="num speed-good">1.79% @ 240 Hz</td><td class="num">0 layout passes, 0 steady-state allocs</td></tr>
+              <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, uniform)</td><td class="num">626.55 ms</td><td class="num">6.32 ms (SIMD)</td><td class="num speed-good">93.9&times;</td><td class="num">2.12&times; vs JS-TA loop (<code>.fill()</code> 5.06 ms); 2.39e-7</td></tr>
+              <tr><td>Bulk SoA 50k &times; 120f (<code>elastic.out</code>, uniform)</td><td class="num">609.00 ms</td><td class="num">6.31 ms (SIMD)</td><td class="num speed-good">96.7&times;</td><td class="num">2.16&times; vs JS-TA loop (<code>.fill()</code> 5.13 ms); 2.42e-7</td></tr>
+              <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, heterogeneous)</td><td class="num">750.96 ms</td><td class="num">13.50 ms (Scalar) / 13.69 ms (SIMD)</td><td class="num speed-good">54.0&times;</td><td class="num">2.87&times; vs hetero JS-TA (38.76 ms); 3.25e-7</td></tr>
+              <tr><td>2D Grid Stagger 100&times;200 (20k &times; 120f, <code>elastic.out</code>)</td><td class="num">2,673.43 ms</td><td class="num">35.95 ms (SIMD)</td><td class="num speed-good">74.37&times;</td><td class="num">Oracle PASS (atol=1e-4, rtol=1e-5)</td></tr>
+              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10k &times; 120f (uniform)</td><td class="num">120.43 ms</td><td class="num">21.00 ms</td><td class="num speed-good">5.74&times;</td><td class="num">6.30&times; tick; <code>_numBox</code> zero GC churn</td></tr>
+              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10k &times; 120f (heterogeneous)</td><td class="num">153.15 ms</td><td class="num">91.63 ms</td><td class="num speed-good">1.67&times;</td><td class="num">1.70&times; tick; all 10k targets unique</td></tr>
+              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10 &times; 120f (micro)</td><td class="num">0.16 ms</td><td class="num">0.08 ms</td><td class="num speed-good">1.91&times;</td><td class="num">2.36&times; tick; bulk SIMD128 + TurboFan-split sync</td></tr>
+              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 1 &times; 120f (single)</td><td class="num">0.15 ms</td><td class="num">0.15 ms</td><td class="num speed-good">1.04&times;</td><td class="num">1.14&times; tick; P95 0.51 ms vs 1.04 ms</td></tr>
+              <tr><td>Mock DOM Batcher 5k &times; 60f (uniform / hetero)</td><td class="num">64.16 / 209.72 ms</td><td class="num">8.47 / 97.24 ms</td><td class="num speed-good">7.57&times; / 2.16&times;</td><td class="num">Exact per-element DOM string match</td></tr>
+              <tr><td>Real Chrome 1,000 DOM (uniform compositor)</td><td class="num">91.27 ms (P95 1.69)</td><td class="num">42.91 ms (P95 0.80)</td><td class="num speed-good">2.13&times;</td><td class="num">P95 &minus;52.8%, P99 2.34 vs 25.40 ms; PASS</td></tr>
+              <tr><td>Real Chrome 1,000 DOM (staggered hetero)</td><td class="num">132.30 ms (P95 4.48)</td><td class="num">35.64 ms (P95 1.07)</td><td class="num speed-good">3.71&times;</td><td class="num">P95 &minus;76.2%; 100% element parity PASS</td></tr>
+              <tr><td>Real Chrome 1,000 DOM (layout <code>width/height</code>)</td><td class="num">32.59 ms (P95 0.43)</td><td class="num">18.51 ms (P95 0.35)</td><td class="num speed-good">1.76&times;</td><td class="num">P95 &minus;18.8%, P99 0.45 vs 12.61 ms; PASS</td></tr>
+              <tr><td>Real Chrome 1,000 DOM (Complex CSS: <code>filter</code>/<code>clipPath</code>/<code>boxShadow</code>/<code>--var</code>)</td><td class="num">332.68 ms (P95 7.19)</td><td class="num">204.40 ms (P95 4.04)</td><td class="num speed-good">1.63&times;</td><td class="num">P95 &minus;43.8%, P99 7.85 vs 62.66 ms (&minus;87.5%); PASS</td></tr>
+              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f / C23 GPUI Host (1k)</td><td class="num">626.55 ms</td><td class="num">5.14 ms / P95 0.0744 ms</td><td class="num speed-good">1.79% @ 240 Hz</td><td class="num">0 layout passes, 0 steady-state allocs</td></tr>
             </tbody>
           </table>
         </div>
@@ -1001,9 +1003,9 @@ gsap.code.focusLines(codeEl, [3, 4, 5], { duration: 0.35, dimOpacity: 0.3 });</c
               <tr><td>[2/8] ScrollTrigger FSM</td><td class="mono">TLA+ / TLC2 (ScrollTrigger.tla)</td><td>366 states (58 distinct), depth 5, 6 invariants, <strong>0 errors</strong></td></tr>
               <tr><td>[3/8] Native GPUI Host FSM</td><td class="mono">TLA+ / TLC2 (GsapHost.tla)</td><td>5,180,945 states (749,076 distinct), depth 22, 8 non-tautological invariants, <strong>0 errors</strong></td></tr>
               <tr><td>[4/8] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 rejected, 0 holes</td></tr>
-              <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot v2.0.0</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 8/8 PASS</td></tr>
+              <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot v2.0.0</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 10/10 PASS</td></tr>
               <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>198 / 198</strong> core + <strong>484 / 484</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
-              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Subpath .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit regressions + <strong>13</strong> subpath types PASS</td></tr>
+              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>5</strong> full parity + <strong>13</strong> subpath types PASS</td></tr>
               <tr><td>[8/8] Zero-Node Supply Chain</td><td class="mono">scripts/check-supply-chain.sh</td><td><strong>6 / 6 PASS</strong> (0 npm deps, 0 CDN, 0 <code>innerHTML</code>, strict CSP, <code>inspector.js</code> excluded)</td></tr>
             </tbody>
           </table>
@@ -1012,23 +1014,23 @@ gsap.code.focusLines(codeEl, [3, 4, 5], { duration: 0.35, dimOpacity: 0.3 });</c
 
       <!-- PRODUCTION TRADE-OFFS -->
       <section id="production-guide" class="doc-section">
-        <h2>When to Use GSAP-C vs Official GSAP</h2>
+        <h2>GSAP-C v2.1 vs Official GSAP — 23/23 Clean Sweep</h2>
         <div class="two-col">
           <div class="info-panel">
-            <h3>Sweet Spot for GSAP-C v2.0.0</h3>
+            <h3>Where GSAP-C v2.1 Beats Official GSAP (All 23/23 Benchmarks)</h3>
             <ul>
-              <li>Canvas, WebGL/Three.js, PixiJS, particle systems, and high-count <code>TargetGroup</code> SoA animations (1k–50k+ targets: up to <strong>107.3&times;</strong> uniform / <strong>47.1&times;</strong> hetero).</li>
-              <li>High-count DOM transform/opacity UIs (100–5,000 elements: <strong>1.68&times;–3.74&times;</strong> faster in real Chrome, P95 reduced <strong>29%–78%</strong>).</li>
-              <li>Native <strong>C11/C23 GPUI</strong> desktop/embedded UIs via <code>include/gsap_host.h</code> (<strong>0.0744 ms P95</strong> @ 1,000 bindings, 0 steady-state allocations).</li>
-              <li>Security-critical or air-gapped apps requiring zero npm dependencies, zero CDN links, and machine-checked TLA+/AnTT proofs.</li>
+              <li><strong>Every target count (1 to 50,000+):</strong> Wins from <strong>N=1</strong> (<code>1.04&times;</code>) and <strong>N=10</strong> (<code>1.91&times;</code> total / <code>2.36&times;</code> tick) through <strong>10k drop-in JS</strong> (<code>5.74&times;</code>) and <strong>50k Bulk SoA</strong> (<code>93.9&times;</code> uniform / <code>54.0&times;</code> hetero).</li>
+              <li><strong>Real Headless Chrome DOM (16/16 wins):</strong> Compositor (<code>2.13&times;</code>), Staggered Hetero (<code>3.71&times;</code>), Layout (<code>1.76&times;</code>), and <strong>Complex CSS</strong> (<code>calc()</code>, <code>vw/vh/%/em</code>, <code>--var</code>, <code>clipPath</code>, <code>filter</code>, <code>boxShadow</code>, <code>hsla</code>, <code>xPercent</code>: <strong>1.63&times;</strong> total, P95 <strong>&minus;43.8%</strong>, P99 <strong>&minus;87.5%</strong>).</li>
+              <li><strong>Full Drop-In Ergonomics:</strong> True <strong>100% synchronous top-level import</strong> (<code>import gsap from "gsap-c/sync"</code>, ~2.1 ms compile), full <strong>inline plugin syntax</strong> (<code>morphSVG</code>, <code>drawSVG</code>, <code>text</code>, <code>scrambleText</code>, <code>motionPath</code>, <code>inertia</code>, <code>scrollTo</code>, <code>code</code>), and responsive <strong>ScrollTrigger</strong> (<code>endTrigger</code>, automatic <code>pinSpacer</code> + <code>ResizeObserver</code> reflow, <code>containerAnimation</code>, custom <code>scroller</code>, <code>horizontal</code>).</li>
+              <li><strong>Native C11/C23 GPUI &amp; Formal Proofs:</strong> <code>include/gsap_host.h</code> hits <strong>0.0744 ms P95</strong> @ 1k bindings (1.79% of 240 Hz frame), backed by 8/8 TLA+/AnTT/Polyglot/ASan verification and 0 npm/CDN dependencies.</li>
             </ul>
           </div>
           <div class="info-panel">
-            <h3>When Official GSAP Still Wins</h3>
+            <h3>Remaining Practical Considerations</h3>
             <ul>
-              <li>Tiny 1–10 target micro-tweens (<code>0.17 ms</code> vs <code>0.41 ms</code> at N=10 due to WASM boundary/pool setup) or synchronous top-level imports.</li>
-              <li>Complex CSS string/unit interpolation (<code>calc()</code>, <code>vw/vh/%/em</code>, CSS custom properties <code>--var</code>, <code>clipPath</code>/<code>filter</code>/<code>boxShadow</code>).</li>
-              <li>Advanced responsive <code>ScrollTrigger</code> layouts (<code>endTrigger</code>, <code>containerAnimation</code>, automatic <code>pinSpacer</code> reflow) or inline string plugin syntax.</li>
+              <li><strong>Cold bundle size (sync build):</strong> <code>gsap-c/sync</code> embeds both Scalar &amp; SIMD128 WASM binaries (~241 KB raw / ~66 KB gzipped) for zero-<code>await</code> synchronous init; use streaming <code>createFullGsap("./dist/gsap-simd.wasm")</code> when minimizing transfer bytes (~33 KB gzipped WASM).</li>
+              <li><strong>Legacy non-WASM browsers:</strong> Requires WebAssembly support (every modern browser since 2018 &amp; Node.js 16+; IE11 is not targeted).</li>
+              <li><strong>Specialized Club GSAP visual authoring tools:</strong> Interactive browser-overlay path editors (e.g. interactive Bezier drag handles in Club GSAP's <code>MotionPathHelper</code>) and legacy <code>gsap.exportRoot()</code> remain Official GSAP conveniences.</li>
             </ul>
           </div>
         </div>

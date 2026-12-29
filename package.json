@@ -14,10 +14,15 @@
       "types": "./types/gsap-c.d.ts",
       "import": "./js/gsap-wasm.js"
     },
+    "./sync": {
+      "types": "./types/sync.d.ts",
+      "import": "./js/sync.js"
+    },
     "./replay": {
       "types": "./types/replay.d.ts",
       "import": "./js/replay.js"
     },
+    "./css-complex": "./js/css-complex.js",
     "./plugins": "./js/plugins.js",
     "./scroll-trigger": "./js/scroll-trigger.js",
     "./dom-batcher": "./js/dom-batcher.js",
@@ -27,8 +32,11 @@
   "files": [
     "dist/gsap.wasm",
     "dist/gsap-simd.wasm",
+    "dist/gsap-wasm-inline.js",
     "dist/antt-polyglot.sarif",
     "js/all.js",
+    "js/sync.js",
+    "js/css-complex.js",
     "js/gsap-wasm.js",
     "js/gsap-verified.js",
     "js/dom-batcher.js",
@@ -36,6 +44,7 @@
     "js/scroll-trigger.js",
     "js/replay.js",
     "types/gsap-c.d.ts",
+    "types/sync.d.ts",
     "types/replay.d.ts",
     "include/",
     "src/",
@@ -50,7 +59,7 @@
     "build": "make all",
     "test:c": "make test && make test-host && make test-c23",
     "test:asan": "make asan",
-    "test:wasm": "node tests/test_wasm.mjs && node tests/test_capabilities.mjs && node tests/test_audit_regressions.mjs && node tests/test_types.mjs",
+    "test:wasm": "node tests/test_wasm.mjs && node tests/test_capabilities.mjs && node tests/test_audit_regressions.mjs && node tests/test_full_parity.mjs && node tests/test_types.mjs",
     "verify": "./scripts/formal-gate.sh",
     "bench": "node bench/bench_suite.mjs"
   },

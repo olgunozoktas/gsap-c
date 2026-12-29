@@ -1,5 +1,12 @@
 import { DOMBatcher } from "./dom-batcher.js";
 import { clampCapacity, boundedCStringLen, boundedEventCount, channelIndex64k } from "./gsap-verified.js";
+import {
+    compileCssTransition,
+    applyCompiledCss,
+    isSafeCssProp,
+    isSafeCssValue,
+    readCssProperty,
+} from "./css-complex.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
@@ -65,7 +72,7 @@ const RESERVED_VARS = new Set([
     "stagger", "paused", "reversed", "immediateRender", "snap", "defaults",
     "onStart", "onUpdate", "onRepeat", "onComplete", "onReverseComplete",
     "physics2D", "motionPath", "morphSVG", "scrollTrigger", "drawSVG",
-    "text", "scrambleText", "scrollTo", "physicsProps", "inertia", "pixi", "easel",
+    "text", "scrambleText", "scrollTo", "physicsProps", "inertia", "pixi", "easel", "code",
     "id", "lazy", "runBackwards", "startAt", "keyframes", "repeatRefresh",
     "__proto__", "constructor", "prototype",
 ]);
@@ -190,15 +197,28 @@ function resolveNumericSpec(spec, curVal, index, target, list) {
     return null;
 }
 
+const SIMPLE_PX_RE = /^(?:[+-]=)?\s*-?(?:\d+\.?\d*|\.\d+)(?:px)?\s*$/i;
+const SIMPLE_RGB_RE = /^(?:#[0-9a-f]{3}|#[0-9a-f]{6}|rgb\(\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*\))$/i;
+
+function isSimplePxOrNum(val) {
+    if (typeof val === "number") return Number.isFinite(val);
+    if (typeof val === "string") return SIMPLE_PX_RE.test(val.trim());
+    return false;
+}
+
 /**
- * Extract deduplicated built-in WASM channel props (max 16) + any arbitrary JS object props.
+ * Extract deduplicated built-in WASM channel props (max 16) + arbitrary JS props + complex CSS props.
  */
 function extractProps(vars, target = null, index = 0, list = null, curReader = null, extraCurReader = null) {
     const map = new Map();
     const extraJs = [];
+    const extraCss = [];
+    const extraPct = [];
     let colorKind = 0; // 0 = backgroundColor, 1 = color
     let hasColor = false;
-    if (!vars || typeof vars !== "object") return { props: [], extraJs, colorKind, hasColor };
+    if (!vars || typeof vars !== "object") return { props: [], extraJs, extraCss, extraPct, colorKind, hasColor };
+
+    const isDom = isDOMElement(target);
 
     for (const k of Object.keys(vars)) {
         if (RESERVED_VARS.has(k)) continue;
@@ -210,22 +230,41 @@ function extractProps(vars, target = null, index = 0, list = null, curReader = n
                 map.set(PROP.scaleX, v);
                 map.set(PROP.scaleY, v);
             }
+        } else if (isDom && (k === "xPercent" || k === "yPercent")) {
+            const v = resolveNumericSpec(raw, 0, index, target, list);
+            if (v !== null) extraPct.push([k, v, false]);
         } else if (k === "backgroundColor" || k === "color") {
             const val = typeof raw === "function" ? raw(index, target, list) : raw;
-            const rgb = parseColor(val);
-            if (rgb) {
-                map.set(PROP.colorR, rgb[0]);
-                map.set(PROP.colorG, rgb[1]);
-                map.set(PROP.colorB, rgb[2]);
-                colorKind = (k === "color") ? 1 : 0;
-                hasColor = true;
+            if (typeof val === "string" && SIMPLE_RGB_RE.test(val.trim())) {
+                const rgb = parseColor(val);
+                if (rgb) {
+                    map.set(PROP.colorR, rgb[0]);
+                    map.set(PROP.colorG, rgb[1]);
+                    map.set(PROP.colorB, rgb[2]);
+                    colorKind = (k === "color") ? 1 : 0;
+                    hasColor = true;
+                }
+            } else if (isDom && isSafeCssValue(val)) {
+                extraCss.push([k, val]);
             }
         } else if (Object.hasOwn(PROP, k)) {
-            const pid = PROP[k];
-            const cur = curReader ? curReader(pid) : (target && typeof target[k] === "number" ? target[k] : 0);
-            const v = resolveNumericSpec(raw, cur, index, target, list);
-            if (v !== null) map.set(pid, v);
-        } else if (target && typeof target === "object" && !isDOMElement(target)) {
+            const val = typeof raw === "function" ? raw(index, target, list) : raw;
+            if (isDom && (k === "width" || k === "height") && !isSimplePxOrNum(val)) {
+                if (isSafeCssValue(val)) extraCss.push([k, val]);
+            } else if (isDom && (k === "x" || k === "y") && !isSimplePxOrNum(val)) {
+                if (isSafeCssValue(val)) extraPct.push([k, String(val).trim(), true]);
+            } else {
+                const pid = PROP[k];
+                const cur = curReader ? curReader(pid) : (target && typeof target[k] === "number" ? target[k] : 0);
+                const v = resolveNumericSpec(val, cur, index, target, list);
+                if (v !== null) map.set(pid, v);
+            }
+        } else if (isDom) {
+            const val = typeof raw === "function" ? raw(index, target, list) : raw;
+            if (isSafeCssProp(k) && isSafeCssValue(val)) {
+                extraCss.push([k, val]);
+            }
+        } else if (target && typeof target === "object") {
             // Support arbitrary numeric properties on plain JS objects (e.g. obj.val, obj.progress)
             const cur = extraCurReader
                 ? extraCurReader(k)
@@ -234,7 +273,7 @@ function extractProps(vars, target = null, index = 0, list = null, curReader = n
             if (v !== null) extraJs.push([k, v]);
         }
     }
-    return { props: Array.from(map.entries()), extraJs, colorKind, hasColor };
+    return { props: Array.from(map.entries()), extraJs, extraCss, extraPct, colorKind, hasColor };
 }
 
 function parseStaggerConfig(stagger, customEases, gsapInstance) {
@@ -273,35 +312,41 @@ function isDOMElement(obj) {
 }
 
 class TweenHandle {
-    constructor(gsap, handles, bulkTargets = null) {
+    constructor(gsap, handles, bulkTargets = null, bulkHandle = 0) {
         this._gsap = gsap;
         this._handles = Array.isArray(handles) ? handles : (handles ? [handles] : []);
         this._h = this._handles.length > 0 ? this._handles[this._handles.length - 1] : 0;
         this._bulkTargets = bulkTargets;
+        this._bulkHandle = bulkHandle | 0;
     }
     pause() {
         const w = this._gsap._w;
+        if (this._bulkHandle) w.wasm_bulk_pause(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_pause(h);
         return this;
     }
     play() {
         const w = this._gsap._w;
+        if (this._bulkHandle) w.wasm_bulk_play(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_play(h);
         return this;
     }
     resume() {
         const w = this._gsap._w;
+        if (this._bulkHandle) w.wasm_bulk_resume(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_resume(h);
         return this;
     }
     reverse() {
         const w = this._gsap._w;
+        if (this._bulkHandle) w.wasm_bulk_reverse(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_reverse(h);
         return this;
     }
     restart() {
         this._gsap._ensureTrackDirty(1);
         const w = this._gsap._w;
+        if (this._bulkHandle) w.wasm_bulk_restart(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_restart(h);
         this._gsap._syncDirty(true, true, true);
         this._gsap._syncJsPropDrivers();
@@ -311,6 +356,7 @@ class TweenHandle {
         if (!Number.isFinite(t)) return this;
         this._gsap._ensureTrackDirty(1);
         const w = this._gsap._w;
+        if (this._bulkHandle) w.wasm_bulk_seek(this._bulkHandle, t);
         for (const h of this._handles) w.wasm_tween_seek(h, t);
         this._gsap._syncDirty(true, true, true);
         this._gsap._syncJsPropDrivers();
@@ -318,9 +364,13 @@ class TweenHandle {
     }
     progress(p) {
         const w = this._gsap._w;
-        if (p === undefined) return this._h ? w.wasm_tween_get_progress(this._h) : 0;
+        if (p === undefined) {
+            if (this._bulkHandle) return w.wasm_bulk_get_progress(this._bulkHandle);
+            return this._h ? w.wasm_tween_get_progress(this._h) : 0;
+        }
         if (!Number.isFinite(p)) return this;
         this._gsap._ensureTrackDirty(1);
+        if (this._bulkHandle) w.wasm_bulk_progress(this._bulkHandle, p);
         for (const h of this._handles) w.wasm_tween_progress(h, p);
         this._gsap._syncDirty(true, true, true);
         this._gsap._syncJsPropDrivers();
@@ -328,13 +378,21 @@ class TweenHandle {
     }
     timeScale(ts) {
         const w = this._gsap._w;
-        if (ts === undefined) return this._h ? w.wasm_tween_get_timescale(this._h) : 1;
+        if (ts === undefined) {
+            if (this._bulkHandle) return w.wasm_bulk_get_timescale(this._bulkHandle);
+            return this._h ? w.wasm_tween_get_timescale(this._h) : 1;
+        }
         if (!Number.isFinite(ts) || ts <= 0) return this;
+        if (this._bulkHandle) w.wasm_bulk_set_timescale(this._bulkHandle, ts);
         for (const h of this._handles) w.wasm_tween_set_timescale(h, ts);
         return this;
     }
     kill() {
         const w = this._gsap._w;
+        if (this._bulkHandle) {
+            w.wasm_bulk_kill(this._bulkHandle);
+            this._bulkHandle = 0;
+        }
         for (const h of this._handles) {
             w.wasm_tween_kill(h);
             this._gsap._callbacks.delete(h);
@@ -644,6 +702,8 @@ export class GsapWasm {
         this._dirtySnapList = null;
         this._dirtySnapMask = null;
         this._numBox = [null, 0, 0, 0, 0];
+        this.scrollTrigger = null;
+        this._inlinePluginHook = null;
 
         this._refreshMemoryViews();
 
@@ -819,25 +879,49 @@ export class GsapWasm {
     }
 
     _syncJsPropDrivers() {
-        if (this._jsPropDrivers.size === 0) return;
+        const map = this._jsPropDrivers;
+        if (map.size === 0) return;
         const w = this._w;
         const hasActiveCheck = typeof w.wasm_tween_is_active === "function";
-        for (const [h, drv] of Array.from(this._jsPropDrivers.entries())) {
+        let lastEase = -1, lastP = -1, lastP1 = NaN, lastP2 = NaN, lastR = 0;
+        for (const [h, drv] of map) {
             if (!w.wasm_tween_is_valid(h)) {
-                this._jsPropDrivers.delete(h);
+                map.delete(h);
                 continue;
             }
             const p = w.wasm_tween_get_progress(h);
             const active = hasActiveCheck ? w.wasm_tween_is_active(h) : 1;
             if (p > 0 || !active || drv.rendered) {
-                const r = w.wasm_ease_eval(drv.easeId, p, drv.easeP1, drv.easeP2);
-                for (const item of drv.items) {
-                    item.target[item.key] = item.start + (item.end - item.start) * r;
+                let r;
+                if (drv.easeId === lastEase && p === lastP && drv.easeP1 === lastP1 && drv.easeP2 === lastP2) {
+                    r = lastR;
+                } else {
+                    r = w.wasm_ease_eval(drv.easeId, p, drv.easeP1, drv.easeP2);
+                    lastEase = drv.easeId; lastP = p; lastP1 = drv.easeP1; lastP2 = drv.easeP2; lastR = r;
+                }
+                const items = drv.items;
+                if (items) {
+                    for (let i = 0; i < items.length; i++) {
+                        const item = items[i];
+                        item.target[item.key] = item.start + (item.end - item.start) * r;
+                    }
+                }
+                const cssDescs = drv.cssDescs;
+                if (cssDescs) {
+                    for (let i = 0; i < cssDescs.length; i++) {
+                        applyCompiledCss(cssDescs[i], r);
+                    }
+                }
+                const updaters = drv.updaters;
+                if (updaters) {
+                    for (let i = 0; i < updaters.length; i++) {
+                        updaters[i](r, p);
+                    }
                 }
                 drv.rendered = true;
             }
             if (!drv.isTimelineChild && hasActiveCheck && !active) {
-                this._jsPropDrivers.delete(h);
+                map.delete(h);
             }
         }
     }
@@ -887,40 +971,94 @@ export class GsapWasm {
         if (vars.onComplete) cbFlags |= CB_COMPLETE;
         if (vars.onReverseComplete) cbFlags |= CB_REVERSE_COMPLETE;
 
-        // Fast bulk path for plain gsap.to(arrayOfObjs, simpleVars) (strictly guarded!)
-        const hasFnOrRelVal = Object.keys(vars).some((k) => {
-            if (RESERVED_VARS.has(k)) return false;
-            const v = vars[k];
-            return typeof v === "function" || (typeof v === "string" && (v.startsWith("+=") || v.startsWith("-=")));
-        });
+        // Fast bulk path for plain gsap.to(arrayOfObjs, simpleVars) (N >= 2, zero-alloc prop & dup check!)
         const canBulkRoute = (
-            tlHandle === 0 && modeFlags === 0 && duration > 0 && list.length >= 16 &&
+            tlHandle === 0 && modeFlags === 0 && duration > 0 && list.length >= 2 &&
             !vars.paused && !vars.reversed && !vars.immediateRender &&
             !cbFlags && !vars.snap && !vars.physics2D && !vars.motionPath && !vars.morphSVG &&
-            !vars.scrollTrigger && repeatDelay === 0 && !hasFnOrRelVal
+            !vars.drawSVG && !vars.text && !vars.scrambleText && !vars.inertia && !vars.scrollTo && !vars.code &&
+            !vars.scrollTrigger && repeatDelay === 0
         );
         if (canBulkRoute) {
             const firstObj = list[0];
             if (firstObj && typeof firstObj === "object" && !this._targetMap.has(firstObj)) {
                 const firstIsDom = isDOMElement(firstObj);
-                const { props, extraJs, colorKind, hasColor } = extractProps(vars, firstObj, 0, list);
-                if (props.length > 0 && extraJs.length === 0) {
+                const pIds = this._scratchPropIds;
+                const pVals = this._scratchPropVals;
+                let propLen = 0;
+                let seenMask = 0;
+                let colorKind = 0;
+                let hasColor = false;
+                let simpleOk = true;
+                for (const k in vars) {
+                    if (!Object.hasOwn(vars, k) || RESERVED_VARS.has(k)) continue;
+                    const raw = vars[k];
+                    if (typeof raw === "function") { simpleOk = false; break; }
+                    if (k === "scale") {
+                        if (typeof raw !== "number" || !Number.isFinite(raw)) { simpleOk = false; break; }
+                        if (!(seenMask & (1 << PROP.scaleX))) {
+                            seenMask |= (1 << PROP.scaleX); pIds[propLen] = PROP.scaleX; pVals[propLen++] = raw;
+                        }
+                        if (!(seenMask & (1 << PROP.scaleY))) {
+                            seenMask |= (1 << PROP.scaleY); pIds[propLen] = PROP.scaleY; pVals[propLen++] = raw;
+                        }
+                    } else if (k === "backgroundColor" || k === "color") {
+                        const rgb = parseColor(raw);
+                        if (!rgb) { simpleOk = false; break; }
+                        if (!(seenMask & (1 << PROP.colorR))) {
+                            seenMask |= (1 << PROP.colorR) | (1 << PROP.colorG) | (1 << PROP.colorB);
+                            pIds[propLen] = PROP.colorR; pVals[propLen++] = rgb[0];
+                            pIds[propLen] = PROP.colorG; pVals[propLen++] = rgb[1];
+                            pIds[propLen] = PROP.colorB; pVals[propLen++] = rgb[2];
+                            colorKind = (k === "color") ? 1 : 0;
+                            hasColor = true;
+                        }
+                    } else if (Object.hasOwn(PROP, k)) {
+                        if (typeof raw !== "number" || !Number.isFinite(raw)) { simpleOk = false; break; }
+                        const pid = PROP[k];
+                        const bit = 1 << pid;
+                        if (!(seenMask & bit)) {
+                            seenMask |= bit;
+                            pIds[propLen] = pid;
+                            pVals[propLen++] = raw;
+                        }
+                    } else {
+                        // Arbitrary JS prop or complex CSS prop -> fall through to full path
+                        simpleOk = false;
+                        break;
+                    }
+                }
+                if (simpleOk && propLen > 0) {
                     const n = list.length;
                     let allNewHomogeneous = true;
                     const tmap = this._targetMap;
-                    const seen = new Set();
-                    seen.add(firstObj);
-                    for (let i = 1; i < n; i++) {
-                        const el = list[i];
-                        if (
-                            !el || typeof el !== "object" ||
-                            tmap.has(el) || seen.has(el) ||
-                            isDOMElement(el) !== firstIsDom
-                        ) {
-                            allNewHomogeneous = false;
-                            break;
+                    if (n <= 24) {
+                        for (let i = 1; i < n; i++) {
+                            const el = list[i];
+                            if (!el || typeof el !== "object" || tmap.has(el) || isDOMElement(el) !== firstIsDom) {
+                                allNewHomogeneous = false;
+                                break;
+                            }
+                            for (let j = 0; j < i; j++) {
+                                if (list[j] === el) { allNewHomogeneous = false; break; }
+                            }
+                            if (!allNewHomogeneous) break;
                         }
-                        seen.add(el);
+                    } else {
+                        const seen = new Set();
+                        seen.add(firstObj);
+                        for (let i = 1; i < n; i++) {
+                            const el = list[i];
+                            if (
+                                !el || typeof el !== "object" ||
+                                tmap.has(el) || seen.has(el) ||
+                                isDOMElement(el) !== firstIsDom
+                            ) {
+                                allNewHomogeneous = false;
+                                break;
+                            }
+                            seen.add(el);
+                        }
                     }
                     if (allNewHomogeneous) {
                         const firstTid = this._w.wasm_targets_create_bulk(n);
@@ -937,43 +1075,58 @@ export class GsapWasm {
                                 }
                             } else {
                                 const objs = this._jsTargets;
-                                const pLen = props.length;
-                                const pNamesArr = new Array(pLen);
-                                const pChArr = new Array(pLen);
-                                for (let p = 0; p < pLen; p++) {
-                                    const pid = props[p][0];
-                                    pNamesArr[p] = PROP_NAMES[pid];
-                                    pChArr[p] = ch[pid];
-                                }
-                                for (let i = 0; i < n; i++) {
-                                    const el = list[i];
-                                    const tid = firstTid + i;
-                                    tmap.set(el, tid);
-                                    objs[tid] = el;
-                                    this._jsTargetCount++;
-                                    for (let p = 0; p < pLen; p++) {
-                                        const v = el[pNamesArr[p]];
-                                        if (typeof v === "number" && Number.isFinite(v)) pChArr[p][tid] = v;
+                                if (propLen === 4 && pIds[0] === 0 && pIds[1] === 1 && pIds[2] === 5 && pIds[3] === 3) {
+                                    const c0 = ch[0], c1 = ch[1], c5 = ch[5], c3 = ch[3];
+                                    for (let i = 0; i < n; i++) {
+                                        const el = list[i];
+                                        const tid = firstTid + i;
+                                        tmap.set(el, tid);
+                                        objs[tid] = el;
+                                        const vx = el.x; if (typeof vx === "number" && Number.isFinite(vx)) c0[tid] = vx;
+                                        const vy = el.y; if (typeof vy === "number" && Number.isFinite(vy)) c1[tid] = vy;
+                                        const vr = el.rotation; if (typeof vr === "number" && Number.isFinite(vr)) c5[tid] = vr;
+                                        const vs = el.scaleX; if (typeof vs === "number" && Number.isFinite(vs)) c3[tid] = vs;
                                     }
+                                    this._jsTargetCount += n;
+                                } else {
+                                    for (let i = 0; i < n; i++) {
+                                        const el = list[i];
+                                        const tid = firstTid + i;
+                                        tmap.set(el, tid);
+                                        objs[tid] = el;
+                                        for (let p = 0; p < propLen; p++) {
+                                            const pid = pIds[p];
+                                            const v = el[PROP_NAMES[pid]];
+                                            if (typeof v === "number" && Number.isFinite(v)) ch[pid][tid] = v;
+                                        }
+                                    }
+                                    this._jsTargetCount += n;
                                 }
                             }
-                            const pIds = this._scratchPropIds;
-                            const pVals = this._scratchPropVals;
-                            for (let p = 0; p < props.length; p++) {
-                                pIds[p] = props[p][0];
-                                pVals[p] = props[p][1];
+                            if (vars.stagger) {
+                                const st = parseStaggerConfig(vars.stagger, this._customEases, this);
+                                this._w.wasm_to_bulk_ex(
+                                    firstTid, n,
+                                    this._scratchPropIdsPtr, this._scratchPropValsPtr, propLen,
+                                    duration, baseDelay, ease.id, ease.p1, ease.p2,
+                                    repeat, yoyo, ov,
+                                    st.stEach, st.stAmount, st.stFrom, st.stFromIdx,
+                                    st.gRows, st.gCols, st.stAxis,
+                                    st.stEase, st.stEaseP1, st.stEaseP2
+                                );
+                            } else {
+                                this._w.wasm_to_bulk_ex(
+                                    firstTid, n,
+                                    this._scratchPropIdsPtr, this._scratchPropValsPtr, propLen,
+                                    duration, baseDelay, ease.id, ease.p1, ease.p2,
+                                    repeat, yoyo, ov,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                                );
                             }
-                            const st = parseStaggerConfig(vars.stagger, this._customEases, this);
-                            this._w.wasm_to_bulk_ex(
-                                firstTid, n,
-                                this._scratchPropIdsPtr, this._scratchPropValsPtr, props.length,
-                                duration, baseDelay, ease.id, ease.p1, ease.p2,
-                                repeat, yoyo, ov,
-                                st.stEach, st.stAmount, st.stFrom, st.stFromIdx,
-                                st.gRows, st.gCols, st.stAxis,
-                                st.stEase, st.stEaseP1, st.stEaseP2
-                            );
-                            const grpHandle = new TweenHandle(this, [], list.slice());
+                            const bulkH = typeof this._w.wasm_last_bulk_handle === "function"
+                                ? this._w.wasm_last_bulk_handle()
+                                : 0;
+                            const grpHandle = new TweenHandle(this, [], list.slice(), bulkH);
                             if (this._activeContext) this._activeContext._track(grpHandle, list);
                             return grpHandle;
                         }
@@ -1027,23 +1180,31 @@ export class GsapWasm {
 
             const curReader = (pid) => this._ch[pid][tid];
 
-            const fromPropsMap = new Map();
-            const fromExtraMap = new Map();
+            let fromPropsMap = null;
+            let fromExtraMap = null;
+            let fromCssMap = null;
+            let fromPctMap = null;
             if (fromVars) {
+                fromPropsMap = new Map();
+                fromExtraMap = new Map();
+                fromCssMap = new Map();
+                fromPctMap = new Map();
                 const fRes = extractProps(fromVars, target, i, list, curReader);
                 for (const [pid, val] of fRes.props) fromPropsMap.set(pid, val);
                 for (const [k, val] of fRes.extraJs) fromExtraMap.set(k, val);
+                for (const [k, val] of fRes.extraCss) fromCssMap.set(k, val);
+                for (const [k, val] of fRes.extraPct) fromPctMap.set(k, val);
             }
 
             // In fromTo(), relative toVars (e.g. "+=50") resolve against fromVars!
-            const toCurReader = (modeFlags & TW_FLAG_FROM_TO)
+            const toCurReader = (modeFlags & TW_FLAG_FROM_TO) && fromPropsMap
                 ? (pid) => (fromPropsMap.has(pid) ? fromPropsMap.get(pid) : this._ch[pid][tid])
                 : curReader;
-            const toExtraCurReader = (modeFlags & TW_FLAG_FROM_TO)
+            const toExtraCurReader = (modeFlags & TW_FLAG_FROM_TO) && fromExtraMap
                 ? (k) => (fromExtraMap.has(k) ? fromExtraMap.get(k) : (typeof target[k] === "number" && Number.isFinite(target[k]) ? target[k] : 0))
                 : null;
 
-            const { props: toProps, extraJs: toExtra, colorKind, hasColor } = extractProps(
+            const { props: toProps, extraJs: toExtra, extraCss: toCss, extraPct: toPct, colorKind, hasColor } = extractProps(
                 vars, target, i, list, toCurReader, toExtraCurReader
             );
             if (hasColor && isDOMElement(target)) {
@@ -1053,14 +1214,18 @@ export class GsapWasm {
             for (let p = 0; p < toProps.length; p++) {
                 const pid = toProps[p][0];
                 const toV = toProps[p][1];
-                const fromV = fromPropsMap.has(pid) ? fromPropsMap.get(pid) : toV;
+                const fromV = fromPropsMap && fromPropsMap.has(pid) ? fromPropsMap.get(pid) : toV;
                 this._w.wasm_tween_add_prop(h, pid, fromV, toV);
             }
 
-            // Arbitrary JS object properties fallback driver synced with WASM tween progress
+            const immediateApplyZero = (duration === 0 && tlHandle === 0 && delay <= 0 && !vars.paused);
+            let drvItems = null;
+            let drvCss = null;
+            let drvUpdaters = null;
+
+            // Arbitrary JS object properties driver synced with WASM tween progress
             if (toExtra.length > 0) {
-                const immediateApplyZero = (duration === 0 && tlHandle === 0 && delay <= 0 && !vars.paused);
-                const items = toExtra.map(([key, toV]) => {
+                drvItems = toExtra.map(([key, toV]) => {
                     const cur = typeof target[key] === "number" ? target[key] : 0;
                     if (modeFlags & TW_FLAG_FROM_TO) {
                         const fv = fromExtraMap.has(key) ? fromExtraMap.get(key) : cur;
@@ -1074,15 +1239,72 @@ export class GsapWasm {
                     if (immediateApplyZero) target[key] = toV;
                     return { target, key, start: cur, end: toV };
                 });
-                if (!immediateApplyZero) {
-                    this._jsPropDrivers.set(h, {
-                        easeId: ease.id,
-                        easeP1: ease.p1,
-                        easeP2: ease.p2,
-                        items,
-                        isTimelineChild: tlHandle !== 0,
-                        rendered: !!(extraFlags & TW_FLAG_IMMEDIATE_RENDER),
-                    });
+            }
+
+            // Complex CSS string/unit/--var/color/filter/clipPath/boxShadow driver synced with WASM ease
+            if (toCss.length > 0) {
+                drvCss = [];
+                for (let c = 0; c < toCss.length; c++) {
+                    const [cProp, toVal] = toCss[c];
+                    if (this._activeContext && this._activeContext._snapshotCssProp) {
+                        this._activeContext._snapshotCssProp(target, cProp);
+                    }
+                    let desc = null;
+                    if (modeFlags & TW_FLAG_FROM_TO) {
+                        const fv = fromCssMap && fromCssMap.has(cProp) ? fromCssMap.get(cProp) : undefined;
+                        desc = compileCssTransition(target, cProp, fv, toVal);
+                        if (desc && (extraFlags & TW_FLAG_IMMEDIATE_RENDER)) applyCompiledCss(desc, 0);
+                    } else if (modeFlags & TW_FLAG_FROM) {
+                        const cur = readCssProperty(target, cProp);
+                        desc = compileCssTransition(target, cProp, toVal, cur || toVal);
+                        if (desc && (extraFlags & TW_FLAG_IMMEDIATE_RENDER)) applyCompiledCss(desc, 0);
+                    } else {
+                        desc = compileCssTransition(target, cProp, undefined, toVal);
+                        if (desc && immediateApplyZero) applyCompiledCss(desc, 1);
+                    }
+                    if (desc) drvCss.push(desc);
+                }
+                if (drvCss.length === 0) drvCss = null;
+            }
+
+            // xPercent / yPercent and non-px unit x/y transforms on DOM elements
+            if (toPct.length > 0) {
+                drvUpdaters = drvUpdaters || [];
+                const db = this._domBatcher;
+                for (let q = 0; q < toPct.length; q++) {
+                    const [pKey, pVal, isUnit] = toPct[q];
+                    const isY = (pKey === "yPercent" || pKey === "y");
+                    if (!isUnit) {
+                        const cur = isY ? db.yPct[tid] : db.xPct[tid];
+                        let sV = cur, eV = pVal;
+                        if (modeFlags & TW_FLAG_FROM_TO) {
+                            sV = fromPctMap && fromPctMap.has(pKey) ? +fromPctMap.get(pKey) : cur;
+                            if (extraFlags & TW_FLAG_IMMEDIATE_RENDER) db.setPercent(tid, isY, sV);
+                        } else if (modeFlags & TW_FLAG_FROM) {
+                            sV = pVal; eV = cur;
+                            if (extraFlags & TW_FLAG_IMMEDIATE_RENDER) db.setPercent(tid, isY, sV);
+                        } else if (immediateApplyZero) {
+                            db.setPercent(tid, isY, eV);
+                        }
+                        const delta = eV - sV;
+                        drvUpdaters.push((r) => db.setPercent(tid, isY, sV + delta * r));
+                    } else {
+                        const fromRaw = (modeFlags & TW_FLAG_FROM_TO) && fromPctMap && fromPctMap.has(pKey)
+                            ? fromPctMap.get(pKey)
+                            : ((modeFlags & TW_FLAG_FROM) ? pVal : "0px");
+                        const endRaw = (modeFlags & TW_FLAG_FROM) ? "0px" : pVal;
+                        const dummy = { style: Object.create(null) };
+                        const desc = compileCssTransition(dummy, "v", fromRaw, endRaw);
+                        if (desc) {
+                            const applyUnit = (r) => {
+                                applyCompiledCss(desc, r);
+                                db.setUnitTranslate(tid, isY, dummy.style.v);
+                            };
+                            if (immediateApplyZero) applyUnit(1);
+                            else if (extraFlags & TW_FLAG_IMMEDIATE_RENDER) applyUnit(0);
+                            drvUpdaters.push(applyUnit);
+                        }
+                    }
                 }
             }
 
@@ -1098,7 +1320,7 @@ export class GsapWasm {
                     h, ph.velocity || 0, ang, accel, accelAng, ph.gravity || 0, ph.friction || 0
                 );
             }
-            if (vars.motionPath) {
+            if (vars.motionPath && (typeof vars.motionPath === "number" || typeof vars.motionPath.pathId === "number")) {
                 const mp = vars.motionPath;
                 const pathId = typeof mp === "number" ? mp : mp.pathId;
                 const arSpec = (typeof mp === "object") ? mp.autoRotate : false;
@@ -1108,6 +1330,29 @@ export class GsapWasm {
             }
             if (vars.morphSVG && typeof vars.morphSVG === "number") {
                 this._w.wasm_tween_attach_morphsvg(h, vars.morphSVG);
+            }
+
+            // Inline plugin hook (registered by createFullGsap for morphSVG/drawSVG/text/scrambleText/motionPath/inertia/scrollTo/code)
+            if (typeof this._inlinePluginHook === "function") {
+                const hookUpdaters = this._inlinePluginHook(
+                    h, target, tid, fromVars, vars, modeFlags, extraFlags, immediateApplyZero
+                );
+                if (hookUpdaters && hookUpdaters.length > 0) {
+                    drvUpdaters = drvUpdaters ? drvUpdaters.concat(hookUpdaters) : hookUpdaters;
+                }
+            }
+
+            if (!immediateApplyZero && (drvItems || drvCss || drvUpdaters)) {
+                this._jsPropDrivers.set(h, {
+                    easeId: ease.id,
+                    easeP1: ease.p1,
+                    easeP2: ease.p2,
+                    items: drvItems,
+                    cssDescs: drvCss,
+                    updaters: drvUpdaters,
+                    isTimelineChild: tlHandle !== 0,
+                    rendered: !!(extraFlags & TW_FLAG_IMMEDIATE_RENDER),
+                });
             }
 
             if (myCb) {
@@ -1278,13 +1523,127 @@ export class GsapWasm {
         return Array.from(this._matrixScratchView.subarray(0, 16));
     }
 
-    _syncDirty(syncObjects = true, syncDOM = true, clearAfter = false) {
-        this._ensureViews();
-        const dirtyCount = this._w.wasm_dirty_count();
+    _syncMask002B(dl, dm, dirtyCount) {
+        let ch = this._ch, viewGen = this._viewGen;
+        let c0 = ch[0], c1 = ch[1], c3 = ch[3], c5 = ch[5];
+        const objs = this._jsTargets;
+        const box = this._numBox;
+        let vx = c0[dl[0]], vy = c1[dl[0]], vsx = c3[dl[0]], vr = c5[dl[0]];
+        box[1] = vx; box[2] = vy; box[3] = vsx; box[4] = vr;
+        let bx = box[1], by = box[2], bsx = box[3], br = box[4];
+        let i = 0;
+        for (; i < dirtyCount; i++) {
+            if (dm[i] !== 0x002B) break;
+            const tid = dl[i];
+            const obj = objs[tid];
+            if (obj) {
+                if (this._viewGen !== viewGen) {
+                    ch = this._ch; viewGen = this._viewGen;
+                    c0 = ch[0]; c1 = ch[1]; c3 = ch[3]; c5 = ch[5];
+                }
+                const nx = c0[tid]; if (nx !== vx) { vx = nx; box[1] = nx; bx = box[1]; }
+                const ny = c1[tid]; if (ny !== vy) { vy = ny; box[2] = ny; by = box[2]; }
+                const nsx = c3[tid]; if (nsx !== vsx) { vsx = nsx; box[3] = nsx; bsx = box[3]; }
+                const nr = c5[tid]; if (nr !== vr) { vr = nr; box[4] = nr; br = box[4]; }
+                obj.x = bx; obj.y = by; obj.scaleX = bsx; obj.rotation = br;
+            }
+        }
+        return i;
+    }
+
+    _syncMaskFast(dl, dm, dirtyCount, firstMask) {
+        if (firstMask === 0x002B) return this._syncMask002B(dl, dm, dirtyCount);
+        let ch = this._ch, viewGen = this._viewGen;
+        let c0 = ch[0], c1 = ch[1], c5 = ch[5], c10 = ch[10];
+        const objs = this._jsTargets;
+        const box = this._numBox;
+        let i = 0;
+        if (firstMask === 0x0003) {
+            let vx = c0[dl[0]], vy = c1[dl[0]];
+            box[1] = vx; box[2] = vy;
+            let bx = box[1], by = box[2];
+            for (; i < dirtyCount; i++) {
+                if (dm[i] !== 0x0003) break;
+                const tid = dl[i], obj = objs[tid];
+                if (obj) {
+                    if (this._viewGen !== viewGen) { ch = this._ch; viewGen = this._viewGen; c0 = ch[0]; c1 = ch[1]; }
+                    const nx = c0[tid]; if (nx !== vx) { vx = nx; box[1] = nx; bx = box[1]; }
+                    const ny = c1[tid]; if (ny !== vy) { vy = ny; box[2] = ny; by = box[2]; }
+                    obj.x = bx; obj.y = by;
+                }
+            }
+        } else if (firstMask === 0x0403) {
+            let vx = c0[dl[0]], vy = c1[dl[0]], vop = c10[dl[0]];
+            box[1] = vx; box[2] = vy; box[3] = vop;
+            let bx = box[1], by = box[2], bop = box[3];
+            for (; i < dirtyCount; i++) {
+                if (dm[i] !== 0x0403) break;
+                const tid = dl[i], obj = objs[tid];
+                if (obj) {
+                    if (this._viewGen !== viewGen) { ch = this._ch; viewGen = this._viewGen; c0 = ch[0]; c1 = ch[1]; c10 = ch[10]; }
+                    const nx = c0[tid]; if (nx !== vx) { vx = nx; box[1] = nx; bx = box[1]; }
+                    const ny = c1[tid]; if (ny !== vy) { vy = ny; box[2] = ny; by = box[2]; }
+                    const nop = c10[tid]; if (nop !== vop) { vop = nop; box[3] = nop; bop = box[3]; }
+                    obj.x = bx; obj.y = by; obj.opacity = bop;
+                }
+            }
+        } else if (firstMask === 0x0423) {
+            let vx = c0[dl[0]], vy = c1[dl[0]], vr = c5[dl[0]], vop = c10[dl[0]];
+            box[1] = vx; box[2] = vy; box[3] = vr; box[4] = vop;
+            let bx = box[1], by = box[2], br = box[3], bop = box[4];
+            for (; i < dirtyCount; i++) {
+                if (dm[i] !== 0x0423) break;
+                const tid = dl[i], obj = objs[tid];
+                if (obj) {
+                    if (this._viewGen !== viewGen) { ch = this._ch; viewGen = this._viewGen; c0 = ch[0]; c1 = ch[1]; c5 = ch[5]; c10 = ch[10]; }
+                    const nx = c0[tid]; if (nx !== vx) { vx = nx; box[1] = nx; bx = box[1]; }
+                    const ny = c1[tid]; if (ny !== vy) { vy = ny; box[2] = ny; by = box[2]; }
+                    const nr = c5[tid]; if (nr !== vr) { vr = nr; box[3] = nr; br = box[3]; }
+                    const nop = c10[tid]; if (nop !== vop) { vop = nop; box[4] = nop; bop = box[4]; }
+                    obj.x = bx; obj.y = by; obj.rotation = br; obj.opacity = bop;
+                }
+            }
+        }
+        return i;
+    }
+
+    _syncGeneral(dl, dm, startIdx, dirtyCount) {
+        let ch = this._ch, viewGen = this._viewGen;
+        let c0 = ch[0], c1 = ch[1], c2 = ch[2], c3 = ch[3], c4 = ch[4], c5 = ch[5], c10 = ch[10];
+        const objs = this._jsTargets;
+        for (let i = startIdx; i < dirtyCount; i++) {
+            const tid = dl[i];
+            const obj = objs[tid];
+            if (!obj) continue;
+            if (this._viewGen !== viewGen) {
+                ch = this._ch; viewGen = this._viewGen;
+                c0 = ch[0]; c1 = ch[1]; c2 = ch[2]; c3 = ch[3]; c4 = ch[4]; c5 = ch[5]; c10 = ch[10];
+            }
+            const mask = dm[i];
+            if (mask & 1) obj.x = c0[tid];
+            if (mask & 2) obj.y = c1[tid];
+            if (mask & 4) obj.z = c2[tid];
+            if (mask & 8) obj.scaleX = c3[tid];
+            if (mask & 16) obj.scaleY = c4[tid];
+            if (mask & 32) obj.rotation = c5[tid];
+            if (mask & 1024) obj.opacity = c10[tid];
+            if (mask & 0xFBC0) {
+                let rem = mask & 0xFBC0;
+                for (let p = 6; rem !== 0 && p < 16; p++) {
+                    if (rem & (1 << p)) {
+                        obj[PROP_NAMES[p]] = ch[p][tid];
+                        rem &= ~(1 << p);
+                    }
+                }
+            }
+        }
+    }
+
+    _syncDirty(syncObjects = true, syncDOM = true, clearAfter = false, knownDirtyCount = -1) {
+        if (knownDirtyCount < 0) this._ensureViews();
+        const dirtyCount = knownDirtyCount >= 0 ? knownDirtyCount : this._w.wasm_dirty_count();
         if (dirtyCount === 0) return;
 
-        // Snapshot dirty IDs + dense masks and clear WASM buffers BEFORE invoking any user JS/DOM setters.
-        // Prevents infinite recursion if a setter calls gsap.set()/to() and survives mid-sync memory.grow.
         let dl, dm;
         if (this._syncDepth === 0) {
             if (!this._dirtySnapList || this._dirtySnapList.length < dirtyCount) {
@@ -1310,134 +1669,9 @@ export class GsapWasm {
         this._syncDepth++;
         try {
             if (syncObjects && this._jsTargetCount > 0) {
-                let ch = this._ch;
-                let viewGen = this._viewGen;
-                let c0 = ch[0], c1 = ch[1], c2 = ch[2], c3 = ch[3], c4 = ch[4], c5 = ch[5], c10 = ch[10];
-                const objs = this._jsTargets;
-                const firstMask = dm[0];
-                let i = 0;
-
-                // Specialized homogeneous-mask fast loops (preserves setters/proxies/exact ordering)
-                if (dirtyCount >= 8 && firstMask === 0x002B) {
-                    const box = this._numBox;
-                    let vx = c0[dl[0]], vy = c1[dl[0]], vsx = c3[dl[0]], vr = c5[dl[0]];
-                    box[1] = vx; box[2] = vy; box[3] = vsx; box[4] = vr;
-                    let bx = box[1], by = box[2], bsx = box[3], br = box[4];
-                    for (; i < dirtyCount; i++) {
-                        if (dm[i] !== 0x002B) break;
-                        const tid = dl[i];
-                        const obj = objs[tid];
-                        if (obj) {
-                            if (this._viewGen !== viewGen) {
-                                ch = this._ch; viewGen = this._viewGen;
-                                c0 = ch[0]; c1 = ch[1]; c2 = ch[2]; c3 = ch[3]; c4 = ch[4]; c5 = ch[5]; c10 = ch[10];
-                            }
-                            const nx = c0[tid]; if (nx !== vx) { vx = nx; box[1] = nx; bx = box[1]; }
-                            const ny = c1[tid]; if (ny !== vy) { vy = ny; box[2] = ny; by = box[2]; }
-                            const nsx = c3[tid]; if (nsx !== vsx) { vsx = nsx; box[3] = nsx; bsx = box[3]; }
-                            const nr = c5[tid]; if (nr !== vr) { vr = nr; box[4] = nr; br = box[4]; }
-                            obj.x = bx;
-                            obj.y = by;
-                            obj.scaleX = bsx;
-                            obj.rotation = br;
-                        }
-                    }
-                } else if (dirtyCount >= 8 && firstMask === 0x0003) {
-                    const box = this._numBox;
-                    let vx = c0[dl[0]], vy = c1[dl[0]];
-                    box[1] = vx; box[2] = vy;
-                    let bx = box[1], by = box[2];
-                    for (; i < dirtyCount; i++) {
-                        if (dm[i] !== 0x0003) break;
-                        const tid = dl[i];
-                        const obj = objs[tid];
-                        if (obj) {
-                            if (this._viewGen !== viewGen) {
-                                ch = this._ch; viewGen = this._viewGen;
-                                c0 = ch[0]; c1 = ch[1]; c2 = ch[2]; c3 = ch[3]; c4 = ch[4]; c5 = ch[5]; c10 = ch[10];
-                            }
-                            const nx = c0[tid]; if (nx !== vx) { vx = nx; box[1] = nx; bx = box[1]; }
-                            const ny = c1[tid]; if (ny !== vy) { vy = ny; box[2] = ny; by = box[2]; }
-                            obj.x = bx;
-                            obj.y = by;
-                        }
-                    }
-                } else if (dirtyCount >= 8 && firstMask === 0x0403) {
-                    const box = this._numBox;
-                    let vx = c0[dl[0]], vy = c1[dl[0]], vop = c10[dl[0]];
-                    box[1] = vx; box[2] = vy; box[3] = vop;
-                    let bx = box[1], by = box[2], bop = box[3];
-                    for (; i < dirtyCount; i++) {
-                        if (dm[i] !== 0x0403) break;
-                        const tid = dl[i];
-                        const obj = objs[tid];
-                        if (obj) {
-                            if (this._viewGen !== viewGen) {
-                                ch = this._ch; viewGen = this._viewGen;
-                                c0 = ch[0]; c1 = ch[1]; c2 = ch[2]; c3 = ch[3]; c4 = ch[4]; c5 = ch[5]; c10 = ch[10];
-                            }
-                            const nx = c0[tid]; if (nx !== vx) { vx = nx; box[1] = nx; bx = box[1]; }
-                            const ny = c1[tid]; if (ny !== vy) { vy = ny; box[2] = ny; by = box[2]; }
-                            const nop = c10[tid]; if (nop !== vop) { vop = nop; box[3] = nop; bop = box[3]; }
-                            obj.x = bx;
-                            obj.y = by;
-                            obj.opacity = bop;
-                        }
-                    }
-                } else if (dirtyCount >= 8 && firstMask === 0x0423) {
-                    const box = this._numBox;
-                    let vx = c0[dl[0]], vy = c1[dl[0]], vr = c5[dl[0]], vop = c10[dl[0]];
-                    box[1] = vx; box[2] = vy; box[3] = vr; box[4] = vop;
-                    let bx = box[1], by = box[2], br = box[3], bop = box[4];
-                    for (; i < dirtyCount; i++) {
-                        if (dm[i] !== 0x0423) break;
-                        const tid = dl[i];
-                        const obj = objs[tid];
-                        if (obj) {
-                            if (this._viewGen !== viewGen) {
-                                ch = this._ch; viewGen = this._viewGen;
-                                c0 = ch[0]; c1 = ch[1]; c2 = ch[2]; c3 = ch[3]; c4 = ch[4]; c5 = ch[5]; c10 = ch[10];
-                            }
-                            const nx = c0[tid]; if (nx !== vx) { vx = nx; box[1] = nx; bx = box[1]; }
-                            const ny = c1[tid]; if (ny !== vy) { vy = ny; box[2] = ny; by = box[2]; }
-                            const nr = c5[tid]; if (nr !== vr) { vr = nr; box[3] = nr; br = box[3]; }
-                            const nop = c10[tid]; if (nop !== vop) { vop = nop; box[4] = nop; bop = box[4]; }
-                            obj.x = bx;
-                            obj.y = by;
-                            obj.rotation = br;
-                            obj.opacity = bop;
-                        }
-                    }
-                }
-                // General fallback handles any remaining or heterogeneous targets seamlessly
-                for (; i < dirtyCount; i++) {
-                    const tid = dl[i];
-                    const obj = objs[tid];
-                    if (!obj) continue;
-                    if (this._viewGen !== viewGen) {
-                        ch = this._ch; viewGen = this._viewGen;
-                        c0 = ch[0]; c1 = ch[1]; c2 = ch[2]; c3 = ch[3]; c4 = ch[4]; c5 = ch[5]; c10 = ch[10];
-                    }
-                    const mask = dm[i];
-                    if (mask & 1) obj.x = c0[tid];
-                    if (mask & 2) obj.y = c1[tid];
-                    if (mask & 4) obj.z = c2[tid];
-                    if (mask & 8) obj.scaleX = c3[tid];
-                    if (mask & 16) obj.scaleY = c4[tid];
-                    if (mask & 32) obj.rotation = c5[tid];
-                    if (mask & 1024) obj.opacity = c10[tid];
-                    if (mask & 0xFBC0) {
-                        let rem = mask & 0xFBC0;
-                        for (let p = 6; rem !== 0 && p < 16; p++) {
-                            if (rem & (1 << p)) {
-                                obj[PROP_NAMES[p]] = ch[p][tid];
-                                rem &= ~(1 << p);
-                            }
-                        }
-                    }
-                }
+                const done = this._syncMaskFast(dl, dm, dirtyCount, dm[0]);
+                if (done < dirtyCount) this._syncGeneral(dl, dm, done, dirtyCount);
             }
-
             if (syncDOM && this._domBatcher.count > 0) {
                 this._ensureViews();
                 this._domBatcher.flush(this._channelsView, this._maxTargets, dl, dm, dirtyCount, true);
@@ -1518,37 +1752,59 @@ export class GsapWasm {
         if (snap.count > 0) this._dispatchEventRange(snap.evs, snap.count, 0);
     }
 
-    /**
-     * Advance entire animation engine by `dt` seconds in ONE WASM call.
-     */
-    tick(dt, { syncObjects = true, syncDOM = true } = {}) {
-        if (!Number.isFinite(dt) || dt < 0 || dt > 1e6) return 0;
-        this._ensureViews();
-        const needDirty = (syncObjects && this._jsTargetCount > 0) || (syncDOM && this._domBatcher.count > 0);
-        const trackFlag = needDirty ? 1 : 0;
-        this._ensureTrackDirty(trackFlag);
-        const dirtyCount = this._w.wasm_tick(dt);
-        if (!needDirty) {
-            // Immediately restore dirty tracking so subsequent set/seek/progress/quickSetter never miss dirty flags
-            this._ensureTrackDirty(1);
-        }
-        this._tickerTime += dt;
-        this._tickerFrame++;
-        const hasCb = this._callbacks.size > 0 || this._tlCallbacks.size > 0;
-        const snap = hasCb ? this._snapshotEvents() : { evs: null, count: 0 };
+    _tickPostWithCallbacks(dt, dirtyCount, needDirty, syncObjects, syncDOM) {
+        const snap = this._snapshotEvents();
         if (snap.count > 0) {
-            // GSAP parity: onStart sees pre-frame target state before new values are flushed
             this._dispatchEventRange(snap.evs, snap.count, 1);
         }
         if (dirtyCount > 0 && needDirty) {
-            this._syncDirty(syncObjects, syncDOM, false);
+            this._syncDirty(syncObjects, syncDOM, false, dirtyCount);
         }
         if (this._jsPropDrivers.size > 0) {
             this._syncJsPropDrivers();
         }
+        if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0) {
+            this.scrollTrigger.updateContainerAnimations(dt);
+        }
         if (snap.count > 0) {
             this._dispatchEventRange(snap.evs, snap.count, 2);
         }
+    }
+
+    /**
+     * Advance entire animation engine by `dt` seconds in ONE WASM call.
+     */
+    tick(dt, opts) {
+        if (!Number.isFinite(dt) || dt < 0 || dt > 1e6) return 0;
+        const syncObjects = opts ? opts.syncObjects !== false : true;
+        const syncDOM = opts ? opts.syncDOM !== false : true;
+        if (this._channelsView.buffer !== this._memory.buffer) this._refreshMemoryViews();
+        const needDirty = (syncObjects && this._jsTargetCount > 0) || (syncDOM && this._domBatcher.count > 0);
+        const trackFlag = needDirty ? 1 : 0;
+        if (trackFlag !== this._lastTrackDirty) {
+            this._w.wasm_set_track_dirty(trackFlag);
+            this._lastTrackDirty = trackFlag;
+        }
+        const dirtyCount = this._w.wasm_tick(dt);
+        if (!needDirty) {
+            this._w.wasm_set_track_dirty(1);
+            this._lastTrackDirty = 1;
+        }
+        this._tickerTime += dt;
+        this._tickerFrame++;
+        if (this._callbacks.size === 0 && this._tlCallbacks.size === 0) {
+            if (dirtyCount > 0 && needDirty) {
+                this._syncDirty(syncObjects, syncDOM, false, dirtyCount);
+            }
+            if (this._jsPropDrivers.size > 0) {
+                this._syncJsPropDrivers();
+            }
+            if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0) {
+                this.scrollTrigger.updateContainerAnimations(dt);
+            }
+            return dirtyCount;
+        }
+        this._tickPostWithCallbacks(dt, dirtyCount, needDirty, syncObjects, syncDOM);
         return dirtyCount;
     }
 
@@ -1602,6 +1858,19 @@ export class GsapWasm {
 }
 
 export { TweenHandle, TimelineHandle, TargetGroup };
+
+export function createGsapWasmSync(wasmBytesOrModule, config = {}) {
+    let mod;
+    if (wasmBytesOrModule instanceof WebAssembly.Module) {
+        mod = wasmBytesOrModule;
+    } else if (wasmBytesOrModule instanceof ArrayBuffer || ArrayBuffer.isView(wasmBytesOrModule)) {
+        mod = new WebAssembly.Module(wasmBytesOrModule);
+    } else {
+        throw new Error("createGsapWasmSync expects a WebAssembly.Module, Uint8Array, or ArrayBuffer");
+    }
+    const instance = new WebAssembly.Instance(mod, {});
+    return new GsapWasm(instance, config);
+}
 
 export async function createGsapWasm(wasmBytesOrModuleOrUrl, config = {}) {
     if (wasmBytesOrModuleOrUrl instanceof WebAssembly.Module) {

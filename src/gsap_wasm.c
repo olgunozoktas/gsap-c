@@ -243,6 +243,19 @@ GSAP_EXPORT uint32_t wasm_to_bulk_ex(
     );
 }
 
+GSAP_EXPORT uint32_t wasm_last_bulk_handle(void) { return gsap_last_bulk_handle(g_engine); }
+GSAP_EXPORT void     wasm_bulk_pause(uint32_t bh) { gsap_bulk_pause(g_engine, bh); }
+GSAP_EXPORT void     wasm_bulk_play(uint32_t bh) { gsap_bulk_play(g_engine, bh); }
+GSAP_EXPORT void     wasm_bulk_resume(uint32_t bh) { gsap_bulk_resume(g_engine, bh); }
+GSAP_EXPORT void     wasm_bulk_reverse(uint32_t bh) { gsap_bulk_reverse(g_engine, bh); }
+GSAP_EXPORT void     wasm_bulk_restart(uint32_t bh) { gsap_bulk_restart(g_engine, bh); }
+GSAP_EXPORT void     wasm_bulk_seek(uint32_t bh, double t) { gsap_bulk_seek(g_engine, bh, t); }
+GSAP_EXPORT void     wasm_bulk_progress(uint32_t bh, double p) { gsap_bulk_progress(g_engine, bh, p); }
+GSAP_EXPORT double   wasm_bulk_get_progress(uint32_t bh) { return gsap_bulk_get_progress(g_engine, bh); }
+GSAP_EXPORT void     wasm_bulk_set_timescale(uint32_t bh, double ts) { gsap_bulk_set_timescale(g_engine, bh, ts); }
+GSAP_EXPORT double   wasm_bulk_get_timescale(uint32_t bh) { return gsap_bulk_get_timescale(g_engine, bh); }
+GSAP_EXPORT void     wasm_bulk_kill(uint32_t bh) { gsap_bulk_kill(g_engine, bh); }
+
 /* Compute stagger delays directly into g_engine->stagger_scratch for JS multi-target tweens */
 GSAP_EXPORT double *wasm_stagger_compute(
     uint32_t count,
@@ -426,11 +439,17 @@ GSAP_EXPORT uint32_t wasm_scrolltrigger_create(
 GSAP_EXPORT void wasm_scrolltrigger_set_bounds(uint32_t id, double start_px, double end_px) {
     if (g_engine) gsap_scrolltrigger_set_bounds(&g_engine->scrolls, id, start_px, end_px);
 }
+GSAP_EXPORT void wasm_scrolltrigger_set_custom_axis(uint32_t id, uint32_t enabled) {
+    if (g_engine) gsap_scrolltrigger_set_custom_axis(&g_engine->scrolls, id, enabled ? 1u : 0u);
+}
 GSAP_EXPORT void wasm_scrolltrigger_kill(uint32_t id) {
     if (g_engine) gsap_scrolltrigger_kill(&g_engine->scrolls, id);
 }
 GSAP_EXPORT uint32_t wasm_scroll_update_all(double scroll_y, double dt) {
     return g_engine ? gsap_scroll_update_all(g_engine, &g_engine->scrolls, scroll_y, dt) : 0u;
+}
+GSAP_EXPORT uint32_t wasm_scrolltrigger_update_one(uint32_t id, double scroll_pos, double dt) {
+    return g_engine ? gsap_scrolltrigger_update_one(g_engine, &g_engine->scrolls, id, scroll_pos, dt) : 0u;
 }
 GSAP_EXPORT double wasm_scrolltrigger_progress(uint32_t id) {
     const gsap_scrolltrigger_t *st = g_engine ? gsap_scrolltrigger_resolve(&g_engine->scrolls, id) : NULL;

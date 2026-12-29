@@ -34,54 +34,54 @@
   <text x="711.0" y="436" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">3000ms</text>
   <text x="24" y="111" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700" fill="#1f2328">Bulk 50k × 120f (Uniform power2.out)</text>
   <text x="236" y="129" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">Official GSAP 3.15.1 (JS Objs)</text>
-  <rect x="245" y="119" width="384.8" height="13" rx="3.5" fill="#8c959f"/>
-  <text x="636.8" y="129" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">743.06 ms</text>
+  <rect x="245" y="119" width="374.9" height="13" rx="3.5" fill="#8c959f"/>
+  <text x="626.9" y="129" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">626.55 ms</text>
   <text x="856" y="129" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">1.0x</text>
   <text x="236" y="149" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">JS Float64Array for-loop</text>
-  <rect x="245" y="139" width="155.8" height="13" rx="3.5" fill="#bf8700"/>
-  <text x="407.8" y="149" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">14.55 ms</text>
-  <text x="856" y="149" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">51.1x</text>
+  <rect x="245" y="139" width="151.1" height="13" rx="3.5" fill="#bf8700"/>
+  <text x="403.1" y="149" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">13.42 ms</text>
+  <text x="856" y="149" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">46.7x</text>
   <text x="236" y="169" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">GSAP-C WASM Scalar</text>
-  <rect x="245" y="159" width="148.3" height="13" rx="3.5" fill="#0969da"/>
-  <text x="400.3" y="169" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">12.79 ms</text>
-  <text x="856" y="169" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">58.1x</text>
+  <rect x="245" y="159" width="145.1" height="13" rx="3.5" fill="#0969da"/>
+  <text x="397.1" y="169" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">12.10 ms</text>
+  <text x="856" y="169" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">51.8x</text>
   <text x="236" y="189" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">GSAP-C WASM SIMD128</text>
-  <rect x="245" y="179" width="109.7" height="13" rx="3.5" fill="#2da44e"/>
-  <text x="361.7" y="189" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">6.59 ms</text>
-  <text x="856" y="189" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">107.3x</text>
+  <rect x="245" y="179" width="107.3" height="13" rx="3.5" fill="#2da44e"/>
+  <text x="359.3" y="189" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">6.32 ms</text>
+  <text x="856" y="189" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">93.9x</text>
   <text x="236" y="209" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">JS Float64Array.fill() (no engine)</text>
-  <rect x="245" y="199" width="99.6" height="13" rx="3.5" fill="#8250df"/>
-  <text x="351.6" y="209" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">5.54 ms</text>
+  <rect x="245" y="199" width="94.4" height="13" rx="3.5" fill="#8250df"/>
+  <text x="346.4" y="209" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">5.06 ms</text>
   <text x="856" y="209" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">fastest raw fill</text>
   <text x="236" y="229" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">GSAP-C Native C11 -O3</text>
-  <rect x="245" y="219" width="96.1" height="13" rx="3.5" fill="#0e7c86"/>
-  <text x="348.1" y="229" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">5.21 ms</text>
+  <rect x="245" y="219" width="95.3" height="13" rx="3.5" fill="#0e7c86"/>
+  <text x="347.3" y="229" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">5.14 ms</text>
   <text x="856" y="229" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">0.043 ms/f</text>
   <text x="24" y="259" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700" fill="#1f2328">Bulk 50k × 120f (Heterogeneous — 50k unique starts)</text>
   <text x="236" y="277" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">Official GSAP 3.15.1 (JS Objs)</text>
-  <rect x="245" y="267" width="393.9" height="13" rx="3.5" fill="#8c959f"/>
-  <text x="645.9" y="277" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">869.33 ms</text>
+  <rect x="245" y="267" width="385.4" height="13" rx="3.5" fill="#8c959f"/>
+  <text x="637.4" y="277" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">750.96 ms</text>
   <text x="856" y="277" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">1.0x</text>
   <text x="236" y="297" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">JS Float64Array hetero loop</text>
-  <rect x="245" y="287" width="215.0" height="13" rx="3.5" fill="#bf8700"/>
-  <text x="467.0" y="297" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">40.17 ms</text>
-  <text x="856" y="297" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">21.6x</text>
+  <rect x="245" y="287" width="212.9" height="13" rx="3.5" fill="#bf8700"/>
+  <text x="464.9" y="297" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">38.76 ms</text>
+  <text x="856" y="297" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">19.4x</text>
   <text x="236" y="317" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">GSAP-C WASM SIMD128</text>
-  <rect x="245" y="307" width="168.5" height="13" rx="3.5" fill="#2da44e"/>
-  <text x="420.5" y="317" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">18.08 ms</text>
-  <text x="856" y="317" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">47.1x</text>
+  <rect x="245" y="307" width="152.3" height="13" rx="3.5" fill="#2da44e"/>
+  <text x="404.3" y="317" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">13.69 ms</text>
+  <text x="856" y="317" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">54.0x</text>
   <text x="236" y="337" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">GSAP-C WASM Scalar (fastest)</text>
-  <rect x="245" y="327" width="155.0" height="13" rx="3.5" fill="#0969da"/>
-  <text x="407.0" y="337" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">14.35 ms</text>
-  <text x="856" y="337" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">60.6x / 2.8x TA</text>
+  <rect x="245" y="327" width="151.5" height="13" rx="3.5" fill="#0969da"/>
+  <text x="403.5" y="337" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">13.50 ms</text>
+  <text x="856" y="337" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">55.6x / 2.9x TA</text>
   <text x="24" y="367" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" font-weight="700" fill="#1f2328">2D Grid Stagger 100×200 (20k × 120f elastic.out)</text>
   <text x="236" y="385" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">Official GSAP 3.15.1 (JS Objs)</text>
-  <rect x="245" y="375" width="461.2" height="13" rx="3.5" fill="#8c959f"/>
-  <text x="713.2" y="385" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">2762.58 ms</text>
+  <rect x="245" y="375" width="459.3" height="13" rx="3.5" fill="#8c959f"/>
+  <text x="711.3" y="385" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">2673.43 ms</text>
   <text x="856" y="385" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">1.0x</text>
   <text x="236" y="405" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">GSAP-C WASM SIMD128 Stagger</text>
-  <rect x="245" y="395" width="209.2" height="13" rx="3.5" fill="#2da44e"/>
-  <text x="461.2" y="405" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">36.35 ms</text>
-  <text x="856" y="405" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">75.99x</text>
+  <rect x="245" y="395" width="208.5" height="13" rx="3.5" fill="#2da44e"/>
+  <text x="460.5" y="405" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#1f2328">35.95 ms</text>
+  <text x="856" y="405" text-anchor="end" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#59636e">74.37x</text>
   <text x="24" y="453" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10" fill="#59636e">Logarithmic X-axis (1 ms – 3,500 ms). Pure uniform JS .fill() beats WASM when no easing/lifecycle engine is needed; WASM wins 2.8x on hetero &amp; 76x on 2D stagger.</text>
 </svg>

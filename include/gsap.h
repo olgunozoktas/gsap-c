@@ -146,7 +146,12 @@ typedef struct {
     double   duration;
     double   max_delay;
     double   prev_raw;
+    double   time_scale;
+    double   local_time;
     int32_t  repeat;
+    uint32_t gen;
+    uint8_t  paused;
+    uint8_t  reversed;
 } gsap_bulk_batch_t;
 
 typedef struct gsap_engine_s {
@@ -168,6 +173,7 @@ typedef struct gsap_engine_s {
     uint32_t bulk_batch_count;
     uint32_t bulk_double_cursor;
     uint32_t bulk_kill_cursor;
+    uint32_t last_bulk_handle;
 
     /* In-tick iteration state for O(1) swap-safe overwrite removal */
     uint32_t in_tick;
@@ -324,6 +330,19 @@ uint32_t gsap_to_bulk(
     uint32_t overwrite,
     const gsap_stagger_t *stagger
 );
+
+uint32_t gsap_last_bulk_handle(const gsap_engine_t *e);
+void     gsap_bulk_pause(gsap_engine_t *e, uint32_t bh);
+void     gsap_bulk_play(gsap_engine_t *e, uint32_t bh);
+void     gsap_bulk_resume(gsap_engine_t *e, uint32_t bh);
+void     gsap_bulk_reverse(gsap_engine_t *e, uint32_t bh);
+void     gsap_bulk_restart(gsap_engine_t *e, uint32_t bh);
+void     gsap_bulk_seek(gsap_engine_t *e, uint32_t bh, double time_sec);
+void     gsap_bulk_progress(gsap_engine_t *e, uint32_t bh, double p);
+double   gsap_bulk_get_progress(const gsap_engine_t *e, uint32_t bh);
+void     gsap_bulk_set_timescale(gsap_engine_t *e, uint32_t bh, double ts);
+double   gsap_bulk_get_timescale(const gsap_engine_t *e, uint32_t bh);
+void     gsap_bulk_kill(gsap_engine_t *e, uint32_t bh);
 
 /* Delayed Call */
 gsap_handle_t gsap_delayed_call(gsap_engine_t *e, double delay);

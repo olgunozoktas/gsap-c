@@ -1,7 +1,7 @@
 // GSAP-C Full Suite Entrypoint (mirrors greensock/gsap/src/all.js)
 // Exports the WASM engine factory plus every plugin & utility.
 
-import { createGsapWasm, GsapWasm, TimelineHandle, TweenHandle, TargetGroup, PROP, EASE } from "./gsap-wasm.js";
+import { createGsapWasm, createGsapWasmSync, GsapWasm, TimelineHandle, TweenHandle, TargetGroup, PROP, EASE } from "./gsap-wasm.js";
 import { DOMBatcher } from "./dom-batcher.js";
 import {
     createUtils,
@@ -36,13 +36,48 @@ const SNAPSHOT_PROPS = [
     "skewX", "skewY", "opacity", "width", "height", "colorR", "colorG", "colorB",
 ];
 
-/**
- * Instantiate GSAP-C WASM with ALL plugins, gsap.utils, gsap.context(),
- * gsap.matchMedia(), gsap.quickSetter(), and gsap.registerEffect() attached.
- */
-export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
-    const gsap = await createGsapWasm(wasmBytesOrModuleOrUrl, config);
+function resolveSvgPathString(spec) {
+    if (!spec) return "";
+    if (typeof spec === "string") {
+        const s = spec.trim();
+        if (/^[Mm]\s*-?\d/.test(s)) return s;
+        if (typeof document !== "undefined") {
+            try {
+                const el = document.querySelector(s);
+                if (el && typeof el.getAttribute === "function") return el.getAttribute("d") || "";
+            } catch { /* ignore invalid selector */ }
+        }
+        return s;
+    }
+    if (typeof spec === "object" && typeof spec.getAttribute === "function") {
+        return spec.getAttribute("d") || "";
+    }
+    return "";
+}
 
+function pointsToCubicSegments(pts) {
+    if (!Array.isArray(pts) || pts.length < 2) return null;
+    const segs = [];
+    for (let i = 0; i < pts.length - 1 && segs.length < 32; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const x1 = +p1.x || 0, y1 = +p1.y || 0;
+        const x2 = +p2.x || 0, y2 = +p2.y || 0;
+        const x0 = +p0.x || 0, y0 = +p0.y || 0;
+        const x3 = +p3.x || 0, y3 = +p3.y || 0;
+        // Catmull-Rom to cubic Bezier conversion
+        const c1x = x1 + (x2 - x0) / 6;
+        const c1y = y1 + (y2 - y0) / 6;
+        const c2x = x2 - (x3 - x1) / 6;
+        const c2y = y2 - (y3 - y1) / 6;
+        segs.push([x1, y1, c1x, c1y, c2x, c2y, x2, y2]);
+    }
+    return segs.length > 0 ? segs : null;
+}
+
+function attachFullPlugins(gsap) {
     gsap.utils = createUtils(gsap);
     gsap.morphSVG = new MorphSVGPlugin(gsap);
     gsap.drawSVG = new DrawSVGPlugin(gsap);
@@ -59,6 +94,270 @@ export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
     gsap.expoScale = new ExpoScaleEase(gsap);
     gsap.pixi = new PixiPlugin(gsap);
     gsap.easel = new EaselPlugin(gsap);
+
+    // Inline GSAP plugin syntax inside gsap.to / from / fromTo / set / tl.*
+    // Supports morphSVG, drawSVG, text, scrambleText, motionPath (SVG/selector/points), inertia, scrollTo, code.
+    gsap._inlinePluginHook = (h, target, tid, fromVars, vars, modeFlags, extraFlags, immediateApplyZero) => {
+        const updaters = [];
+        const isFrom = (modeFlags & (1 << 3)) !== 0;
+        const isFromTo = (modeFlags & (1 << 4)) !== 0;
+        const immRender = (extraFlags & (1 << 13)) !== 0;
+
+        // 1. Inline morphSVG: "#star" | "M..." | { shape: ..., autoAlign: true }
+        if (vars.morphSVG && typeof vars.morphSVG !== "number") {
+            const cfg = typeof vars.morphSVG === "object" && !("getAttribute" in vars.morphSVG)
+                ? vars.morphSVG
+                : { shape: vars.morphSVG };
+            const fromD = (isFromTo && fromVars && fromVars.morphSVG)
+                ? resolveSvgPathString(typeof fromVars.morphSVG === "object" && !("getAttribute" in fromVars.morphSVG) ? fromVars.morphSVG.shape : fromVars.morphSVG)
+                : (target && typeof target.getAttribute === "function" ? (target.getAttribute("d") || "") : "");
+            const toD = resolveSvgPathString(cfg.shape);
+            if (fromD && toD && target && typeof target.setAttribute === "function") {
+                const startPath = isFrom ? toD : fromD;
+                const endPath = isFrom ? fromD : toD;
+                const mh = gsap.morphSVG.create(startPath, endPath, { autoAlign: cfg.autoAlign !== false });
+                const apply = (r) => target.setAttribute("d", mh.toPathString(r));
+                if (immediateApplyZero) apply(1);
+                else if (immRender) apply(0);
+                updaters.push(apply);
+            }
+        }
+
+        // 2. Inline drawSVG: "0% 100%" | "20% 80%" | true | false | 0
+        if (vars.drawSVG !== undefined) {
+            const len = (target && typeof target.getTotalLength === "function")
+                ? target.getTotalLength()
+                : (Number.isFinite(+vars.drawSVGTotalLength) ? +vars.drawSVGTotalLength : 100);
+            const curRange = (isFromTo && fromVars && fromVars.drawSVG !== undefined)
+                ? DrawSVGPlugin.parseRange(fromVars.drawSVG, len)
+                : [0, 1];
+            const toRange = DrawSVGPlugin.parseRange(vars.drawSVG, len);
+            const s0 = isFrom ? toRange[0] : curRange[0];
+            const e0 = isFrom ? toRange[1] : curRange[1];
+            const s1 = isFrom ? curRange[0] : toRange[0];
+            const e1 = isFrom ? curRange[1] : toRange[1];
+            const apply = (r) => {
+                const cs = s0 + (s1 - s0) * r;
+                const ce = e0 + (e1 - e0) * r;
+                const { dashLength, gapLength, dashOffset } = gsap.drawSVG.compute(len, cs, ce);
+                if (target && target.style) {
+                    target.style.strokeDasharray = `${dashLength.toFixed(2)}px ${gapLength.toFixed(2)}px`;
+                    target.style.strokeDashoffset = `${dashOffset.toFixed(2)}px`;
+                }
+            };
+            if (immediateApplyZero) apply(1);
+            else if (immRender) apply(0);
+            updaters.push(apply);
+        }
+
+        // 3. Inline text: "New Text" | { value: "New Text", delimiter: " " }
+        if (vars.text !== undefined) {
+            const cfg = typeof vars.text === "object" && vars.text !== null ? vars.text : { value: String(vars.text) };
+            const delimiter = cfg.delimiter || "";
+            const orig = (target && typeof target.textContent === "string") ? target.textContent : "";
+            const dest = String(cfg.value ?? "");
+            const fromStr = isFrom ? dest : ((isFromTo && fromVars && fromVars.text !== undefined)
+                ? String(typeof fromVars.text === "object" ? fromVars.text.value : fromVars.text) : orig);
+            const toStr = isFrom ? orig : dest;
+            const fromParts = delimiter ? fromStr.split(delimiter) : Array.from(fromStr);
+            const toParts = delimiter ? toStr.split(delimiter) : Array.from(toStr);
+            const maxLen = Math.max(fromParts.length, toParts.length);
+            const apply = (r) => {
+                const cut = Math.max(0, Math.min(maxLen, Math.round(r * maxLen)));
+                const merged = toParts.slice(0, cut).concat(fromParts.slice(cut));
+                if (target && "textContent" in target) target.textContent = merged.join(delimiter);
+            };
+            if (immediateApplyZero) apply(1);
+            else if (immRender) apply(0);
+            updaters.push(apply);
+        }
+
+        // 4. Inline scrambleText: "VERIFIED" | { text: "VERIFIED", chars: "01", revealDelay: 0.2 }
+        if (vars.scrambleText !== undefined) {
+            const cfg = typeof vars.scrambleText === "object" && vars.scrambleText !== null
+                ? vars.scrambleText
+                : { text: String(vars.scrambleText) };
+            const dest = String(cfg.text ?? "");
+            const opts = {
+                revealDelay: cfg.revealDelay || 0,
+                chars: cfg.chars || "default",
+                rightToLeft: !!cfg.rightToLeft,
+                seed: cfg.seed ?? 42,
+            };
+            const apply = (r) => {
+                const s = gsap.scrambleText.compute(dest, r, opts);
+                if (target && "textContent" in target) target.textContent = s;
+            };
+            if (immediateApplyZero) apply(1);
+            else if (immRender) apply(0);
+            updaters.push(apply);
+        }
+
+        // 5. Inline motionPath: "M..." | "#orbit" | [{x,y}, ...] | { path: ..., autoRotate: true }
+        if (vars.motionPath && typeof vars.motionPath !== "number" && typeof vars.motionPath.pathId !== "number") {
+            const mp = vars.motionPath;
+            const pathSpec = (typeof mp === "object" && !Array.isArray(mp) && !("getAttribute" in mp))
+                ? mp.path
+                : mp;
+            const arSpec = (typeof mp === "object" && !Array.isArray(mp)) ? mp.autoRotate : false;
+            const autoRotate = (arSpec === true || typeof arSpec === "number") ? 1 : 0;
+            const arOffset = typeof arSpec === "number" && Number.isFinite(arSpec) ? arSpec : 0;
+
+            let segs = null;
+            if (Array.isArray(pathSpec)) {
+                if (pathSpec.length > 0 && Array.isArray(pathSpec[0])) segs = pathSpec;
+                else segs = pointsToCubicSegments(pathSpec);
+            } else {
+                const dStr = resolveSvgPathString(pathSpec);
+                if (dStr) {
+                    const mh = gsap.morphSVG.create(dStr, dStr, { autoAlign: false });
+                    const flat = mh.eval(0);
+                    const nSeg = Math.min(32, mh.segCount);
+                    segs = [];
+                    for (let si = 0; si < nSeg; si++) {
+                        const base = si * 8;
+                        segs.push([
+                            flat[base], flat[base + 1], flat[base + 2], flat[base + 3],
+                            flat[base + 4], flat[base + 5], flat[base + 6], flat[base + 7],
+                        ]);
+                    }
+                }
+            }
+            if (segs && segs.length > 0) {
+                const pathId = gsap.registerMotionPath(segs);
+                if (pathId > 0) {
+                    gsap._w.wasm_tween_attach_motionpath_ex(h, pathId, autoRotate, arOffset);
+                }
+            }
+        }
+
+        // 6. Inline inertia: { x: { velocity, min, max, resistance, snap }, y: { ... } }
+        if (vars.inertia && typeof vars.inertia === "object") {
+            const plans = [];
+            for (const key of Object.keys(vars.inertia)) {
+                if (!isSafeKey(key)) continue;
+                const spec = vars.inertia[key];
+                const isProp = Object.hasOwn(PROP, key);
+                const cur = isProp
+                    ? gsap._ch[PROP[key]][tid]
+                    : (target && typeof target[key] === "number" ? target[key] : 0);
+                const vel = typeof spec === "number" ? spec : (+spec.velocity || 0);
+                const hasBounds = typeof spec === "object" && (spec.min !== undefined || spec.max !== undefined);
+                const plan = gsap.inertia.plan({
+                    start: cur,
+                    velocity: vel,
+                    resistance: (typeof spec === "object" && spec.resistance) || 1000,
+                    min: (typeof spec === "object" && spec.min !== undefined) ? +spec.min : -1e9,
+                    max: (typeof spec === "object" && spec.max !== undefined) ? +spec.max : 1e9,
+                    hasBounds,
+                    minDuration: (typeof spec === "object" && spec.minDuration) || 0.2,
+                    maxDuration: (typeof spec === "object" && spec.maxDuration) || 2.0,
+                    snap: (typeof spec === "object" && spec.snap) || 0,
+                });
+                plans.push({ key, isProp, pid: isProp ? PROP[key] : -1, plan });
+            }
+            if (plans.length > 0) {
+                const isDom = target && typeof target.nodeType === "number" && target.style !== undefined;
+                const apply = (_r, p) => {
+                    for (let pi = 0; pi < plans.length; pi++) {
+                        const it = plans[pi];
+                        const val = it.plan.eval(p * it.plan.duration);
+                        if (it.isProp) {
+                            gsap._w.wasm_target_set(tid, it.pid, val);
+                            if (!isDom) target[it.key] = val;
+                        } else if (target && typeof target === "object") {
+                            target[it.key] = val;
+                        }
+                    }
+                    if (isDom) gsap._syncDirty(false, true, true);
+                };
+                if (immediateApplyZero) apply(1, 1);
+                updaters.push(apply);
+            }
+        }
+
+        // 7. Inline scrollTo: 400 | "#section" | { y: ..., x: ..., offsetY: 60, offsetX: 0 }
+        if (vars.scrollTo !== undefined) {
+            const sc = target || (typeof window !== "undefined" ? window : { scrollX: 0, scrollY: 0 });
+            const curX = sc.scrollX ?? sc.scrollLeft ?? 0;
+            const curY = sc.scrollY ?? sc.scrollTop ?? 0;
+            const cfg = (typeof vars.scrollTo === "object" && vars.scrollTo !== null)
+                ? vars.scrollTo
+                : { y: vars.scrollTo };
+            const resolveCoord = (val, isX) => {
+                if (val === undefined) return null;
+                if (typeof val === "number") return Number.isFinite(val) ? val : null;
+                if (typeof val === "string") {
+                    if (val === "max") {
+                        if (typeof document !== "undefined" && sc === window) {
+                            return isX
+                                ? Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+                                : Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+                        }
+                        return isX ? Math.max(0, (sc.scrollWidth || 0) - (sc.clientWidth || 0))
+                            : Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
+                    }
+                    if (typeof document !== "undefined") {
+                        try {
+                            const el = document.querySelector(val);
+                            if (el && typeof el.getBoundingClientRect === "function") {
+                                const r = el.getBoundingClientRect();
+                                return isX ? r.left + curX : r.top + curY;
+                            }
+                        } catch { /* ignore */ }
+                    }
+                    const n = parseFloat(val);
+                    return Number.isFinite(n) ? n : null;
+                }
+                return null;
+            };
+            const destX = resolveCoord(cfg.x, true);
+            const destY = resolveCoord(cfg.y, false);
+            const offX = cfg.offsetX || 0;
+            const offY = cfg.offsetY || 0;
+            const apply = (r) => {
+                const nx = destX !== null ? curX + (destX - offX - curX) * r : curX;
+                const ny = destY !== null ? curY + (destY - offY - curY) * r : curY;
+                if (typeof sc.scrollTo === "function") sc.scrollTo(nx, ny);
+                else {
+                    if (destX !== null) sc.scrollLeft = nx;
+                    if (destY !== null) sc.scrollTop = ny;
+                }
+            };
+            if (immediateApplyZero) apply(1);
+            updaters.push(apply);
+        }
+
+        // 8. Inline code: "const x = 1;" | { text: ..., lang: "js", cursor: true }
+        if (vars.code !== undefined) {
+            const cfg = (typeof vars.code === "object" && vars.code !== null)
+                ? vars.code
+                : { text: String(vars.code) };
+            const src = String(cfg.text ?? "");
+            const lang = cfg.lang || "js";
+            const total = src.length;
+            let lastCount = -1;
+            const apply = (r) => {
+                const count = Math.max(0, Math.min(total, Math.round(r * total)));
+                if (count !== lastCount) {
+                    lastCount = count;
+                    gsap.code.highlight(target, src, {
+                        lang,
+                        lineNumbers: cfg.lineNumbers !== false,
+                        highlightLines: cfg.highlightLines || [],
+                        dimOpacity: cfg.dimOpacity ?? 0.38,
+                        maxChars: count,
+                        showCursor: (cfg.cursor !== false) && count < total,
+                    });
+                }
+            };
+            if (immediateApplyZero) apply(1);
+            else if (immRender) apply(0);
+            updaters.push(apply);
+        }
+
+        return updaters;
+    };
 
     // gsap.quickSetter(target, prop) — immediately syncs WASM + JS/DOM target!
     gsap.quickSetter = (target, prop) => {
@@ -140,6 +439,18 @@ export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
             _snapshot(targets) {
                 snapshotTargets(targets);
             },
+            _snapshotCssProp(target, prop) {
+                if (!target || typeof target !== "object" || !target.style) return;
+                if (!snapshots.has(target)) snapshotTargets([target]);
+                const info = snapshots.get(target);
+                if (!info || !info.isDom) return;
+                if (!info.extraCss) info.extraCss = Object.create(null);
+                if (!(prop in info.extraCss)) {
+                    info.extraCss[prop] = prop.startsWith("--") && typeof target.style.getPropertyValue === "function"
+                        ? target.style.getPropertyValue(prop)
+                        : (target.style[prop] ?? "");
+                }
+            },
             _track(handle, targets) {
                 if (handle) created.push(handle);
                 snapshotTargets(targets);
@@ -189,10 +500,23 @@ export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
                             }
                             if (gsap._domBatcher && tid < gsap._domBatcher.touchedMask.length) {
                                 gsap._domBatcher.touchedMask[tid] = 0;
+                                gsap._domBatcher.hasPct[tid] = 0;
+                                gsap._domBatcher.xPct[tid] = 0;
+                                gsap._domBatcher.yPct[tid] = 0;
                             }
                         }
                         for (const sk of DOM_STYLE_KEYS) {
                             target.style[sk] = info.styles[sk];
+                        }
+                        if (info.extraCss) {
+                            for (const ck of Object.keys(info.extraCss)) {
+                                if (ck.startsWith("--") && typeof target.style.setProperty === "function") {
+                                    if (info.extraCss[ck]) target.style.setProperty(ck, info.extraCss[ck]);
+                                    else if (typeof target.style.removeProperty === "function") target.style.removeProperty(ck);
+                                } else {
+                                    target.style[ck] = info.extraCss[ck];
+                                }
+                            }
                         }
                     } else {
                         for (const k of Object.keys(info.props)) {
@@ -294,8 +618,26 @@ export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
     return gsap;
 }
 
+/**
+ * Instantiate GSAP-C WASM asynchronously with ALL plugins, complex CSS, inline plugin syntax,
+ * gsap.utils, gsap.context(), gsap.matchMedia(), gsap.quickSetter(), and gsap.registerEffect().
+ */
+export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
+    const gsap = await createGsapWasm(wasmBytesOrModuleOrUrl, config);
+    return attachFullPlugins(gsap);
+}
+
+/**
+ * Instantiate GSAP-C WASM 100% SYNCHRONOUSLY (zero await / zero fetch) from bytes or WebAssembly.Module.
+ */
+export function createFullGsapSync(wasmBytesOrModule, config = {}) {
+    const gsap = createGsapWasmSync(wasmBytesOrModule, config);
+    return attachFullPlugins(gsap);
+}
+
 export {
     createGsapWasm,
+    createGsapWasmSync,
     GsapWasm,
     TweenHandle,
     TimelineHandle,

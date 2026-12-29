@@ -23,6 +23,11 @@ export class DOMBatcher {
         this.styles = new Array(maxTargets);
         this.touchedMask = new Uint16Array(maxTargets);
         this.colorProp = new Uint8Array(maxTargets); // 0 = backgroundColor, 1 = color
+        this.xPct = new Float64Array(maxTargets);
+        this.yPct = new Float64Array(maxTargets);
+        this.hasPct = new Uint8Array(maxTargets);
+        this.xUnitStr = null;
+        this.yUnitStr = null;
         this.count = 0;
         this._cachedChannels = null;
         this._cachedBuf = null;
@@ -36,6 +41,64 @@ export class DOMBatcher {
         this.styles[tid] = element.style;
         this.touchedMask[tid] = 0;
         this.colorProp[tid] = 0;
+        this.hasPct[tid] = 0;
+        this.xPct[tid] = 0;
+        this.yPct[tid] = 0;
+        if (this.xUnitStr) this.xUnitStr.delete(tid);
+        if (this.yUnitStr) this.yUnitStr.delete(tid);
+    }
+
+    setPercent(tid, isY, val) {
+        if (tid < 0 || tid >= this.maxTargets) return;
+        this.hasPct[tid] = 1;
+        if (isY) this.yPct[tid] = val;
+        else this.xPct[tid] = val;
+        this.flushSingleTransform(tid);
+    }
+
+    setUnitTranslate(tid, isY, cssStr) {
+        if (tid < 0 || tid >= this.maxTargets) return;
+        this.hasPct[tid] = 1;
+        if (isY) {
+            if (!this.yUnitStr) this.yUnitStr = new Map();
+            this.yUnitStr.set(tid, cssStr);
+        } else {
+            if (!this.xUnitStr) this.xUnitStr = new Map();
+            this.xUnitStr.set(tid, cssStr);
+        }
+        this.flushSingleTransform(tid);
+    }
+
+    _buildPrefix(tid) {
+        const xu = this.xUnitStr ? this.xUnitStr.get(tid) : undefined;
+        const yu = this.yUnitStr ? this.yUnitStr.get(tid) : undefined;
+        let pre = "";
+        if (this.xPct[tid] !== 0 || this.yPct[tid] !== 0) {
+            pre += `translate(${r4(this.xPct[tid])}%,${r4(this.yPct[tid])}%) `;
+        }
+        if (xu !== undefined || yu !== undefined) {
+            pre += `translate(${xu ?? "0px"},${yu ?? "0px"}) `;
+        }
+        return pre;
+    }
+
+    flushSingleTransform(tid) {
+        const style = this.styles[tid];
+        if (!style) return;
+        const ch = this._ch;
+        const tfMask = this.touchedMask[tid] & TRANSFORM_MASK;
+        const pre = this.hasPct[tid] ? this._buildPrefix(tid) : "";
+        if (!ch || tfMask === 0) {
+            style.transform = pre ? pre.trim() : "";
+            return;
+        }
+        let tf = `${pre}translate3d(${r4(ch[0][tid])}px,${r4(ch[1][tid])}px,${r4(ch[2][tid])}px)`;
+        if (tfMask & 0x0020) tf += ` rotate(${r4(ch[5][tid])}deg)`;
+        if (tfMask & 0x0080) tf += ` rotateY(${r4(ch[7][tid])}deg)`;
+        if (tfMask & 0x0040) tf += ` rotateX(${r4(ch[6][tid])}deg)`;
+        if (tfMask & 0x0300) tf += ` skew(${r4(ch[8][tid])}deg,${r4(ch[9][tid])}deg)`;
+        if (tfMask & 0x0018) tf += ` scale(${r4(ch[3][tid])},${r4(ch[4][tid])})`;
+        style.transform = tf;
     }
 
     setColorProp(tid, isTextColor) {
@@ -49,6 +112,11 @@ export class DOMBatcher {
             this.elements[tid] = undefined;
             this.styles[tid] = undefined;
             this.touchedMask[tid] = 0;
+            this.hasPct[tid] = 0;
+            this.xPct[tid] = 0;
+            this.yPct[tid] = 0;
+            if (this.xUnitStr) this.xUnitStr.delete(tid);
+            if (this.yUnitStr) this.yUnitStr.delete(tid);
             this.count--;
         }
     }
@@ -103,6 +171,7 @@ export class DOMBatcher {
         const styles = this.styles;
         const touched = this.touchedMask;
         const cProp = this.colorProp;
+        const hasPct = this.hasPct;
         const safeCount = Math.min(1000000, Math.max(0, dirtyCount | 0));
         const safeMax = Math.min(1000000, Math.max(0, maxTargets | 0));
         const limit = boundedFlushCount(safeCount, safeMax);
@@ -123,7 +192,7 @@ export class DOMBatcher {
                 const tfMask = (touched[tid] | mask) & TRANSFORM_MASK;
                 touched[tid] = tfMask;
 
-                if ((tfMask & 0x03C4) === 0) {
+                if (hasPct[tid] === 0 && (tfMask & 0x03C4) === 0) {
                     const x = chX[tid], y = chY[tid];
                     if (tfMask === 0x0003 || tfMask === 0x0001 || tfMask === 0x0002) {
                         if (lastTfKind !== 1 || x !== lastX || y !== lastY) {
@@ -155,7 +224,8 @@ export class DOMBatcher {
                     }
                 } else {
                     // Rz * Ry * Rx order matches gsap_build_matrix3d & Official GSAP
-                    let tf = `translate3d(${r4(chX[tid])}px,${r4(chY[tid])}px,${r4(chZ[tid])}px)`;
+                    const pre = hasPct[tid] ? this._buildPrefix(tid) : "";
+                    let tf = `${pre}translate3d(${r4(chX[tid])}px,${r4(chY[tid])}px,${r4(chZ[tid])}px)`;
                     if (tfMask & 0x0020) tf += ` rotate(${r4(chRot[tid])}deg)`;
                     if (tfMask & 0x0080) tf += ` rotateY(${r4(chRY[tid])}deg)`;
                     if (tfMask & 0x0040) tf += ` rotateX(${r4(chRX[tid])}deg)`;

@@ -77,7 +77,7 @@ def main():
             page2.goto(f"{base}/examples/compare-gsap.html", wait_until="networkidle")
             page2.wait_for_function("() => window.__COMPARE_RESULT__ != null")
 
-            for mode in ["compositor", "staggered", "layout"]:
+            for mode in ["compositor", "staggered", "layout", "complex_css"]:
                 for count in [1, 10, 100, 1000]:
                     runs = []
                     for _ in range(5):

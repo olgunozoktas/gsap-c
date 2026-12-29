@@ -42,6 +42,7 @@ typedef struct {
     uint8_t  last_event;     /* gsap_scroll_event_t from most recent update */
     int8_t   direction;      /* 1 = down, -1 = up */
     uint8_t  event_mask;     /* bitmask of events fired on last update (bit 0=ENTER..bit 3=LEAVE_BACK) */
+    uint8_t  custom_axis;    /* 0 = window scroll_y batch, 1 = custom scroller / containerAnimation */
     uint16_t gen;            /* generational tag 1..4095 to prevent ABA handle aliasing */
     uint8_t  actions[4];     /* [onEnter, onLeave, onEnterBack, onLeaveBack] */
 
@@ -52,6 +53,7 @@ typedef struct {
     double   snap_inc;       /* >0 = snap progress to increment */
     double   progress;       /* raw clamped scroll progress [0..1] */
     double   smooth_progress;/* damped scrub progress [0..1] */
+    double   last_custom_pos;/* previous coordinate for custom_axis direction tracking */
 } gsap_scrolltrigger_t;
 
 typedef struct {
@@ -85,18 +87,33 @@ void gsap_scrolltrigger_set_bounds(
     double end_px
 );
 
+void gsap_scrolltrigger_set_custom_axis(
+    gsap_scroll_registry_t *reg,
+    uint32_t trigger_id,
+    uint8_t enabled
+);
+
 void gsap_scrolltrigger_kill(gsap_scroll_registry_t *reg, uint32_t trigger_id);
 
 /* Validated ScrollTrigger accessors (reject killed/stale handles) */
 const gsap_scrolltrigger_t *gsap_scrolltrigger_resolve(const gsap_scroll_registry_t *reg, uint32_t trigger_id);
 
-/* Evaluate ALL ScrollTriggers in ONE C/WASM call and drive linked tweens/timelines!
+/* Evaluate ALL window-axis ScrollTriggers in ONE C/WASM call and drive linked tweens/timelines!
  * Returns number of triggers that fired a zone transition event on this update.
  */
 uint32_t gsap_scroll_update_all(
     struct gsap_engine_s *engine,
     gsap_scroll_registry_t *reg,
     double scroll_y,
+    double dt
+);
+
+/* Evaluate one specific ScrollTrigger (custom scroller / horizontal / containerAnimation) */
+uint32_t gsap_scrolltrigger_update_one(
+    struct gsap_engine_s *engine,
+    gsap_scroll_registry_t *reg,
+    uint32_t trigger_id,
+    double scroll_pos,
     double dt
 );
 

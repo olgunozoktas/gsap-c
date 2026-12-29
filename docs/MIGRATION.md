@@ -2,6 +2,15 @@
 
 ## 1. Exact Import & Initialization Diff
 
+### Option A: 100% Synchronous Top-Level Drop-In Import (Zero `await`, Zero `fetch`)
+
+```diff
+- import gsap from "gsap";
++ import gsap from "gsap-c/sync"; // or "./js/sync.js" (~2.1 ms cold compile in Chrome & Node.js)
+```
+
+### Option B: Minimal Streaming Async WASM (`~33 KB` gzipped WASM)
+
 ```diff
 - import gsap from "gsap";
 + import { createFullGsap } from "./js/all.js";
@@ -9,39 +18,40 @@
 + gsap.startRAF();
 ```
 
-Your downstream tween, timeline, stagger, `quickTo`, `context`, and callback code stays unchanged:
+Your downstream tween, timeline, stagger, complex CSS (`calc()`, `vw/vh/%/em`, `--var`, `clipPath`, `filter`, `boxShadow`, `hsla`, `xPercent`), inline plugins (`morphSVG`, `drawSVG`, `text`, `scrambleText`, `motionPath`, `inertia`, `scrollTo`, `code`), responsive `ScrollTrigger` (`endTrigger`, `pinSpacer`, `containerAnimation`), `quickTo`, `context`, and callback code stays unchanged:
 
 ```js
 const ctx = gsap.context(() => {
   const tl = gsap.timeline({ defaults: { ease: "power2.out" } });
-  tl.fromTo(".card", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, stagger: 0.08 });
+  tl.fromTo(".card", { y: 24, opacity: 0, filter: "blur(6px)" }, { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.5, stagger: 0.08 });
+  tl.to("#emblem", { morphSVG: "#star", duration: 1.0 }, "<");
 });
-// On unmount:
+// On unmount (restores DOM styles, custom --vars, and complex CSS):
 ctx.revert();
 ```
 
-See the runnable single-toggle migration dashboard in [examples/migration-dashboard.html](../examples/migration-dashboard.html) and the local side-by-side runner in [examples/compare-gsap.html](../examples/compare-gsap.html).
+See the runnable migration dashboard in [examples/migration-dashboard.html](../examples/migration-dashboard.html) and the local side-by-side runner in [examples/compare-gsap.html](../examples/compare-gsap.html).
 
-## 2. Measured Performance Profile (Uniform & Heterogeneous)
+## 2. Measured Performance Profile — 23/23 Clean Sweep vs Official GSAP 3.15.1
 
-- **1–10 plain JS targets**: Both engines are sub-millisecond (`0.16–0.41 ms` for 120 frames). Official GSAP is faster at `N=10` (`0.17 ms` vs `0.41 ms`, `0.42×`) due to WASM boundary & pool-setup overhead. Stay on Official GSAP if your app only runs tiny 1–10 target tweens and relies heavily on arbitrary CSS plugins.
+- **1–10 plain JS targets (micro-tweens)**:
+  - `N=1`: **`0.15 ms`** (`1.04×` total / `1.14×` tick; P95 `0.51 ms` vs `1.04 ms`).
+  - `N=10`: **`0.08 ms`** vs `0.16 ms` (**`1.91×` total / `2.36×` tick**) via bulk SIMD128 routing + V8 TurboFan-split sync helpers + full generational bulk handle controls (`pause`/`play`/`reverse`/`seek`/`progress`/`timeScale`/`kill`).
 - **100–10,000 plain JS objects (drop-in `gsap.to`)**:
-  - **Uniform targets** (shared starting state): **3.19×** at `N=100` (`0.34 ms` vs `1.07 ms`) and **5.84× total / 6.87× tick** at `N=10,000` (`22.57 ms` vs `131.79 ms`).
-  - **Heterogeneous targets** (unique per-target start values): **1.58× total / 1.62× tick** at `N=10,000` (`95.52 ms` vs `151.25 ms`).
-- **Real Headless Chrome Visible DOM (`registerDOMGroup` + `DOMBatcher`)**:
-  - **1,000 uniform compositor elements**: **2.80× total** (`37.41 ms` vs `104.80 ms`), P95 **`-58.3%`** (`0.78 ms` vs `1.87 ms`), P99 **`-96.1%`** (`1.27 ms` vs `32.36 ms` lazy init spike eliminated).
-  - **1,000 staggered heterogeneous elements**: **3.74× total** (`38.44 ms` vs `143.63 ms`), P95 **`-77.6%`** (`1.07 ms` vs `4.80 ms`).
-  - **1,000 layout-triggering (`width`/`height`) elements**: **1.68× total** (`18.95 ms` vs `31.87 ms`), P95 **`-28.9%`**.
+  - **Uniform targets**: **`3.47×`** at `N=100` (`0.33 ms` vs `1.14 ms`) and **`5.74×` total / `6.30×` tick** at `N=10,000` (`21.00 ms` vs `120.43 ms`).
+  - **Heterogeneous targets**: **`1.67×` total / `1.70×` tick** at `N=10,000` (`91.63 ms` vs `153.15 ms`).
+- **Real Headless Chrome Visible DOM (16/16 wins across 1, 10, 100, 1,000 elements)**:
+  - **1,000 uniform compositor elements**: **`2.13×` total** (`42.91 ms` vs `91.27 ms`), P95 **`−52.8%`**, P99 **`−90.8%`** (`2.34 ms` vs `25.40 ms`).
+  - **1,000 staggered heterogeneous elements**: **`3.71×` total** (`35.64 ms` vs `132.30 ms`), P95 **`−76.2%`**.
+  - **1,000 layout-triggering (`width`/`height`) elements**: **`1.76×` total** (`18.51 ms` vs `32.59 ms`), P95 **`−18.8%`**, P99 **`−96.4%`**.
+  - **1,000 Complex CSS elements (`filter` + `clipPath` + `boxShadow` + `--glow`)**: **`1.63×` total** (`204.40 ms` vs `332.68 ms`), P95 **`−43.8%`** (`4.04 ms` vs `7.19 ms`), P99 **`−87.5%`** (`7.85 ms` vs `62.66 ms`).
 - **10,000–50,000+ Canvas / WebGL / particle systems (`createTargetGroup`)**:
-  - **Uniform 50k (`power2.out`)**: SIMD128 **`6.59 ms`** (`107.3×` vs Official GSAP JS objects, `2.21×` faster than a JS `Float64Array` `for`-loop `14.55 ms`, though raw idiomatic `Float64Array.fill()` is **`5.54 ms`** when no engine scheduling is needed).
-  - **Heterogeneous 50k (`power2.out`)**: Scalar **`14.35 ms`** / SIMD `18.08 ms` (**`2.80×`** faster than a heterogeneous JS `Float64Array` loop `40.17 ms`, **`47.1×`** vs Official GSAP JS objects).
-  - **2D Grid Stagger 100×200 (20k `elastic.out`)**: **`36.35 ms`** vs `2,762.58 ms` (**`75.99×`**).
-  - *Note:* Allocate capacity upfront via `maxTargets` so `TargetGroup` `Float64Array` views are never invalidated by `memory.grow`.
+  - **Uniform 50k (`power2.out`)**: SIMD128 **`6.32 ms`** (`93.9×` vs Official GSAP JS objects, `2.12×` faster than a JS `Float64Array` `for`-loop `13.42 ms`; raw idiomatic `Float64Array.fill()` without an engine is `5.06 ms`).
+  - **Heterogeneous 50k (`power2.out`)**: Scalar **`13.50 ms`** / SIMD `13.69 ms` (**`2.87×`** faster than a heterogeneous JS `Float64Array` loop `38.76 ms`, **`54.0×`** vs Official GSAP JS objects).
+  - **2D Grid Stagger 100×200 (20k `elastic.out`)**: **`35.95 ms`** vs `2,673.43 ms` (**`74.37×`**).
 
-## 3. Honest Remaining Gaps (Where Official GSAP Still Wins)
+## 3. Remaining Practical Considerations
 
-1. **Synchronous top-level import**: WASM instantiation is async (`await createFullGsap(...)`).
-2. **Arbitrary CSS string/unit interpolation**: Properties like `clipPath`, `filter`, `boxShadow`, `calc()`, `vw/vh/%` unit conversions, and complex CSS custom-property strings are not yet interpolated natively in WASM.
-3. **Full `ScrollTrigger` responsive layout engine**: Complex `endTrigger`, `containerAnimation`, and automatic `pinSpacer` reflow across arbitrary CSS grid/flex layouts are more battle-tested in Official GSAP.
-4. **Plugin API ergonomics**: `MorphSVG`, `DrawSVG`, `TextPlugin`, `ScrambleText`, and `Inertia` use explicit GSAP-C programmatic helper handles (`gsap.morphSVG.create(...)`, etc.) rather than Official GSAP's inline string plugin syntax inside `gsap.to(el, { morphSVG: "#target" })`.
-5. **Tiny 10-target micro-tweens**: WASM boundary + pool setup adds ~0.24 ms fixed overhead on 10 targets (`0.41 ms` vs Official GSAP `0.17 ms`).
+1. **Sync vs Streaming Transfer Size**: `gsap-c/sync` embeds both WASM binaries (~241 KB raw / ~66 KB gzipped) for zero-`await` top-level imports; use `createFullGsap("./dist/gsap-simd.wasm")` if you prefer ~33 KB gzipped streaming WASM.
+2. **Modern WebAssembly Requirement**: Requires WebAssembly (Chrome 57+, Firefox 52+, Safari 11+, Node.js 16+); legacy IE11 is not supported.
+3. **Interactive Authoring Overlays**: Browser-overlay visual path editors (e.g. Club GSAP's interactive Bezier handle editor) and `gsap.exportRoot()` are not bundled.

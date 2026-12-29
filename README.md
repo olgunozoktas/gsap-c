@@ -39,16 +39,17 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 
 | Workload | Official GSAP 3.15.1 (P50) | GSAP-C SIMD128 (P50) | Speedup (Total / Tick) | Honest Notes |
 |---|---:|---:|---:|---|
-| **JS Sync 1 × 120f** (uniform) | 0.17 ms | **0.16 ms** | **1.04×** / 1.30× | Sub-ms parity |
-| **JS Sync 10 × 120f** (uniform) | **0.17 ms** | 0.41 ms | **0.42×** *(GSAP wins)* | WASM boundary/pool setup overhead dominates at N=10 |
-| **JS Sync 100 × 120f** (uniform) | 1.07 ms | **0.34 ms** | **3.19×** / 3.92× | Drop-in `gsap.to(objects)` |
-| **JS Sync 10,000 × 120f** (uniform) | 131.79 ms | **22.57 ms** | **5.84×** / **6.87×** | `_numBox` tagged HeapNumber reuse eliminates V8 GC churn |
-| **JS Sync 10,000 × 120f** (heterogeneous) | 151.25 ms | **95.52 ms** | **1.58×** / **1.62×** | Unique per-target starts (every target differs every frame) |
-| **Mock DOM 5,000 × 60f** (uniform) | 61.31 ms | **8.36 ms** | **7.33×** / **7.88×** | `DOMBatcher` single-pass write-only style flush |
-| **Mock DOM 5,000 × 60f** (hetero staggered) | 222.69 ms | **108.85 ms** | **2.05×** / **2.02×** | Every element gets unique transform & opacity string |
-| **Real Chrome 1,000 DOM × 60f** (uniform compositor) | 104.80 ms (P95 1.87 ms, P99 32.36 ms) | **37.41 ms** (**P95 0.78 ms**, **P99 1.27 ms**) | **2.80×** (P95 **-58.3%**) | Headless Chrome COOP/COEP; 100% element parity PASS |
-| **Real Chrome 1,000 DOM × 60f** (staggered hetero) | 143.63 ms (P95 4.80 ms) | **38.44 ms** (**P95 1.07 ms**) | **3.74×** (P95 **-77.6%**) | Unique per-element DOM writes; 100% element parity PASS |
-| **Real Chrome 1,000 DOM × 60f** (layout `width`/`height`) | 31.87 ms (P95 0.49 ms) | **18.95 ms** (**P95 0.34 ms**) | **1.68×** (P95 **-28.9%**) | Aligned 8px → 42px; 100% element parity PASS |
+| **JS Sync 1 × 120f** (uniform) | 0.15 ms (P95 1.04) | **0.15 ms (P95 0.51)** | **1.04×** / 1.14× | Sub-ms parity + half the P95 tail latency |
+| **JS Sync 10 × 120f** (micro) | 0.16 ms | **0.08 ms** | **1.91×** / **2.36×** | Bulk SIMD128 + TurboFan-split sync + full bulk handle controls |
+| **JS Sync 100 × 120f** (uniform) | 1.14 ms | **0.33 ms** | **3.47×** / **3.99×** | Drop-in `gsap.to(objects)` |
+| **JS Sync 10,000 × 120f** (uniform) | 120.43 ms | **21.00 ms** | **5.74×** / **6.30×** | `_numBox` tagged HeapNumber reuse eliminates V8 GC churn |
+| **JS Sync 10,000 × 120f** (heterogeneous) | 153.15 ms | **91.63 ms** | **1.67×** / **1.70×** | Unique per-target starts (every target differs every frame) |
+| **Mock DOM 5,000 × 60f** (uniform) | 64.16 ms | **8.47 ms** | **7.57×** / **8.11×** | `DOMBatcher` single-pass write-only style flush |
+| **Mock DOM 5,000 × 60f** (hetero staggered) | 209.72 ms | **97.24 ms** | **2.16×** / **2.10×** | Every element gets unique transform & opacity string |
+| **Real Chrome 1,000 DOM × 60f** (uniform compositor) | 91.27 ms (P95 1.69, P99 25.40) | **42.91 ms** (**P95 0.80**, **P99 2.34**) | **2.13×** (P95 **−52.8%**) | Headless Chrome COOP/COEP; 100% element parity PASS |
+| **Real Chrome 1,000 DOM × 60f** (staggered hetero) | 132.30 ms (P95 4.48, P99 8.75) | **35.64 ms** (**P95 1.07**, **P99 2.88**) | **3.71×** (P95 **−76.2%**) | Unique per-element DOM writes; 100% element parity PASS |
+| **Real Chrome 1,000 DOM × 60f** (layout `width`/`height`) | 32.59 ms (P95 0.43, P99 12.61) | **18.51 ms** (**P95 0.35**, **P99 0.45**) | **1.76×** (P95 **−18.8%**) | Aligned 8px → 42px; 100% element parity PASS |
+| **Real Chrome 1,000 DOM × 60f** (Complex CSS `filter`/`clipPath`/`boxShadow`/`--var`) | 332.68 ms (P95 7.19, P99 62.66) | **204.40 ms** (**P95 4.04**, **P99 7.85**) | **1.63×** (P95 **−43.8%**, P99 **−87.5%**) | Pre-compiled `Float64Array` CSS slots + WASM ease; 100% parity PASS |
 
 </details>
 
@@ -58,7 +59,7 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/charts/bench_bulk_dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/charts/bench_bulk_light.svg">
-    <img alt="GSAP-C v2.0.0 Bulk SoA 50,000 Targets and 2D Grid Stagger Benchmark (Log Scale ms, Lower is Better)" src="assets/charts/bench_bulk_light.svg" width="880">
+    <img alt="GSAP-C v2.1 Bulk SoA 50,000 Targets and 2D Grid Stagger Benchmark (Log Scale ms, Lower is Better)" src="assets/charts/bench_bulk_light.svg" width="880">
   </picture>
 </p>
 
@@ -67,14 +68,14 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 
 | Workload | Official GSAP (JS Objs P50) | JS `Float64Array` Comparator | GSAP-C Scalar WASM | GSAP-C SIMD128 WASM | Speedup vs GSAP |
 |---|---:|---:|---:|---:|---:|
-| **Bulk 1,000 × 120f** (`power2.out`, uniform) | 9.13 ms | 0.26 ms loop / 0.10 ms `.fill()` | 0.15 ms | **0.08 ms** | **103.2×** |
-| **Bulk 10,000 × 120f** (`power2.out`, uniform) | 135.92 ms | 2.78 ms loop / 0.95 ms `.fill()` | 2.46 ms | **1.30 ms** | **99.6×** |
-| **Bulk 50,000 × 120f** (`power2.out`, uniform) | 743.06 ms | 14.55 ms loop / **5.54 ms `.fill()`** | 12.79 ms | **6.59 ms** | **107.3×** |
-| **Bulk 50,000 × 120f** (`elastic.out`, uniform) | 724.99 ms | 14.25 ms loop / **5.42 ms `.fill()`** | 12.58 ms | **6.62 ms** | **104.2×** |
-| **Bulk 50,000 × 120f** (`power2.out`, heterogeneous) | 869.33 ms | 40.17 ms hetero loop | **14.35 ms** | 18.08 ms | **47.1×** (2.80× vs JS-TA) |
-| **2D Grid Stagger 100×200 (20k) × 120f** (`elastic.out`) | 2,762.58 ms | — | — | **36.35 ms** | **75.99×** |
-| **MorphSVG 32-Seg Eval (100k) / ASCII `toPathString` (10k)** | — | — | 23.01 ms | **16.42 ms** eval / **24.15 ms** ASCII | **1.40×** SIMD eval |
-| **Native C11 `-O3` 50,000 × 120f** (`power2.out`) | 743.06 ms | — | **5.21 ms** (native) | — | `0.043 ms/frame` |
+| **Bulk 1,000 × 120f** (`power2.out`, uniform) | 7.60 ms | 0.25 ms loop / 0.09 ms `.fill()` | 0.14 ms | **0.08 ms** | **94.9×** |
+| **Bulk 10,000 × 120f** (`power2.out`, uniform) | 116.6 ms | 2.50 ms loop / 0.87 ms `.fill()` | 2.31 ms | **1.22 ms** | **95.6×** |
+| **Bulk 50,000 × 120f** (`power2.out`, uniform) | 626.55 ms | 13.42 ms loop / **5.06 ms `.fill()`** | 12.10 ms | **6.32 ms** | **93.9×** |
+| **Bulk 50,000 × 120f** (`elastic.out`, uniform) | 609.0 ms | 13.60 ms loop / **5.13 ms `.fill()`** | 11.97 ms | **6.31 ms** | **96.7×** |
+| **Bulk 50,000 × 120f** (`power2.out`, heterogeneous) | 750.96 ms | 38.76 ms hetero loop | **13.50 ms** | 13.69 ms | **54.0×** (2.87× vs JS-TA) |
+| **2D Grid Stagger 100×200 (20k) × 120f** (`elastic.out`) | 2,673.43 ms | — | — | **35.95 ms** | **74.37×** |
+| **MorphSVG 32-Seg Eval (100k) / ASCII `toPathString` (10k)** | — | — | 22.48 ms | **15.01 ms** eval / **23.46 ms** ASCII | **1.50×** SIMD eval |
+| **Native C11 `-O3` 50,000 × 120f** (`power2.out`) | 626.55 ms | — | **5.14 ms** (native) | — | `0.043 ms/frame` |
 | **Native C23 GPUI Host (1,000 active bindings)** | — | — | **P95 0.0744 ms** (Clang C23) | **1.79% of 240 Hz frame** | 0 layout passes, 0 steady allocs |
 
 </details>
@@ -87,7 +88,7 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/charts/bench_gpui_formal_dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/charts/bench_gpui_formal_light.svg">
-    <img alt="GSAP-C v2.0.0 Native C11/C23 GPUI Host 240 Hz Frame Budget and 8/8 Formal Verification Gate" src="assets/charts/bench_gpui_formal_light.svg" width="880">
+    <img alt="GSAP-C v2.1 Native C11/C23 GPUI Host 240 Hz Frame Budget and 8/8 Formal Verification Gate" src="assets/charts/bench_gpui_formal_light.svg" width="880">
   </picture>
 </p>
 
@@ -100,9 +101,9 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 | **2/8** | **TLA+ / TLC2** | `specs/tla/ScrollTrigger.tla` (6 invariants) | **366 states, 58 distinct, depth 5, 0 errors** |
 | **3/8** | **TLA+ / TLC2** | `specs/tla/GsapHost.tla` (8 non-tautological invariants: `TypeOK`, `NoStaleWrites`, `NoLostMidDispatchWrites`, `NoDuplicateReemitOnAck`, `IdleWhenNoLiveAnims`, `WakeMatchesEngine`, `NoOrphanAnims`, `NoOrphanDirty`) | **5,180,945 states, 749,076 distinct, depth 22, 0 errors** |
 | **4/8** | **AnTT Kernel** | `specs/antt/src/Lib.antt` dependent-type proofs | **51 declarations admitted, 0 rejected, 0 holes** |
-| **5/8** | **AnTT Polyglot v2.0.0** | `antt verify --min-obligations 34 src js` + SARIF 2.1.0 (`dist/antt-polyglot.sarif`) | **91 proved (34 contracts, 57 guards), 0 refused, 0 skipped, `gcc` 10/10 + `node --check` 8/8 PASS** |
-| **6/8** | **Clang WASM32 + C11 + C23 + ASan/UBSan** | Scalar + SIMD128 WASM, `libgsap.a`/`.so`, C11 & Clang C23, ASan + UBSan + `float-cast-overflow` | **198/198 core + 484/484 host PASS (0 warnings, 0 UB)** |
-| **7/8** | **Parity, Audit, Capabilities & Types** | `bench/oracle_test.mjs`, `tests/test_wasm.mjs`, `tests/test_capabilities.mjs`, `tests/test_audit_regressions.mjs`, `tests/test_types.mjs` | **4 oracle + 698 WASM + 17 capabilities + 15 audit regressions + 13 types PASS** |
+| **5/8** | **AnTT Polyglot v2.0.0** | `antt verify --min-obligations 34 src js` + SARIF 2.1.0 (`dist/antt-polyglot.sarif`) | **91 proved (34 contracts, 57 guards), 0 refused, 0 skipped, `gcc` 10/10 + `node --check` 10/10 PASS** |
+| **6/8** | **Clang WASM32 + C11 + C23 + ASan/UBSan** | Scalar + SIMD128 WASM + Sync bundle, `libgsap.a`/`.so`, C11 & Clang C23, ASan + UBSan + `float-cast-overflow` | **198/198 core + 484/484 host PASS (0 warnings, 0 UB)** |
+| **7/8** | **Parity, Audit, Capabilities & Types** | `bench/oracle_test.mjs`, `tests/test_wasm.mjs`, `tests/test_capabilities.mjs`, `tests/test_audit_regressions.mjs`, `tests/test_full_parity.mjs`, `tests/test_types.mjs` | **4 oracle + 698 WASM + 17 capabilities + 15 audit + 5 full parity + 13 types PASS** |
 | **8/8** | **Zero-Node Supply-Chain & Docs Build** | `scripts/check-supply-chain.sh` + `make docs` (`_site/` excludes `js/inspector.js`, `compare-gsap.html`, `ref/`) | **6/6 PASS (0 Node.js, 0 npm deps, 0 CDN, 0 `innerHTML`, strict CSP)** |
 
 </details>
@@ -111,8 +112,8 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 
 ## Documentation & Guides
 
-- **Compatibility Matrix (honest Complete / Partial / Custom API status):** [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)
-- **Web Migration Guide (exact import diff & honest trade-offs):** [`docs/MIGRATION.md`](docs/MIGRATION.md)
+- **Compatibility Matrix (Complete / Partial / Custom API status):** [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)
+- **Web Migration Guide (sync & async import diffs + full benchmark profile):** [`docs/MIGRATION.md`](docs/MIGRATION.md)
 - **Native C11/C23 GPUI Host Integration Guide:** [`docs/GPUI_INTEGRATION.md`](docs/GPUI_INTEGRATION.md)
 - **Formal Verification Traceability Report:** [`reports/VERIFICATION.md`](reports/VERIFICATION.md)
 - **Optimization Experiments Log (retained, rejected & deferred):** [`reports/EXPERIMENTS.md`](reports/EXPERIMENTS.md)
@@ -121,19 +122,43 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 
 ## Quick Start
 
-### Web / Node.js (ESM + Zero-Runtime WASM)
+### Web / Node.js — Option A: 100% Synchronous Top-Level Import (Zero `await`, Zero `fetch`)
+
+```js
+import gsap, { ScrollTrigger } from "gsap-c/sync"; // or "./js/sync.js"
+
+// Immediately ready on line 1 — works in both Node.js and modern browsers (~2.1 ms cold compile)
+gsap.to(".card", {
+    xPercent: -50,
+    width: "calc(100% - 40px)",
+    filter: "blur(8px) brightness(1.4)",
+    clipPath: "inset(10% 20% 30% 40% round 12px)",
+    boxShadow: "0px 20px 40px rgba(34,211,238,0.5)",
+    "--glow": 1,
+    duration: 0.8,
+    ease: "power2.out",
+});
+
+// Inline plugin syntax (MorphSVG, DrawSVG, Text, ScrambleText, MotionPath, Inertia, ScrollTo, Code)
+gsap.to("#shape", { morphSVG: "#star", duration: 1.2 });
+gsap.to("#headline", { scrambleText: { text: "VERIFIED", chars: "01" }, duration: 1 });
+gsap.to("#rocket", { motionPath: { path: "#orbit", autoRotate: true }, duration: 2 });
+
+// Responsive ScrollTrigger (endTrigger, automatic pinSpacer reflow, containerAnimation)
+gsap.to(".panel", {
+    xPercent: -100,
+    scrollTrigger: { trigger: ".track", endTrigger: ".footer", pin: true, scrub: true },
+});
+```
+
+### Web / Node.js — Option B: Streaming Async WASM (`createFullGsap`) & Bulk SoA `TargetGroup`
 
 ```js
 import { createFullGsap } from "./js/all.js";
 
 const gsap = await createFullGsap("./dist/gsap-simd.wasm", { maxTargets: 65536, maxTweens: 65536 });
 
-// 1. Drop-in GSAP API
-const box = { x: 0, y: 0, rotation: 0 };
-gsap.to(box, { x: 500, rotation: 360, duration: 1.0, ease: "power2.out" });
-gsap.tick(0.5); // box.x === 375, box.rotation === 270
-
-// 2. Zero-Copy Data-Oriented SIMD128 TargetGroup (WebGL / Canvas / Particles / High-Count DOM)
+// Zero-Copy Data-Oriented SIMD128 TargetGroup (WebGL / Canvas / Particles / High-Count DOM)
 const particles = gsap.createTargetGroup(20000);
 particles.to({
     x: 500, y: 300, opacity: 0.1, duration: 1.0, ease: "elastic.out",

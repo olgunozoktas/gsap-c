@@ -39,8 +39,8 @@ echo "[5/8] AnTT Polyglot Contract & Toolchain Gate (ALL C11/C23 + JS files)..."
 echo "[6/8] Zero-Runtime Scalar + SIMD128 WASM, C11+C23 Native Lib, Host & ASan/UBSan..."
 (cd "$ROOT" && make all && make test-c23 && make asan)
 
-echo "[7/8] Oracle, Full-Suite WASM Parity, Audit Regressions, Types & 10k Stress..."
-(cd "$ROOT" && node bench/oracle_test.mjs && node tests/test_wasm.mjs && node tests/test_capabilities.mjs && node tests/test_audit_regressions.mjs && node tests/test_types.mjs)
+echo "[7/8] Oracle, Full-Suite WASM Parity, Audit Regressions, Full Feature Parity, Types & 10k Stress..."
+(cd "$ROOT" && node bench/oracle_test.mjs && node tests/test_wasm.mjs && node tests/test_capabilities.mjs && node tests/test_audit_regressions.mjs && node tests/test_full_parity.mjs && node tests/test_types.mjs)
 
 echo "[8/8] Zero-Node Supply-Chain & Production Docs Build Gate..."
 (cd "$ROOT" && make docs && ./scripts/check-supply-chain.sh)

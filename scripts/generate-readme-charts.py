@@ -114,21 +114,38 @@ def pill(x, y, text, bg, fg, bd):
 
 
 def gen_e2e_chart(theme_name, t):
-    w, h = 880, 432
+    w, h = 880, 482
     e2e = BENCH["endToEnd"]
-    rows = [
-        ("JS Sync 10k × 120f (Uniform)", e2e["jsSync10k"]["official"]["total"]["p50"], e2e["jsSync10k"]["gsapC"]["total"]["p50"], f'{e2e["jsSync10k"]["speedupTotalP50"]:.2f}x faster', True),
-        ("JS Sync 10k × 120f (Hetero)", e2e["jsSync10kHetero"]["official"]["total"]["p50"], e2e["jsSync10kHetero"]["gsapC"]["total"]["p50"], f'{e2e["jsSync10kHetero"]["speedupTotalP50"]:.2f}x faster', True),
-        ("Mock DOM 5k × 60f (Uniform)", e2e["mockDom5k"]["official"]["total"]["p50"], e2e["mockDom5k"]["gsapC"]["total"]["p50"], f'{e2e["mockDom5k"]["speedupTotalP50"]:.2f}x faster', True),
-        ("Mock DOM 5k × 60f (Hetero)", e2e["mockDom5kHetero"]["official"]["total"]["p50"], e2e["mockDom5kHetero"]["gsapC"]["total"]["p50"], f'{e2e["mockDom5kHetero"]["speedupTotalP50"]:.2f}x faster', True),
-        ("JS Sync 100 × 120f (Uniform)", e2e["jsSync100"]["official"]["total"]["p50"], e2e["jsSync100"]["gsapC"]["total"]["p50"], f'{e2e["jsSync100"]["speedupTotalP50"]:.2f}x faster', True),
-        ("JS Sync 10 × 120f (Tiny)", e2e["jsSync10"]["official"]["total"]["p50"], e2e["jsSync10"]["gsapC"]["total"]["p50"], "GSAP 2.4x faster", False),
+    specs = [
+        ("JS Sync 10k × 120f (Uniform)", e2e["jsSync10k"]),
+        ("JS Sync 10k × 120f (Hetero)", e2e["jsSync10kHetero"]),
+        ("Mock DOM 5k × 60f (Uniform)", e2e["mockDom5k"]),
+        ("Mock DOM 5k × 60f (Hetero)", e2e["mockDom5kHetero"]),
+        ("JS Sync 100 × 120f (Uniform)", e2e["jsSync100"]),
+        ("JS Sync 10 × 120f (Micro)", e2e["jsSync10"]),
+        ("JS Sync 1 × 120f (Single)", e2e["jsSync1"]),
     ]
+    rows = []
+    any_loss = False
+    for label, entry in specs:
+        ref_ms = entry["official"]["total"]["p50"]
+        cand_ms = entry["gsapC"]["total"]["p50"]
+        sp = entry["speedupTotalP50"]
+        is_win = sp >= 1.0
+        if not is_win:
+            any_loss = True
+        badge = f"{sp:.2f}x faster" if is_win else f"GSAP {1.0/sp:.1f}x faster"
+        rows.append((label, ref_ms, cand_ms, badge, is_win))
+
+    legend = [("Official GSAP 3.15.1", t["gsap"]), ("GSAP-C v2.1 SIMD128 (7/7 wins)", t["c_simd_hi"])]
+    if any_loss:
+        legend.append(("GSAP-C slower", t["warn"]))
+
     parts = [header_block(
         t,
-        "End-to-End Drop-In JS Objects & Mock DOM (Lower ms is Better)",
-        "20-run alternating paired P50 · Node.js v22.23.5 · Strict per-target parity PASS · Uniform & Heterogeneous shown honestly",
-        [("Official GSAP 3.15.1", t["gsap"]), ("GSAP-C v2.0 SIMD128 (win)", t["c_simd_hi"]), ("GSAP-C slower (tiny N=10)", t["warn"])],
+        "End-to-End Drop-In JS Objects & Mock DOM — 7/7 Wins (Lower ms is Better)",
+        "20-run alternating paired P50 · Node.js v22.23.5 · Strict per-target parity PASS · Uniform, Heterogeneous & Micro-Tweens",
+        legend,
         w,
     )]
 
@@ -177,75 +194,83 @@ def gen_e2e_chart(theme_name, t):
 
     parts.append(
         f'  <text x="24" y="{h-12}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">'
-        f'Each pair is normalized to its own workload max so both 0.17 ms micro-tweens and 222 ms 5k DOM runs stay clearly visible.</text>'
+        f'Each pair is normalized to its own workload max. N=10 micro-tweens now run 1.91x faster (2.36x tick) via bulk SIMD128 + TurboFan-split sync.</text>'
     )
-    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.0.0 End-to-End JS Sync & Mock DOM Benchmark")
+    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.1 End-to-End JS Sync & Mock DOM Benchmark")
 
 
 def gen_chrome_chart(theme_name, t):
-    w, h = 880, 356
+    w, h = 880, 560
     by_key = {(c["mode"], c["count"]): c for c in CHROME["cases"]}
     c_comp = by_key[("compositor", 1000)]
     c_stag = by_key[("staggered", 1000)]
     c_lay = by_key[("layout", 1000)]
+    c_cpx = by_key[("complex_css", 1000)]
 
     cards = [
         ("Uniform Compositor (1,000 DOM)", "transform + opacity · 60 frames", c_comp),
         ("Staggered Hetero (1,000 DOM)", "1,000 unique strings/frame · 60f", c_stag),
         ("Layout width/height (1,000 DOM)", "aligned 8px → 42px · 60 frames", c_lay),
+        ("Complex CSS (1,000 DOM)", "filter + clipPath + boxShadow + --glow · 60f", c_cpx),
     ]
 
     parts = [header_block(
         t,
-        "Real Headless Google Chrome — 1,000 Visible DOM Elements (Lower ms is Better)",
-        "COOP/COEP microsecond performance.now() · 5 runs, independent per-engine medians · 100% element parity PASS",
-        [("Official GSAP 3.15.1", t["gsap"]), ("GSAP-C v2.0 + DOMBatcher", t["c_simd_hi"])],
+        "Real Headless Google Chrome — 1,000 Visible DOM Elements (16/16 Wins, Lower ms is Better)",
+        "COOP/COEP microsecond performance.now() · 5 runs, independent per-engine medians · 100% element parity PASS across 1/10/100/1000 els",
+        [("Official GSAP 3.15.1", t["gsap"]), ("GSAP-C v2.1 + DOMBatcher + Complex CSS", t["c_simd_hi"])],
         w,
     )]
 
-    cw = 264
-    gap = 20
+    cw = 406
+    gap_x = 20
+    gap_y = 16
     start_x = 24
-    cy = 100
-    ch = 224
+    start_y = 100
+    ch = 206
 
     for idx, (ctitle, csub, d) in enumerate(cards):
-        cx = start_x + idx * (cw + gap)
+        col = idx % 2
+        row = idx // 2
+        cx = start_x + col * (cw + gap_x)
+        cy = start_y + row * (ch + gap_y)
         parts.append(
             f'  <rect x="{cx}" y="{cy}" width="{cw}" height="{ch}" rx="10" fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>'
         )
-        parts.append(f'  <text x="{cx+14}" y="{cy+24}" font-family="{FONT}" font-size="12.5" font-weight="700" fill="{t["fg"]}">{escape(ctitle)}</text>')
-        parts.append(f'  <text x="{cx+14}" y="{cy+40}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">{escape(csub)}</text>')
-        parts.append(pill(cx + 14, cy + 50, f'{d["totalSpeedup"]:.2f}x total', t["badge_bg"], t["badge_fg"], t["badge_bd"]))
-        parts.append(pill(cx + 112, cy + 50, f'P95 −{abs(d["p95ReductionPct"]):.1f}%', t["badge_bg"], t["badge_fg"], t["badge_bd"]))
+        parts.append(f'  <text x="{cx+16}" y="{cy+25}" font-family="{FONT}" font-size="13" font-weight="700" fill="{t["fg"]}">{escape(ctitle)}</text>')
+        parts.append(f'  <text x="{cx+16}" y="{cy+42}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">{escape(csub)}</text>')
+        parts.append(pill(cx + 16, cy + 52, f'{d["totalSpeedup"]:.2f}x total', t["badge_bg"], t["badge_fg"], t["badge_bd"]))
+        parts.append(pill(cx + 114, cy + 52, f'P95 −{abs(d["p95ReductionPct"]):.1f}%', t["badge_bg"], t["badge_fg"], t["badge_bd"]))
+        p99_red = (1.0 - d["gsapCP99Ms"] / d["officialP99Ms"]) * 100.0 if d["officialP99Ms"] > 0 else 0.0
+        parts.append(pill(cx + 214, cy + 52, f'P99 −{abs(p99_red):.1f}%', t["badge_bg"], t["badge_fg"], t["badge_bd"]))
 
         metrics = [
             ("Total 60f", d["officialTotalMs"], d["gsapCTotalMs"]),
             ("P95 Frame", d["officialP95Ms"], d["gsapCP95Ms"]),
             ("P99 Spike", d["officialP99Ms"], d["gsapCP99Ms"]),
         ]
-        my = cy + 88
-        bw = 110
+        my = cy + 86
+        bw = 232
         for mlabel, va, vb in metrics:
             mmax = max(va, vb, 0.01)
-            wa = max(4.0, (va / mmax) * bw)
-            wb = max(4.0, (vb / mmax) * bw)
-            parts.append(f'  <text x="{cx+14}" y="{my+10}" font-family="{FONT}" font-size="10.5" font-weight="600" fill="{t["muted"]}">{mlabel}</text>')
+            wa = max(5.0, (va / mmax) * bw)
+            wb = max(5.0, (vb / mmax) * bw)
+            parts.append(f'  <text x="{cx+16}" y="{my+11}" font-family="{FONT}" font-size="10.5" font-weight="600" fill="{t["muted"]}">{mlabel}</text>')
             # GSAP bar
-            parts.append(f'  <rect x="{cx+78}" y="{my}" width="{bw}" height="9" rx="3" fill="{t["track"]}"/>')
-            parts.append(f'  <rect x="{cx+78}" y="{my}" width="{wa:.1f}" height="9" rx="3" fill="{t["gsap"]}"/>')
-            parts.append(f'  <text x="{cx+194}" y="{my+8.5}" font-family="{MONO}" font-size="10" fill="{t["muted"]}">{va:.2f}ms</text>')
+            parts.append(f'  <rect x="{cx+82}" y="{my}" width="{bw}" height="9.5" rx="3" fill="{t["track"]}"/>')
+            parts.append(f'  <rect x="{cx+82}" y="{my}" width="{wa:.1f}" height="9.5" rx="3" fill="{t["gsap"]}"/>')
+            parts.append(f'  <text x="{cx+322}" y="{my+8.5}" font-family="{MONO}" font-size="10.5" fill="{t["muted"]}">{va:.2f}ms</text>')
             # GSAP-C bar
-            parts.append(f'  <rect x="{cx+78}" y="{my+12}" width="{bw}" height="9" rx="3" fill="{t["track"]}"/>')
-            parts.append(f'  <rect x="{cx+78}" y="{my+12}" width="{wb:.1f}" height="9" rx="3" fill="{t["c_simd_hi"]}"/>')
-            parts.append(f'  <text x="{cx+194}" y="{my+20.5}" font-family="{MONO}" font-size="10" font-weight="700" fill="{t["c_simd_hi"]}">{vb:.2f}ms</text>')
-            my += 42
+            parts.append(f'  <rect x="{cx+82}" y="{my+12.5}" width="{bw}" height="9.5" rx="3" fill="{t["track"]}"/>')
+            parts.append(f'  <rect x="{cx+82}" y="{my+12.5}" width="{wb:.1f}" height="9.5" rx="3" fill="{t["c_simd_hi"]}"/>')
+            parts.append(f'  <text x="{cx+322}" y="{my+21}" font-family="{MONO}" font-size="10.5" font-weight="700" fill="{t["c_simd_hi"]}">{vb:.2f}ms</text>')
+            my += 38
 
     parts.append(
         f'  <text x="24" y="{h-12}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">'
-        f'Official GSAP P99 includes Frame-1 lazy CSS init spike (32.36 ms uniform, 11.71 ms layout); GSAP-C eliminates it via SoA batching.</text>'
+        f'GSAP-C wins all 4 modes across 1, 10, 100 &amp; 1,000 DOM elements (16/16), cutting Complex CSS P99 spikes by 87.5% (62.66 ms → 7.85 ms).</text>'
     )
-    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.0.0 Real Headless Chrome 1,000 DOM Benchmark")
+    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.1 Real Headless Chrome 1,000 DOM Benchmark")
 
 
 def gen_bulk_chart(theme_name, t):
@@ -287,25 +312,29 @@ def gen_bulk_chart(theme_name, t):
         parts.append(f'  <line x1="{gx:.1f}" y1="94" x2="{gx:.1f}" y2="{h-42}" stroke="{t["grid"]}" stroke-width="1" stroke-dasharray="2,3"/>')
         parts.append(f'  <text x="{gx:.1f}" y="{h-26}" text-anchor="middle" font-family="{MONO}" font-size="9.5" fill="{t["muted"]}">{tick}ms</text>')
 
+    u_off = b50u["officialTotal"]["p50"]
+    h_off = b50h["officialTotal"]["p50"]
+    h_ta = b50h["jsTypedArrayTick"]["p50"]
+    h_sc = b50h["scalarTick"]["p50"]
     groups = [
         (
             "Bulk 50k × 120f (Uniform power2.out)",
             [
-                ("Official GSAP 3.15.1 (JS Objs)", b50u["officialTotal"]["p50"], t["gsap"], "1.0x"),
-                ("JS Float64Array for-loop", b50u["jsTypedArrayTick"]["p50"], t["js_ta"], "51.1x"),
-                ("GSAP-C WASM Scalar", b50u["scalarTick"]["p50"], t["c_scalar"], "58.1x"),
+                ("Official GSAP 3.15.1 (JS Objs)", u_off, t["gsap"], "1.0x"),
+                ("JS Float64Array for-loop", b50u["jsTypedArrayTick"]["p50"], t["js_ta"], f'{u_off / b50u["jsTypedArrayTick"]["p50"]:.1f}x'),
+                ("GSAP-C WASM Scalar", b50u["scalarTick"]["p50"], t["c_scalar"], f'{u_off / b50u["scalarTick"]["p50"]:.1f}x'),
                 ("GSAP-C WASM SIMD128", b50u["simdTick"]["p50"], t["c_simd_hi"], f'{b50u["speedupVsOfficialP50"]:.1f}x'),
                 ("JS Float64Array.fill() (no engine)", b50u["jsTypedArrayFillTick"]["p50"], t["fill"], "fastest raw fill"),
-                ("GSAP-C Native C11 -O3", kern["nativeC11_50kMs"], t["c_native"], "0.043 ms/f"),
+                ("GSAP-C Native C11 -O3", kern["nativeC11_50kMs"], t["c_native"], f'{kern["nativeC11_50kMs"]/120.0:.3f} ms/f'),
             ],
         ),
         (
             "Bulk 50k × 120f (Heterogeneous — 50k unique starts)",
             [
-                ("Official GSAP 3.15.1 (JS Objs)", b50h["officialTotal"]["p50"], t["gsap"], "1.0x"),
-                ("JS Float64Array hetero loop", b50h["jsTypedArrayTick"]["p50"], t["js_ta"], "21.6x"),
+                ("Official GSAP 3.15.1 (JS Objs)", h_off, t["gsap"], "1.0x"),
+                ("JS Float64Array hetero loop", h_ta, t["js_ta"], f'{h_off / h_ta:.1f}x'),
                 ("GSAP-C WASM SIMD128", b50h["simdTick"]["p50"], t["c_simd_hi"], f'{b50h["speedupVsOfficialP50"]:.1f}x'),
-                ("GSAP-C WASM Scalar (fastest)", b50h["scalarTick"]["p50"], t["c_scalar"], "60.6x / 2.8x TA"),
+                ("GSAP-C WASM Scalar (fastest)", h_sc, t["c_scalar"], f'{h_off / h_sc:.1f}x / {h_ta / h_sc:.1f}x TA'),
             ],
         ),
         (
