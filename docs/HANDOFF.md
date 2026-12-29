@@ -23,8 +23,26 @@ Closed the last remaining `Partial` row in [docs/COMPATIBILITY.md](COMPATIBILITY
 - **Plugins, ScrollTrigger & Docs (`js/plugins.js`, `js/scroll-trigger.js`, `js/gsap-wasm.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.*`)**: Full `Flip` (`nested`, `simple`, `absolute`, `absoluteOnLeave`, `fade`, `prune`, `props`, `data-flip-id`, `onEnter`, `onLeave`, `fit()`, `makeAbsolute()`), `Draggable` (`bounds`, `snap`, `liveSnap`, `lockAxis`, `lockedAxis`, `minimumMovement`, `inertia`, `enable/disable/update/startDrag/endDrag`), `Observer` (`lockAxis`, `axis`, `wheelSpeed`, `onChangeX/Y`, `onHover/onHoverEnd`, `onClick`), zero-`innerHTML` `ScrollTrigger` visual `markers`, `getVelocity()`, rich `snap` (array/fn/directional/`"labels"` via new `tl.labels`), upgraded Demos 11 & 13 + new **Demo 22** (22 live demos total), and global `exportRoot()` speed/pause strip in Showcase Studio.
 - **Verification**: `make all && ./scripts/formal-gate.sh` (all **8/8 gates PASS**: 4 TLA+ specs, AnTT 51 admitted, AnTT Polyglot 91 proved, 225 C11 core + 493 C11/C23/ASan GPUI host, 698 WASM + 15 audit + 13 full-parity + 19 types, 6/6 zero-Node supply chain) + Headless Chrome verification (`0 console/page errors`).
 
-## Next performance task
+## GSAP-C v2.4.0 • Sub-1% @ 240 Hz C Core Fast-Path + Introspection & ScrollSmoother Parallax
 
-- Check SIMD128 vectorization of `src/gsap_core.c` root-tween evaluation (`gsap_tick` for N=100..10,000 individual native/GPUI host tweens where `gsap_host_advance` currently spends ~65% of its 10k-dense frame time inside per-tween `gsap_tick`!).
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.3.0) to unlock O(active) sparse frames and native `GSAP_EASE_SPRING` auto-settle in live GPUI views.
+Unblocked the `src/gsap_core.c` `gsap_tick` ultra-fast path for `GSAP_CB_COMPLETE` tweens (including 100% of Native GPUI Host animations!), added a 1-entry `(last_raw, last_dur)` division cache + inline ease-cached track rendering inside the general path, batched `host->change_gen` increments inside `src/gsap_host.c`, and added the remaining GSAP 3.15 introspection, timeline tweening, and `ScrollSmoother` parallax APIs:
+- **Core Tick & GPUI Host Optimization (`src/gsap_core.c`, `src/gsap_host.c`)**:
+  - Enabled the inline ease-cached non-repeating forward tween fast path when `!(tw->cb_flags & GSAP_CB_UPDATE)` (emitting `GSAP_EV_COMPLETE` inline on completion) + cached `(last_raw, last_dur)` to skip redundant `fdiv` + `gsap_ease_eval` on simultaneous animations + added first-cycle fast path and inline ease-cached track rendering for repeating/yoyo/`onUpdate` tweens.
+  - Batched `host->change_gen` increment once per dirty frame inside `gsap_host_advance` (preserving all 8 `GsapHost.tla` invariants).
+  - **Before (v2.2) → v2.3 → After (v2.4) (Clang `-std=c23 -O3`, Linux, `make test-c23`, 0 layout invalidations, 0 steady-state allocs, 493/493 passed)**:
+    - `100 bindings (100% dense)`: P50 `0.0042` → `0.0034` → **`0.0027 ms`** (`−36%`)
+    - `1,000 bindings (10% sparse, 100 active)`: P50 `0.0050` → `0.0035` → **`0.0027 ms`**, P95 `0.0055` → **`0.0028 ms`** (**1.96× faster**), P99 `0.0118` → **`0.0028 ms`** (**4.2× faster**)
+    - `1,000 bindings (100% dense)`: P50 `0.0444` → `0.0352` → **`0.0282 ms`** (`−36%`), P95 `0.0622` → **`0.0330 ms`** (**`0.79%` of a 240 Hz frame — sub-1% at 240 Hz!**)
+    - `10,000 bindings (10% sparse, 1,000 active)`: P50 `0.0475` → `0.0357` → **`0.0284 ms`** (`−40%`), P95 `0.0755` → **`0.0384 ms`** (**1.97× faster**)
+    - `10,000 bindings (100% dense)`: P50 `0.6559` → `0.5329` → **`0.4556 ms`** (`−30%`, **1.44× faster**), P95 `0.7387` → **`0.5648 ms`**
+- **Introspection, Timeline Tweening, ScrollSmoother Parallax & Demo 23 (`js/gsap-wasm.js`, `js/plugins.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.html`)**:
+  - Added `gsap.getProperty(target, prop, unit)` (direct + curried, WASM channel / DOM / JS), `gsap.isTweening(target)` (covers tweens + `springTo`), `gsap.getTweensOf(targets, onlyActive)`, `TweenHandle.targets()` & `TweenHandle.isActive()`, `TimelineHandle.time()`, `recent()`, `getChildren()`, `clear(clearLabels)`, `tweenTo(position, vars)`, and `tweenFromTo(fromPos, toPos, vars)`.
+  - Upgraded `ScrollSmoother` with `effects: true` (`[data-speed]` & `[data-lag]` real parallax layers), `scrollTo(target, smooth)`, `getVelocity()`, and `kill()`.
+  - Added Tests 14–15 in `tests/test_full_parity.mjs` (15/15 PASS) and **Demo 23** (`#timeline-introspection`) in `docs/index.html` + `docs/app.js`.
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**: 4 TLA+ specs, AnTT 51 admitted, AnTT Polyglot 91 proved, 225 C11 core + 493 C11/C23/ASan GPUI host, 698 WASM + 15 audit + 15 full-parity + 19 types, 6/6 zero-Node supply chain) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
+## Next performance & feature task
+
+- **v2.5.0 Candidate**: Explore SIMD128 / auto-vectorized SoA track-evaluation batching for homogeneous native GPUI host tweens (10k dense currently `0.4556 ms` P50; target `< 0.30 ms` while keeping 0 allocs and C11+C23 parity), plus `gsap.quickTo()` spring mode (`ease: "spring.snappy"` velocity-preserving pointer tracking), `ScrollTrigger.batch()` stagger/callback parity, and interactive Showcase Studio stage enhancements.
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.4.0) to pick up sub-1%-at-240Hz `0.0282 ms` P50 / `0.0330 ms` P95 frames.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

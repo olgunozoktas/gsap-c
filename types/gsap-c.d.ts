@@ -1,4 +1,4 @@
-// TypeScript Declarations for GSAP-C v2.3.0 (Strict Mode, Zero Dependencies)
+// TypeScript Declarations for GSAP-C v2.4.0 (Strict Mode, Zero Dependencies)
 
 export type EaseSpec =
     | "none" | "linear"
@@ -105,6 +105,8 @@ export interface TickOptions {
 }
 
 export interface TweenHandle {
+    targets(): unknown[];
+    isActive(): boolean;
     pause(): this;
     play(): this;
     resume(): this;
@@ -120,6 +122,7 @@ export interface TweenHandle {
 }
 
 export interface TimelineHandle {
+    readonly labels: Record<string, number>;
     to(targets: unknown, vars: TweenVars, position?: number | string): this;
     from(targets: unknown, vars: TweenVars, position?: number | string): this;
     fromTo(targets: unknown, fromVars: TweenVars, toVars: TweenVars, position?: number | string): this;
@@ -127,6 +130,13 @@ export interface TimelineHandle {
     addLabel(name: string, position?: number | string): this;
     add(child: TimelineHandle | TweenHandle | string | (() => void), position?: number | string): this;
     call(fn: (...args: unknown[]) => void, params?: unknown[], position?: number | string): this;
+    time(): number;
+    time(value: number): this;
+    recent(): TweenHandle | TimelineHandle | null;
+    getChildren(): (TweenHandle | TimelineHandle)[];
+    clear(clearLabels?: boolean): this;
+    tweenTo(position: number | string, vars?: TweenVars): TweenHandle;
+    tweenFromTo(fromPosition: number | string, toPosition: number | string, vars?: TweenVars): TweenHandle;
     pause(): this;
     play(): this;
     resume(): this;
@@ -289,6 +299,10 @@ export interface GsapEngine {
     };
     prefersReducedMotion(): boolean;
     config(opts?: { respectReducedMotion?: boolean }): { respectReducedMotion: boolean };
+    getProperty(target: unknown): (prop: string, unit?: string | boolean) => number | string | undefined;
+    getProperty(target: unknown, prop: string, unit?: string | boolean): number | string | undefined;
+    getTweensOf(targets: unknown, onlyActive?: boolean): TweenHandle[];
+    isTweening(target: unknown): boolean;
     delayedCall(delay: number, fn: (...args: unknown[]) => void, params?: unknown[]): TweenHandle;
     killTweensOf(targets: unknown, propName?: string): void;
     quickTo(target: unknown, prop: string, vars?: TweenVars): (value: number) => TweenHandle;

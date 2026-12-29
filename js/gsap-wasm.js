@@ -332,12 +332,32 @@ function isDOMElement(obj) {
 }
 
 class TweenHandle {
-    constructor(gsap, handles, bulkTargets = null, bulkHandle = 0) {
+    constructor(gsap, handles, bulkTargets = null, bulkHandle = 0, targets = null) {
         this._gsap = gsap;
         this._handles = Array.isArray(handles) ? handles : (handles ? [handles] : []);
         this._h = this._handles.length > 0 ? this._handles[this._handles.length - 1] : 0;
         this._bulkTargets = bulkTargets;
         this._bulkHandle = bulkHandle | 0;
+        this._targets = targets || bulkTargets || null;
+        this._killed = false;
+    }
+    targets() {
+        return this._targets ? this._targets.slice() : [];
+    }
+    isActive() {
+        if (this._killed) return false;
+        const w = this._gsap._w;
+        if (this._bulkHandle) {
+            const p = w.wasm_bulk_get_progress(this._bulkHandle);
+            return p >= 0 && p < 1 - 1e-9;
+        }
+        if (typeof w.wasm_tween_is_active === "function") {
+            for (let i = 0; i < this._handles.length; i++) {
+                if (w.wasm_tween_is_active(this._handles[i]) === 1) return true;
+            }
+            return false;
+        }
+        return this._h ? w.wasm_tween_get_progress(this._h) < 1 - 1e-9 : false;
     }
     pause() {
         const w = this._gsap._w;
@@ -408,6 +428,7 @@ class TweenHandle {
         return this;
     }
     kill() {
+        this._killed = true;
         const w = this._gsap._w;
         if (this._bulkHandle) {
             w.wasm_bulk_kill(this._bulkHandle);
@@ -435,6 +456,7 @@ class TimelineHandle {
         this._lastDur = 0;
         this._hasLastChild = false;
         this.labels = Object.create(null);
+        this._children = [];
     }
     _mergeDefaults(vars) {
         if (!this._defaults) return vars || {};
@@ -495,7 +517,8 @@ class TimelineHandle {
         this._lastStart = start;
         this._lastDur = merged.duration !== undefined ? +merged.duration : 0.5;
         this._hasLastChild = true;
-        this._gsap._createTweens(targets, null, merged, 0, this._h, 1, start);
+        const tw = this._gsap._createTweens(targets, null, merged, 0, this._h, 1, start);
+        if (tw) this._children.push(tw);
         return this;
     }
     from(targets, vars, position) {
@@ -505,7 +528,8 @@ class TimelineHandle {
         this._lastStart = start;
         this._lastDur = merged.duration !== undefined ? +merged.duration : 0.5;
         this._hasLastChild = true;
-        this._gsap._createTweens(targets, merged, merged, TW_FLAG_FROM, this._h, 1, start);
+        const tw = this._gsap._createTweens(targets, merged, merged, TW_FLAG_FROM, this._h, 1, start);
+        if (tw) this._children.push(tw);
         return this;
     }
     fromTo(targets, fromVars, toVars, position) {
@@ -515,7 +539,8 @@ class TimelineHandle {
         this._lastStart = start;
         this._lastDur = mergedTo.duration !== undefined ? +mergedTo.duration : 0.5;
         this._hasLastChild = true;
-        this._gsap._createTweens(targets, fromVars, mergedTo, TW_FLAG_FROM_TO, this._h, 1, start);
+        const tw = this._gsap._createTweens(targets, fromVars, mergedTo, TW_FLAG_FROM_TO, this._h, 1, start);
+        if (tw) this._children.push(tw);
         return this;
     }
     set(targets, vars, position) {
@@ -546,10 +571,12 @@ class TimelineHandle {
         } else if (child instanceof TimelineHandle) {
             this._lastDur = child.duration();
             this._gsap._w.wasm_timeline_reparent(child._h, this._h, start, 1);
+            this._children.push(child);
         } else if (child instanceof TweenHandle) {
             for (const h of child._handles) {
                 this._gsap._w.wasm_tween_reparent(h, this._h, start, 1);
             }
+            this._children.push(child);
         }
         return this;
     }
@@ -566,10 +593,78 @@ class TimelineHandle {
         if (h) {
             this._gsap._callbacks.set(h, { onComplete: () => fn(...params), isTimelineCall: true });
             this._gsap._w.wasm_tween_commit(h, start, 1);
+            this._children.push(new TweenHandle(this._gsap, h));
         }
         return this;
     }
     duration() { return this._gsap._w.wasm_timeline_duration(this._h); }
+    time(val) {
+        if (val === undefined) return this.progress() * this.duration();
+        return this.seek(val);
+    }
+    recent() {
+        return this._children.length > 0 ? this._children[this._children.length - 1] : null;
+    }
+    getChildren() {
+        return this._children.slice();
+    }
+    clear(clearLabels = true) {
+        for (const ch of this._children) {
+            if (ch && typeof ch.kill === "function") ch.kill();
+        }
+        this._children.length = 0;
+        this._lastStart = 0;
+        this._lastDur = 0;
+        this._hasLastChild = false;
+        if (clearLabels) this.labels = Object.create(null);
+        return this;
+    }
+    tweenTo(position, vars = {}) {
+        const dur = this.duration();
+        const resolved = this._resolvePosition(position);
+        const targetTime = Math.max(0, Math.min(dur, resolved.hasPos ? resolved.pos : dur));
+        const startTime = this.time();
+        this.pause();
+        const ts = this.timeScale() || 1;
+        const autoDur = Math.abs(targetTime - startTime) / ts;
+        const proxy = { t: startTime };
+        const userOnUpdate = vars.onUpdate;
+        const { onUpdate: _ou, ...rest } = vars || {};
+        return this._gsap.to(proxy, {
+            duration: autoDur,
+            ease: "none",
+            ...rest,
+            t: targetTime,
+            onUpdate: () => {
+                this.seek(proxy.t);
+                if (typeof userOnUpdate === "function") userOnUpdate();
+            },
+        });
+    }
+    tweenFromTo(fromPos, toPos, vars = {}) {
+        const dur = this.duration();
+        const r0 = this._resolvePosition(fromPos);
+        const r1 = this._resolvePosition(toPos);
+        const t0 = Math.max(0, Math.min(dur, r0.hasPos ? r0.pos : 0));
+        const t1 = Math.max(0, Math.min(dur, r1.hasPos ? r1.pos : dur));
+        this.pause();
+        this.seek(t0);
+        const ts = this.timeScale() || 1;
+        const autoDur = Math.abs(t1 - t0) / ts;
+        const proxy = { t: t0 };
+        const userOnUpdate = vars.onUpdate;
+        const { onUpdate: _ou, ...rest } = vars || {};
+        return this._gsap.to(proxy, {
+            duration: autoDur,
+            ease: "none",
+            ...rest,
+            t: t1,
+            onUpdate: () => {
+                this.seek(proxy.t);
+                if (typeof userOnUpdate === "function") userOnUpdate();
+            },
+        });
+    }
     play() { this._gsap._w.wasm_timeline_play(this._h); return this; }
     pause() { this._gsap._w.wasm_timeline_pause(this._h); return this; }
     resume() {
@@ -1430,7 +1525,7 @@ export class GsapWasm {
             if (snap.count > 0) this._dispatchEventRange(snap.evs, snap.count, 0);
         }
 
-        const twHandle = new TweenHandle(this, handles);
+        const twHandle = new TweenHandle(this, handles, null, 0, list.slice());
 
         // Wire inline scrollTrigger: { ... } directly on gsap.to/from/fromTo
         if (vars.scrollTrigger && this.scrollTrigger) {
@@ -1759,6 +1854,110 @@ export class GsapWasm {
             },
             kill() { for (const a of snapshot) if (a && a.kill) a.kill(); return this; },
         };
+    }
+
+    /**
+     * Read any animated WASM channel, JS property, or DOM style (`gsap.getProperty(target, prop, unit)`).
+     * Calling with 1 argument returns a curried getter `(prop, unit) => value`.
+     */
+    getProperty(target, prop, unit) {
+        const el = (typeof target === "string" && typeof document !== "undefined")
+            ? document.querySelector(target)
+            : target;
+        if (prop === undefined) {
+            return (p, u) => this.getProperty(el, p, u);
+        }
+        if (!el || typeof el !== "object") return undefined;
+        this._ensureViews();
+        const tid = this._targetMap.get(el);
+        const key = prop === "scale" ? "scaleX" : prop;
+        let val;
+        if (tid !== undefined && Object.hasOwn(PROP, key)) {
+            val = this._ch[PROP[key]][tid];
+        } else if (isDOMElement(el)) {
+            const raw = (prop.startsWith("--") && typeof el.style.getPropertyValue === "function")
+                ? el.style.getPropertyValue(prop)
+                : el.style[prop];
+            let str = raw || "";
+            if (!str && typeof getComputedStyle === "function") {
+                try {
+                    const cs = getComputedStyle(el);
+                    str = prop.startsWith("--") ? cs.getPropertyValue(prop) : cs[prop];
+                } catch { /* ignore */ }
+            }
+            if (unit === true) return str;
+            const parsed = parseFloat(str);
+            val = Number.isFinite(parsed) ? parsed : str;
+        } else {
+            val = el[prop];
+        }
+        if (typeof unit === "string" && unit.length > 0 && typeof val === "number") {
+            return `${val}${unit}`;
+        }
+        return val;
+    }
+
+    _resolveTargetList(targets) {
+        if (!targets) return [];
+        if (typeof targets === "string") {
+            return typeof document !== "undefined" ? Array.from(document.querySelectorAll(targets)) : [];
+        }
+        if (Array.isArray(targets)) return targets;
+        if (typeof targets.length === "number" && typeof targets !== "function" && !isDOMElement(targets)) {
+            return Array.from(targets);
+        }
+        return [targets];
+    }
+
+    /**
+     * Return all TweenHandles targeting any element in `targets`.
+     * When `onlyActive` is true, filters to currently active tweens.
+     */
+    getTweensOf(targets, onlyActive = false) {
+        const list = this._resolveTargetList(targets);
+        if (list.length === 0) return [];
+        const tset = new Set(list);
+        const out = [];
+        const seen = new Set();
+        const visit = (anim) => {
+            if (!anim || seen.has(anim)) return;
+            seen.add(anim);
+            if (anim instanceof TimelineHandle) {
+                for (const ch of anim._children) visit(ch);
+                return;
+            }
+            if (anim instanceof TweenHandle) {
+                if (onlyActive && !anim.isActive()) return;
+                const ts = anim._targets;
+                if (ts) {
+                    for (let i = 0; i < ts.length; i++) {
+                        if (tset.has(ts[i])) {
+                            out.push(anim);
+                            return;
+                        }
+                    }
+                }
+            }
+        };
+        for (let i = 0; i < this._rootAnims.length; i++) visit(this._rootAnims[i]);
+        return out;
+    }
+
+    /**
+     * Returns true if `target` has any active tween or spring animation running.
+     */
+    isTweening(target) {
+        const list = this._resolveTargetList(target);
+        if (list.length === 0) return false;
+        if (this.getTweensOf(list, true).length > 0) return true;
+        if (this._activeSprings.length > 0) {
+            const tset = new Set(list);
+            for (let i = 0; i < this._activeSprings.length; i++) {
+                const tr = this._activeSprings[i];
+                if (!tr.done && tset.has(tr.target)) return true;
+            }
+        }
+        return false;
     }
 
     to(targets, vars) {

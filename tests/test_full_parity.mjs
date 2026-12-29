@@ -7,7 +7,7 @@
 //   5. Full inline plugin syntax inside gsap.to/from/fromTo/tl.to (morphSVG, drawSVG, text, scrambleText, motionPath, inertia, scrollTo, code)
 
 import assert from "node:assert/strict";
-import gsap, { createGsapSync, ScrollTrigger, HAS_SIMD128, Draggable, Flip, Observer } from "../js/sync.js";
+import gsap, { createGsapSync, ScrollTrigger, HAS_SIMD128, Draggable, Flip, Observer, ScrollSmoother } from "../js/sync.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -750,6 +750,100 @@ test("13. ScrollTrigger v2.3: visual markers, getVelocity(), and rich snap resol
     } finally {
         globalThis.document = prevDoc;
     }
+});
+
+// 14. v2.4 Introspection & Timeline Tweening: getProperty, isTweening, getTweensOf, tweenTo, tweenFromTo, getChildren, clear
+test("14. v2.4 getProperty, isTweening, getTweensOf, tl.tweenTo/tweenFromTo/recent/getChildren/clear", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128 });
+    const hero = { x: 10, y: 20, opacity: 1 };
+    const getter = g.getProperty(hero);
+    assert.equal(getter("x"), 10);
+    assert.equal(g.getProperty(hero, "x", "px"), "10px");
+    assert.equal(g.isTweening(hero), false);
+
+    const tw = g.to(hero, { x: 110, duration: 1.0, ease: "none" });
+    assert.equal(tw.isActive(), true);
+    assert.equal(tw.targets()[0], hero);
+    assert.equal(g.isTweening(hero), true);
+    assert.equal(g.getTweensOf(hero, true).length, 1);
+
+    g.tick(0.5);
+    assert.ok(Math.abs(g.getProperty(hero, "x") - 60) < 1e-4);
+    assert.equal(g.getProperty(hero, "x", "px"), "60px");
+
+    g.tick(0.6);
+    assert.equal(tw.isActive(), false);
+    assert.equal(g.isTweening(hero), false);
+
+    // Spring activity detected by isTweening()
+    const puck = { x: 0 };
+    g.springTo(puck, { x: 200 }, { stiffness: 220, damping: 16 });
+    assert.equal(g.isTweening(puck), true);
+
+    // Timeline tweenTo("label"), tweenFromTo(), time(), recent(), getChildren(), clear()
+    const box = { x: 0, y: 0 };
+    const tl = g.timeline({ paused: true });
+    tl.to(box, { x: 100, duration: 1.0, ease: "none" })
+      .addLabel("mid", 1.0)
+      .to(box, { y: 200, duration: 1.0, ease: "none" })
+      .addLabel("end", 2.0);
+
+    assert.equal(tl.getChildren().length, 2);
+    assert.ok(tl.recent() !== null);
+
+    // tweenTo("mid") smoothly scrubs timeline 0 -> 1s
+    let doneTo = 0;
+    tl.tweenTo("mid", { duration: 0.5, ease: "none", onComplete: () => doneTo++ });
+    g.tick(0.25);
+    assert.ok(Math.abs(tl.time() - 0.5) < 1e-3, `tweenTo mid-flight time=${tl.time()}`);
+    assert.ok(Math.abs(box.x - 50) < 1e-2, `tweenTo mid-flight box.x=${box.x}`);
+    g.tick(0.3);
+    assert.equal(doneTo, 1);
+    assert.ok(Math.abs(box.x - 100) < 1e-2 && Math.abs(box.y) < 1e-2);
+
+    // tweenFromTo("mid", "end") scrubs 1s -> 2s
+    tl.tweenFromTo("mid", "end", { duration: 0.5, ease: "none" });
+    g.tick(0.25);
+    assert.ok(Math.abs(box.y - 100) < 1e-2, `tweenFromTo mid-flight box.y=${box.y}`);
+    g.tick(0.3);
+    assert.ok(Math.abs(box.y - 200) < 1e-2);
+
+    tl.clear();
+    assert.equal(tl.getChildren().length, 0);
+    assert.equal(Object.keys(tl.labels).length, 0);
+});
+
+// 15. v2.4 ScrollSmoother parallax data-speed / data-lag effects, getVelocity(), scrollTo(), kill()
+test("15. v2.4 ScrollSmoother parallax data-speed / data-lag effects, getVelocity(), scrollTo(), kill()", () => {
+    const g = createGsapSync({ maxTargets: 32, maxTweens: 32 });
+    const content = makeMockEl();
+    const slowCard = makeMockEl();
+    const lagCard = makeMockEl();
+    slowCard.setAttribute("data-speed", "0.5");
+    lagCard.setAttribute("data-lag", "0.3");
+    content.querySelectorAll = () => [slowCard, lagCard];
+
+    const smoother = ScrollSmoother.create(g, {
+        content,
+        smooth: 0.5,
+        effects: true,
+    });
+    assert.equal(smoother._effectsList.length, 2);
+
+    smoother.scrollTo(400);
+    for (let i = 0; i < 30; i++) smoother.step(400, 1 / 60);
+    assert.ok(smoother.scrollTop() > 200, `smooth scroll progressed: ${smoother.scrollTop()}`);
+    assert.ok(smoother.getVelocity() > 0, `velocity tracked: ${smoother.getVelocity()}`);
+    assert.ok(slowCard.style.transform.includes("translate3d(0px,"), `parallax applied: ${slowCard.style.transform}`);
+    assert.ok(lagCard.style.transform.includes("translate3d(0px,"), `lag applied: ${lagCard.style.transform}`);
+
+    // Instant jump scrollTo(y, false)
+    smoother.scrollTo(600, false);
+    assert.equal(smoother.scrollTop(), 600);
+
+    smoother.kill();
+    assert.equal(content.style.transform, "");
+    assert.equal(slowCard.style.transform, "");
 });
 
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

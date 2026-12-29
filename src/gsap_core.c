@@ -2556,10 +2556,12 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
     double *const chans = e->channels;
     const double TINY = 1e-9;
 
-    /* 1-entry inline ease cache */
+    /* 1-entry inline progress + ease cache (avoids redundant fdiv & ease_eval across same-clock tweens) */
+    double   last_raw = -1.0, last_dur = -1.0;
     double   last_p = -1.0;
     uint32_t last_ease = 0xFFFFFFFFu;
     double   last_ep1 = 0.0, last_ep2 = 0.0, last_ratio = 0.0;
+    const gsap_track_t *const tracks = e->tracks;
 
     /* Hot dense loop over all active root-timeline tweens */
     e->in_tick = 1u;
@@ -2601,12 +2603,11 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
 
         double dur = tw->duration;
         int32_t rep = tw->repeat;
-        double rdelay = tw->repeat_delay;
-        double cycle = dur + rdelay;
 
-        /* Fast-path non-repeating forward tween (with strict tid < stride bounds guard!) */
+        /* Fast-path non-repeating forward tween (supports GSAP_CB_START & GSAP_CB_COMPLETE!) */
         if (rep == 0 && !is_rev && tw->plugin_kind == GSAP_PLUGIN_NONE &&
-            !(tw->flags & (GSAP_TW_FLAG_HAS_SNAP | GSAP_TW_FLAG_DELAYED_CALL)) && tw->cb_flags == 0u) {
+            !(tw->flags & (GSAP_TW_FLAG_HAS_SNAP | GSAP_TW_FLAG_DELAYED_CALL)) &&
+            !(tw->cb_flags & GSAP_CB_UPDATE)) {
             double p;
             int done = 0;
             if (dur <= 0.0 || raw >= dur - TINY) {
@@ -2615,7 +2616,7 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                 tw->total_time = dur;
                 done = 1;
             } else {
-                p = raw / dur;
+                p = (raw == last_raw && dur == last_dur) ? last_p : (raw / dur);
                 tw->local_time = raw;
                 tw->total_time = raw;
             }
@@ -2624,6 +2625,8 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                 ratio = last_ratio;
             } else {
                 ratio = gsap_ease_eval(&e->eases, tw->ease_id, p, tw->ease_p1, tw->ease_p2);
+                last_raw = done ? -1.0 : raw;
+                last_dur = dur;
                 last_p = p;
                 last_ease = tw->ease_id;
                 last_ep1 = tw->ease_p1;
@@ -2635,7 +2638,7 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                 uint16_t dmask = 0;
                 uint32_t tidx = tw->track_head;
                 while (tidx != GSAP_NO_SLOT) {
-                    const gsap_track_t *tr = &e->tracks[tidx];
+                    const gsap_track_t *tr = &tracks[tidx];
                     if (tr->active) {
                         uint32_t pid = tr->prop_id;
                         chans[(size_t)pid * (size_t)stride + tid] = tr->start_val + tr->change_val * ratio;
@@ -2648,7 +2651,12 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
             }
             if (done) {
                 tw->state = GSAP_STATE_COMPLETED;
-                tw->flags |= GSAP_TW_FLAG_COMPLETED_EV;
+                if (!(tw->flags & GSAP_TW_FLAG_COMPLETED_EV)) {
+                    tw->flags |= GSAP_TW_FLAG_COMPLETED_EV;
+                    if (tw->cb_flags & GSAP_CB_COMPLETE) {
+                        push_event(e, gsap_v_pack_handle(slot, tw->gen), GSAP_EV_COMPLETE);
+                    }
+                }
                 target_list_unlink(e, slot);
                 active_list_remove(e, slot);
                 if (tw->flags & GSAP_TW_FLAG_AUTO_FREE) free_tween_slot(e, slot);
@@ -2659,19 +2667,24 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
         }
 
         /* General path: repeat, yoyo, reversed, callbacks, plugins, snap, delayedCall */
-        double total_dur = tween_total_duration(tw);
+        double rdelay = tw->repeat_delay;
+        double cycle = dur + rdelay;
         int completed = 0;
         double local_t = 0.0;
         uint32_t iter = 0;
         int in_rdelay = 0;
 
-        if (is_rev && raw <= TINY) {
+        if (!is_rev && dur > 0.0 && raw < dur - TINY) {
+            /* First-cycle hot fast path for repeating/yoyo/onUpdate tweens: skips tween_total_duration & gsap_floor! */
+            local_t = raw;
+            iter = 0u;
+        } else if (is_rev && raw <= TINY) {
             raw = 0.0;
             iter = 0u;
             local_t = 0.0;
             completed = 1;
-        } else if (!is_rev && rep >= 0 && raw >= total_dur - TINY) {
-            raw = total_dur;
+        } else if (!is_rev && rep >= 0 && raw >= tween_total_duration(tw) - TINY) {
+            raw = tween_total_duration(tw);
             iter = (uint32_t)rep;
             local_t = dur;
             completed = 1;
@@ -2704,8 +2717,14 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
             if (p_ic >= dur - TINY) prev_in_rdelay = 1;
         }
 
-        double p = (dur > 0.0) ? gsap_clamp01(local_t / dur) : (is_rev ? 0.0 : 1.0);
-        if ((tw->flags & GSAP_TW_FLAG_YOYO) && gsap_v_yoyo_is_odd(iter & 1u)) {
+        double p;
+        if (dur > 0.0) {
+            p = (local_t == last_raw && dur == last_dur) ? last_p : gsap_clamp01(local_t / dur);
+        } else {
+            p = is_rev ? 0.0 : 1.0;
+        }
+        int yoyo_flip = ((tw->flags & GSAP_TW_FLAG_YOYO) && gsap_v_yoyo_is_odd(iter & 1u)) ? 1 : 0;
+        if (yoyo_flip) {
             p = 1.0 - p;
             local_t = dur - local_t;
         }
@@ -2716,7 +2735,39 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
 
         if (!prev_in_rdelay) {
             if (!(tw->flags & GSAP_TW_FLAG_DELAYED_CALL)) {
-                render_tween_at_ratio(e, tw, p, local_t);
+                if (tw->plugin_kind == GSAP_PLUGIN_NONE && !(tw->flags & GSAP_TW_FLAG_HAS_SNAP)) {
+                    double ratio;
+                    if (p == last_p && tw->ease_id == last_ease && tw->ease_p1 == last_ep1 && tw->ease_p2 == last_ep2) {
+                        ratio = last_ratio;
+                    } else {
+                        ratio = gsap_ease_eval(&e->eases, tw->ease_id, p, tw->ease_p1, tw->ease_p2);
+                        last_raw = yoyo_flip ? -1.0 : local_t;
+                        last_dur = dur;
+                        last_p = p;
+                        last_ease = tw->ease_id;
+                        last_ep1 = tw->ease_p1;
+                        last_ep2 = tw->ease_p2;
+                        last_ratio = ratio;
+                    }
+                    uint32_t tid = tw->target_id;
+                    if (tid < stride) {
+                        uint16_t dmask = 0;
+                        uint32_t tidx = tw->track_head;
+                        while (tidx != GSAP_NO_SLOT) {
+                            const gsap_track_t *tr = &tracks[tidx];
+                            if (tr->active) {
+                                uint32_t pid = tr->prop_id;
+                                chans[(size_t)pid * (size_t)stride + tid] = tr->start_val + tr->change_val * ratio;
+                                dmask |= (uint16_t)(1u << pid);
+                            }
+                            tidx = tr->next_track;
+                        }
+                        if (dmask) mark_dirty(e, tid, dmask);
+                        tw->flags |= GSAP_TW_FLAG_RENDERED;
+                    }
+                } else {
+                    render_tween_at_ratio(e, tw, p, local_t);
+                }
             }
             if (tw->cb_flags & GSAP_CB_UPDATE) {
                 push_event(e, gsap_v_pack_handle(slot, tw->gen), GSAP_EV_UPDATE);

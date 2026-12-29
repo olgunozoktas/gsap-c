@@ -804,12 +804,32 @@ gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
     if (dirty_n > 0u) {
         const uint32_t *dl = gsap_dirty_list_ptr(host->engine);
         const uint16_t *dm = gsap_dirty_mask_ptr(host->engine);
+        const uint32_t max_b = host->cfg.max_bindings;
+        const host_binding_slot_t *bindings = host->bindings;
+        uint32_t *pending_pos = host->pending_pos;
+        uint32_t *pending_list = host->pending_list;
+        uint16_t *pending_masks = host->pending_masks;
+        uint64_t *pending_wgen = host->pending_write_gen;
+        uint32_t pcount = host->pending_count;
+        uint64_t frame_gen = host->change_gen + 1u;
+        uint32_t wrote = 0u;
         for (uint32_t i = 0; i < dirty_n; i++) {
             uint32_t slot = dl[i];
-            if (slot < host->cfg.max_bindings && host->bindings[slot].live) {
-                record_pending_dirty(host, slot, dm[slot]);
+            if (slot < max_b && bindings[slot].live) {
+                uint16_t mask = dm[slot];
+                if (!mask) continue;
+                if (pending_pos[slot] == GSAP_HOST_PENDING_NONE) {
+                    if (pcount >= max_b) continue;
+                    pending_list[pcount] = slot;
+                    pending_pos[slot] = pcount++;
+                }
+                pending_masks[slot] |= mask;
+                pending_wgen[slot] = frame_gen;
+                wrote = 1u;
             }
         }
+        host->pending_count = pcount;
+        if (wrote) host->change_gen = frame_gen;
     }
 
     uint32_t ev_n = gsap_event_count(host->engine);

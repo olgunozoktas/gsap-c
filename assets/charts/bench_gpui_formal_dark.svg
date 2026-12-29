@@ -1,38 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="342" viewBox="0 0 880 342" role="img" aria-label="GSAP-C v2.3 Native C23 GPUI Host Budget and 8/8 Formal Verification">
-  <title>GSAP-C v2.3 Native C23 GPUI Host Budget and 8/8 Formal Verification</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="342" viewBox="0 0 880 342" role="img" aria-label="GSAP-C v2.4 Native C23 GPUI Host Budget and 8/8 Formal Verification">
+  <title>GSAP-C v2.4 Native C23 GPUI Host Budget and 8/8 Formal Verification</title>
   <rect x="0.5" y="0.5" width="879" height="341" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
-  <text x="24" y="32" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#e6edf3">Native C11/C23 O(active) GPUI Host — 240 Hz Budget &amp; 8/8 Formal Gate</text>
-  <text x="24" y="51" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#8b949e">1,000 active compositor bindings (Clang -std=c23 P50 = 0.0352 ms · 10k 10% sparse P95 = 0.0578 ms · 0 layout · 0 steady allocs)</text>
+  <text x="24" y="32" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#e6edf3">Native C11/C23 O(active) GPUI Host — Sub-1% @ 240 Hz &amp; 8/8 Formal Gate</text>
+  <text x="24" y="51" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#8b949e">1,000 active compositor bindings (Clang -std=c23 P50 = 0.0282 ms · P95 = 0.0330 ms · 0.79% @ 240 Hz · 0 layout · 0 steady allocs)</text>
   <rect x="24.0" y="62" width="10" height="10" rx="2.5" fill="#21262d"/>
   <text x="38.0" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#8b949e">10% Animation Budget Window</text>
   <rect x="241.6" y="62" width="10" height="10" rx="2.5" fill="#39c5cf"/>
-  <text x="255.6" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#8b949e">GSAP-C C23 P95 (0.0578 ms)</text>
+  <text x="255.6" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#8b949e">GSAP-C C23 P95 (0.0330 ms)</text>
   <rect x="452.4" y="62" width="10" height="10" rx="2.5" fill="#3fb950"/>
   <text x="466.4" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#8b949e">Formal Gate PASS</text>
   <line x1="24" y1="84" x2="856" y2="84" stroke="#21262d" stroke-width="1"/>
   <rect x="24" y="100" width="412" height="214" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
   <text x="38" y="124" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="700" fill="#e6edf3">1,000 Active Bindings — 10% Frame Budget Usage</text>
-  <text x="38" y="140" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#8b949e">O(active) Clang C23: P50=0.0352 ms · P95=0.0578 ms (0 allocs)</text>
+  <text x="38" y="140" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#8b949e">O(active) Clang C23: P50=0.0282 ms · P95=0.0330 ms (0 allocs)</text>
   <text x="38" y="173" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#e6edf3">60 Hz</text>
   <rect x="92" y="161" width="230" height="16" rx="4" fill="#21262d" stroke="#30363d" stroke-width="0.7"/>
-  <rect x="92" y="161" width="8.0" height="16" rx="4" fill="#39c5cf"/>
-  <text x="330" y="173" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">0.35% frame</text>
-  <text x="92" y="188" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9" fill="#8b949e">10% budget = 1.667 ms · PASS (3.5% of budget)</text>
+  <rect x="92" y="161" width="6.0" height="16" rx="4" fill="#39c5cf"/>
+  <text x="330" y="173" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">0.20% frame</text>
+  <text x="92" y="188" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9" fill="#8b949e">10% budget = 1.667 ms · PASS (2.0% of budget)</text>
   <text x="38" y="210" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#e6edf3">120 Hz</text>
   <rect x="92" y="198" width="230" height="16" rx="4" fill="#21262d" stroke="#30363d" stroke-width="0.7"/>
-  <rect x="92" y="198" width="16.0" height="16" rx="4" fill="#39c5cf"/>
-  <text x="330" y="210" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">0.69% frame</text>
-  <text x="92" y="225" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9" fill="#8b949e">10% budget = 0.833 ms · PASS (6.9% of budget)</text>
+  <rect x="92" y="198" width="9.1" height="16" rx="4" fill="#39c5cf"/>
+  <text x="330" y="210" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">0.40% frame</text>
+  <text x="92" y="225" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9" fill="#8b949e">10% budget = 0.833 ms · PASS (4.0% of budget)</text>
   <text x="38" y="247" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#e6edf3">144 Hz</text>
   <rect x="92" y="235" width="230" height="16" rx="4" fill="#21262d" stroke="#30363d" stroke-width="0.7"/>
-  <rect x="92" y="235" width="19.1" height="16" rx="4" fill="#39c5cf"/>
-  <text x="330" y="247" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">0.83% frame</text>
-  <text x="92" y="262" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9" fill="#8b949e">10% budget = 0.694 ms · PASS (8.3% of budget)</text>
+  <rect x="92" y="235" width="10.9" height="16" rx="4" fill="#39c5cf"/>
+  <text x="330" y="247" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">0.48% frame</text>
+  <text x="92" y="262" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9" fill="#8b949e">10% budget = 0.694 ms · PASS (4.8% of budget)</text>
   <text x="38" y="284" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="11" font-weight="700" fill="#e6edf3">240 Hz</text>
   <rect x="92" y="272" width="230" height="16" rx="4" fill="#21262d" stroke="#30363d" stroke-width="0.7"/>
-  <rect x="92" y="272" width="31.9" height="16" rx="4" fill="#39c5cf"/>
-  <text x="330" y="284" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">1.39% frame</text>
-  <text x="92" y="299" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9" fill="#8b949e">10% budget = 0.417 ms · PASS (13.9% of budget)</text>
+  <rect x="92" y="272" width="18.2" height="16" rx="4" fill="#39c5cf"/>
+  <text x="330" y="284" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#3fb950">0.79% frame</text>
+  <text x="92" y="299" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9" fill="#8b949e">10% budget = 0.417 ms · PASS (7.9% of budget)</text>
   <rect x="452" y="100" width="404" height="214" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
   <text x="466" y="124" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="700" fill="#e6edf3">8/8 Formal Verification &amp; Security Gate</text>
   <rect x="770.0" y="110.0" width="69.6" height="20" rx="10" fill="#122d1e" stroke="#238636" stroke-width="1"/>
@@ -51,9 +51,9 @@
   <text x="483" y="244" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#8b949e">225 core + 493 host · 0 warnings / 0 UB</text>
   <circle cx="472" cy="255" r="4" fill="#3fb950"/>
   <text x="483" y="258" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="700" fill="#e6edf3">7. Parity, Audit &amp; Types</text>
-  <text x="483" y="271" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#8b949e">698 WASM + 15 audit + 13 parity + 19 .d.ts</text>
+  <text x="483" y="271" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#8b949e">698 WASM + 15 audit + 15 parity + 19 .d.ts</text>
   <circle cx="472" cy="282" r="4" fill="#3fb950"/>
   <text x="483" y="285" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="700" fill="#e6edf3">8. Zero-Node Supply Chain</text>
   <text x="483" y="298" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="9.5" fill="#8b949e">6/6 CSP · 0 npm · 0 CDN · 0 innerHTML</text>
-  <text x="24" y="331" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#8b949e">CMake find_package(gsap_c 2.0 REQUIRED) &amp; pkg-config verified with Clang -std=c23 · O(active) live_anims + native GSAP_EASE_SPRING.</text>
+  <text x="24" y="331" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#8b949e">CMake find_package(gsap_c 2.0 REQUIRED) &amp; pkg-config verified with Clang -std=c23 · O(active) + GSAP_CB_COMPLETE fast-path + GSAP_EASE_SPRING.</text>
 </svg>

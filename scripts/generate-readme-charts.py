@@ -367,16 +367,16 @@ def gen_bulk_chart(theme_name, t):
         f'  <text x="24" y="{h-9}" font-family="{FONT}" font-size="10" fill="{t["muted"]}">'
         f'Logarithmic X-axis (1 ms – 3,500 ms). Pure uniform JS .fill() beats WASM when no easing/lifecycle engine is needed; WASM wins 2.8x on hetero &amp; 76x on 2D stagger.</text>'
     )
-    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.3 Bulk SoA 50k and 2D Grid Stagger Benchmark")
+    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.4 Bulk SoA 50k and 2D Grid Stagger Benchmark")
 
 
 def gen_gpui_formal_chart(theme_name, t):
     w, h = 880, 342
     parts = [header_block(
         t,
-        "Native C11/C23 O(active) GPUI Host — 240 Hz Budget & 8/8 Formal Gate",
-        "1,000 active compositor bindings (Clang -std=c23 P50 = 0.0352 ms · 10k 10% sparse P95 = 0.0578 ms · 0 layout · 0 steady allocs)",
-        [("10% Animation Budget Window", t["track"]), ("GSAP-C C23 P95 (0.0578 ms)", t["c_native"]), ("Formal Gate PASS", t["c_simd_hi"])],
+        "Native C11/C23 O(active) GPUI Host — Sub-1% @ 240 Hz & 8/8 Formal Gate",
+        "1,000 active compositor bindings (Clang -std=c23 P50 = 0.0282 ms · P95 = 0.0330 ms · 0.79% @ 240 Hz · 0 layout · 0 steady allocs)",
+        [("10% Animation Budget Window", t["track"]), ("GSAP-C C23 P95 (0.0330 ms)", t["c_native"]), ("Formal Gate PASS", t["c_simd_hi"])],
         w,
     )]
 
@@ -384,9 +384,9 @@ def gen_gpui_formal_chart(theme_name, t):
     lx, ly, lw, lh = 24, 100, 412, 214
     parts.append(f'  <rect x="{lx}" y="{ly}" width="{lw}" height="{lh}" rx="10" fill="{t["card"]}" stroke="{t["border"]}" stroke-width="1"/>')
     parts.append(f'  <text x="{lx+14}" y="{ly+24}" font-family="{FONT}" font-size="12.5" font-weight="700" fill="{t["fg"]}">1,000 Active Bindings — 10% Frame Budget Usage</text>')
-    parts.append(f'  <text x="{lx+14}" y="{ly+40}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">O(active) Clang C23: P50=0.0352 ms · P95=0.0578 ms (0 allocs)</text>')
+    parts.append(f'  <text x="{lx+14}" y="{ly+40}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">O(active) Clang C23: P50=0.0282 ms · P95=0.0330 ms (0 allocs)</text>')
 
-    p95 = 0.0578
+    p95 = 0.0330
     budgets = [
         ("60 Hz", 1000.0 / 60.0),
         ("120 Hz", 1000.0 / 120.0),
@@ -418,7 +418,7 @@ def gen_gpui_formal_chart(theme_name, t):
         ("4. AnTT Dependent-Type", "51 declarations admitted · 0 holes"),
         ("5. AnTT Polyglot", "91 proved (34 contracts + 57 guards)"),
         ("6. C11 + Clang C23 + ASan", "225 core + 493 host · 0 warnings / 0 UB"),
-        ("7. Parity, Audit & Types", "698 WASM + 15 audit + 13 parity + 19 .d.ts"),
+        ("7. Parity, Audit & Types", "698 WASM + 15 audit + 15 parity + 19 .d.ts"),
         ("8. Zero-Node Supply Chain", "6/6 CSP · 0 npm · 0 CDN · 0 innerHTML"),
     ]
     gy = ry + 50
@@ -430,9 +430,9 @@ def gen_gpui_formal_chart(theme_name, t):
 
     parts.append(
         f'  <text x="24" y="{h-11}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">'
-        f'CMake find_package(gsap_c 2.0 REQUIRED) &amp; pkg-config verified with Clang -std=c23 · O(active) live_anims + native GSAP_EASE_SPRING.</text>'
+        f'CMake find_package(gsap_c 2.0 REQUIRED) &amp; pkg-config verified with Clang -std=c23 · O(active) + GSAP_CB_COMPLETE fast-path + GSAP_EASE_SPRING.</text>'
     )
-    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.3 Native C23 GPUI Host Budget and 8/8 Formal Verification")
+    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.4 Native C23 GPUI Host Budget and 8/8 Formal Verification")
 
 
 def main():

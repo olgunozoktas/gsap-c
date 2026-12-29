@@ -1364,6 +1364,44 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 23: Timeline tweenTo/tweenFromTo + gsap.getProperty() + isTweening()
+  // --------------------------------------------------------------------------
+  const d23Ship = document.getElementById("d23-ship");
+  const d23Stat = document.getElementById("d23-stat");
+  if (d23Ship) {
+    const d23Tl = gsap.timeline({ paused: true })
+      .addLabel("launch", 0)
+      .to(d23Ship, { x: 210, rotation: 180, scale: 1.18, duration: 1.0, ease: "power2.inOut" })
+      .addLabel("orbit", 1.0)
+      .to(d23Ship, { x: 400, rotation: 360, scale: 1.0, duration: 1.0, ease: "power2.inOut" })
+      .addLabel("dock", 2.0);
+
+    const getShip = gsap.getProperty(d23Ship);
+    let d23Glider = null;
+    const syncD23Stat = () => {
+      if (!d23Stat) return;
+      const active = (d23Glider && d23Glider.isActive()) || gsap.isTweening(d23Ship);
+      const xVal = Math.round(Number(getShip("x")) || 0);
+      const rotVal = Math.round(Number(getShip("rotation")) || 0);
+      d23Stat.textContent = `isTweening: ${active} · x: ${xVal}px · rot: ${rotVal}deg · t: ${d23Tl.time().toFixed(2)}s`;
+    };
+    const runD23 = (fn) => {
+      if (d23Glider) d23Glider.kill();
+      d23Glider = fn();
+      syncD23Stat();
+    };
+    const bLaunch = document.getElementById("d23-to-launch");
+    const bOrbit = document.getElementById("d23-to-orbit");
+    const bDock = document.getElementById("d23-to-dock");
+    const bFromTo = document.getElementById("d23-from-to");
+    if (bLaunch) bLaunch.addEventListener("click", () => runD23(() => d23Tl.tweenTo("launch", { duration: 0.6, ease: "power2.inOut", onUpdate: syncD23Stat, onComplete: syncD23Stat })));
+    if (bOrbit) bOrbit.addEventListener("click", () => runD23(() => d23Tl.tweenTo("orbit", { duration: 0.7, ease: "power2.inOut", onUpdate: syncD23Stat, onComplete: syncD23Stat })));
+    if (bDock) bDock.addEventListener("click", () => runD23(() => d23Tl.tweenTo("dock", { duration: 0.7, ease: "power2.inOut", onUpdate: syncD23Stat, onComplete: syncD23Stat })));
+    if (bFromTo) bFromTo.addEventListener("click", () => runD23(() => d23Tl.tweenFromTo("launch", "dock", { duration: 1.1, ease: "power2.inOut", onUpdate: syncD23Stat, onComplete: syncD23Stat })));
+    syncD23Stat();
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

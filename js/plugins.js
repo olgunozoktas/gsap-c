@@ -1269,26 +1269,57 @@ export class ScrollSmoother {
         this.smooth = vars.smooth ?? 1.0;
         this.currentY = 0;
         this.targetY = 0;
-        this.content = vars.content || null;
+        this.velocity = 0;
+        this.wrapper = (typeof vars.wrapper === "string" && typeof document !== "undefined")
+            ? document.querySelector(vars.wrapper) : (vars.wrapper || null);
+        this.content = (typeof vars.content === "string" && typeof document !== "undefined")
+            ? document.querySelector(vars.content) : (vars.content || null);
         this._paused = false;
         this._effectsList = [];
-        if (vars.effects) this.effects(vars.effects);
+        if (vars.effects === true) {
+            const root = this.content || (typeof document !== "undefined" ? document : null);
+            if (root && typeof root.querySelectorAll === "function") {
+                this.effects(Array.from(root.querySelectorAll("[data-speed], [data-lag]")));
+            }
+        } else if (vars.effects) {
+            this.effects(vars.effects);
+        }
     }
 
     static create(gsap, vars) { return new ScrollSmoother(gsap, vars); }
 
-    scrollTo(y) { this.targetY = Math.max(0, Number.isFinite(+y) ? +y : 0); }
+    scrollTo(target, smooth = true) {
+        let y = 0;
+        if (typeof target === "number") {
+            y = target;
+        } else {
+            const el = (typeof target === "string" && typeof document !== "undefined")
+                ? document.querySelector(target) : target;
+            if (el && typeof el.getBoundingClientRect === "function") {
+                y = el.getBoundingClientRect().top + this.currentY;
+            }
+        }
+        const clamped = Math.max(0, Number.isFinite(y) ? y : 0);
+        if (smooth === false) {
+            this.scrollTop(clamped);
+        } else {
+            this.targetY = clamped;
+        }
+    }
 
     scrollTop(y) {
         if (y === undefined) return this.currentY;
         const clamped = Math.max(0, Number.isFinite(+y) ? +y : 0);
         this.currentY = clamped;
         this.targetY = clamped;
+        this.velocity = 0;
         if (this.content && this.content.style) {
             this.content.style.transform = `translate3d(0px,${-this.currentY}px,0px)`;
         }
         return this.currentY;
     }
+
+    getVelocity() { return this.velocity; }
 
     paused(val) {
         if (val === undefined) return this._paused;
@@ -1297,21 +1328,54 @@ export class ScrollSmoother {
     }
 
     effects(targets, config = {}) {
-        const list = Array.isArray(targets) ? targets : (targets ? [targets] : []);
+        const list = (typeof targets === "string" && typeof document !== "undefined")
+            ? Array.from(document.querySelectorAll(targets))
+            : (Array.isArray(targets) ? targets : (targets ? [targets] : []));
         for (const el of list) {
-            this._effectsList.push({ el, speed: config.speed ?? 1, lag: config.lag ?? 0 });
+            if (!el) continue;
+            const attrSpeed = typeof el.getAttribute === "function" ? parseFloat(el.getAttribute("data-speed")) : NaN;
+            const attrLag = typeof el.getAttribute === "function" ? parseFloat(el.getAttribute("data-lag")) : NaN;
+            const speed = config.speed !== undefined ? +config.speed : (Number.isFinite(attrSpeed) ? attrSpeed : 1);
+            const lag = config.lag !== undefined ? +config.lag : (Number.isFinite(attrLag) ? attrLag : 0);
+            this._effectsList.push({
+                el,
+                speed: Number.isFinite(speed) ? speed : 1,
+                lag: Number.isFinite(lag) ? Math.max(0, lag) : 0,
+                lagY: 0,
+            });
         }
         return this._effectsList;
     }
 
-    step(targetScrollY, dt) {
+    step(targetScrollY, dt = 1 / 60) {
         if (this._paused) return this.currentY;
-        if (targetScrollY !== undefined) this.targetY = targetScrollY;
+        if (targetScrollY !== undefined && Number.isFinite(+targetScrollY)) this.targetY = +targetScrollY;
+        const prevY = this.currentY;
         this.currentY = this._gsap._w.wasm_smooth_scroll_step(this.currentY, this.targetY, this.smooth, dt);
+        this.velocity = dt > 1e-6 ? (this.currentY - prevY) / dt : 0;
         if (this.content && this.content.style) {
-            this.content.style.transform = `translate3d(0px,${-this.currentY}px,0px)`;
+            this.content.style.transform = `translate3d(0px,${-this.currentY.toFixed(2)}px,0px)`;
+        }
+        for (let i = 0; i < this._effectsList.length; i++) {
+            const eff = this._effectsList[i];
+            if (!eff.el || !eff.el.style) continue;
+            const parallaxOffset = (1 - eff.speed) * this.currentY;
+            let totalOffset = parallaxOffset;
+            if (eff.lag > 0) {
+                eff.lagY = this._gsap._w.wasm_smooth_scroll_step(eff.lagY, this.currentY, eff.lag, dt);
+                totalOffset += (this.currentY - eff.lagY);
+            }
+            eff.el.style.transform = `translate3d(0px,${totalOffset.toFixed(2)}px,0px)`;
         }
         return this.currentY;
+    }
+
+    kill() {
+        if (this.content && this.content.style) this.content.style.transform = "";
+        for (const eff of this._effectsList) {
+            if (eff.el && eff.el.style) eff.el.style.transform = "";
+        }
+        this._effectsList.length = 0;
     }
 }
 
