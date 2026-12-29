@@ -2,15 +2,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TLC_JAR="${TLC_JAR:-/home/antigravity/tools/tla2tools.jar}"
-if [ -z "${ANTT_BIN:-}" ]; then
-    if [ -x "/home/antigravity/tools/antt-polyglot/target/release/antt" ]; then
-        ANTT_BIN="/home/antigravity/tools/antt-polyglot/target/release/antt"
-    else
-        ANTT_BIN="/home/antigravity/tools/antt-polyglot/target/debug/antt"
-    fi
-fi
-ANTT_CORE_BIN="${ANTT_CORE_BIN:-/home/antigravity/tools/antt-x86_64-linux/antt}"
+TLC_JAR="${TLC_JAR:-${TLA2TOOLS_JAR:-$HOME/.local/share/tla/tla2tools.jar}}"
+ANTT_BIN="${ANTT_BIN:-antt}"
+ANTT_CORE_BIN="${ANTT_CORE_BIN:-$ANTT_BIN}"
 
 echo "=================================================================="
 echo "  GSAP-C Formal Verification, Security & Build Gate (8/8)"
@@ -22,8 +16,10 @@ echo "[1/8] TLA+ / TLC Exhaustive Model Check #1 (specs/tla/GsapEngine.tla)..."
 echo "[2/8] TLA+ / TLC Exhaustive Model Check #2 (specs/tla/ScrollTrigger.tla)..."
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config ScrollTrigger.cfg ScrollTrigger.tla | tail -n 8)
 
-echo "[3/8] TLA+ / TLC Exhaustive Model Check #3 (specs/tla/GsapHost.tla — Native GPUI Host)..."
+echo "[3/8] TLA+ / TLC Exhaustive Model Checks #3 and #4 (GsapHost and BulkCycle)..."
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config GsapHost.cfg GsapHost.tla | tail -n 8)
+
+(cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config BulkCycle.cfg BulkCycle.tla | tail -n 8)
 
 echo "[4/8] AnTT Dependent-Type Kernel Proofs (specs/antt/src/Lib.antt)..."
 (cd "$ROOT/specs/antt" && "$ANTT_CORE_BIN" check --no-cache src/Lib.antt)

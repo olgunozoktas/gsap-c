@@ -2052,6 +2052,19 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
     }
 }
 
+/* Active targets in their first cycle need no repeat or parity arithmetic.
+ * Keep the exact boundary in the repeat path so a new cycle starts at zero. */
+static inline double bulk_cycle_progress(double elapsed, double duration, int yoyo) {
+    if (elapsed < duration) return gsap_clamp01(elapsed / duration);
+
+    double cycle = gsap_floor(elapsed / duration);
+    double progress = gsap_clamp01((elapsed - cycle * duration) / duration);
+    if (yoyo && gsap_v_yoyo_is_odd((uint32_t)gsap_fmod(cycle, 2.0))) {
+        return 1.0 - progress;
+    }
+    return progress;
+}
+
 /* Evaluate one vectorized SoA bulk batch at elapsed time `raw` >= 0. Returns 1 if completed. */
 static int eval_one_bulk_batch(gsap_engine_t *e, gsap_bulk_batch_t *bb, double raw) {
     const uint32_t stride = e->max_targets;
@@ -2098,11 +2111,7 @@ static int eval_one_bulk_batch(gsap_engine_t *e, gsap_bulk_batch_t *bb, double r
                 p_norm = (bb->yoyo && gsap_v_yoyo_is_odd(fiter)) ? 0.0 : 1.0;
                 done = 1;
             } else {
-                double iter_f = gsap_floor(raw / dur);
-                double lt = raw - iter_f * dur;
-                p_norm = gsap_clamp01(lt / dur);
-                uint32_t odd = (uint32_t)gsap_fmod(iter_f, 2.0);
-                if (bb->yoyo && gsap_v_yoyo_is_odd(odd)) p_norm = 1.0 - p_norm;
+                p_norm = bulk_cycle_progress(raw, dur, bb->yoyo);
             }
 
             double ratio = gsap_ease_eval(&e->eases, bb->ease_id, p_norm, bb->ease_p1, bb->ease_p2);
@@ -2267,11 +2276,7 @@ static int eval_one_bulk_batch(gsap_engine_t *e, gsap_bulk_batch_t *bb, double r
                         p_norm = (bb->yoyo && gsap_v_yoyo_is_odd(fiter)) ? 0.0 : 1.0;
                         is_end = 1;
                     } else {
-                        double iter_f = gsap_floor(r_j / dur);
-                        double lt = r_j - iter_f * dur;
-                        p_norm = gsap_clamp01(lt / dur);
-                        uint32_t odd = (uint32_t)gsap_fmod(iter_f, 2.0);
-                        if (bb->yoyo && gsap_v_yoyo_is_odd(odd)) p_norm = 1.0 - p_norm;
+                        p_norm = bulk_cycle_progress(r_j, dur, bb->yoyo);
                     }
                     any_in_tile = 1u;
                     act_tile[t] = 1u;

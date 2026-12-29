@@ -911,6 +911,24 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
       setCell("lb-50k", `${ms50k.toFixed(2)} ms`, `${(ms50k / 120).toFixed(3)} ms/f · ${(1000 / Math.max(0.001, ms50k / 120)).toFixed(0)} FPS`);
       await yieldFrame();
 
+      // Match bench/bench_stagger.mjs, timing only the 120 ticks.
+      const tickOptions = { syncObjects: false, syncDOM: false };
+      const staggerTimes = [];
+      for (let round = 0; round < 4; round++) {
+        bg.reset();
+        const group = bg.createTargetGroup(50000);
+        group.to({ x: 800, y: 600, rotation: 360, scaleX: 2,
+          duration: 2, ease: "power2.out", stagger: { amount: 0.5 } });
+        const start = performance.now();
+        for (let frame = 0; frame < 120; frame++) bg.tick(1 / 60, tickOptions);
+        const elapsed = performance.now() - start;
+        if (!(Math.abs(group.x[49999] - 787.5) < 1e-8)) throw Error("Stagger endpoint mismatch");
+        if (round > 0) staggerTimes.push(elapsed);
+        await yieldFrame();
+      }
+      staggerTimes.sort((a, b) => a - b);
+      setCell("lb-stagger50", staggerTimes[1].toFixed(2) + " ms", "median of 3 · ticks only");
+
       // 20k 2D Stagger (100x200, elastic.out)
       const runStagger = () => {
         bg.reset();

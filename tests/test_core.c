@@ -182,6 +182,28 @@ static void test_plugins_and_bulk_stagger(gsap_engine_t *e) {
     CHECK_NEAR(gsap_target_get(e, 999, GSAP_PROP_X), 0.0, 1e-9, "delayed last target not started yet at t=0.5");
 }
 
+static void test_bulk_cycle_progress(gsap_engine_t *e) {
+    uint32_t prop = GSAP_PROP_X;
+    double end = 100.0;
+    gsap_stagger_t st = { .each = 0.5, .from_mode = GSAP_STAGGER_START, .ease_id = GSAP_EASE_NONE };
+    for (uint32_t yoyo = 0; yoyo <= 1; yoyo++) {
+        gsap_engine_reset(e);
+        uint32_t first = gsap_targets_create_bulk(e, 2u);
+        CHECK(gsap_to_bulk(e, first, 2, &prop, &end, 1, 1.0, 0.0, GSAP_EASE_NONE,
+                           0.0, 0.0, 1, yoyo, GSAP_OVERWRITE_NONE, &st) == 2u, "bulk repeat created");
+        uint32_t handle = gsap_last_bulk_handle(e);
+        CHECK(handle != 0, "repeat uses bulk path");
+        gsap_bulk_seek(e, handle, 1.0);
+        CHECK(gsap_target_get(e, first, prop) == (yoyo ? 100.0 : 0.0), "exact repeat boundary");
+        CHECK(gsap_target_get(e, first + 1, prop) == 50.0, "stagger still in first cycle");
+        gsap_bulk_seek(e, handle, 1.25);
+        CHECK(gsap_target_get(e, first, prop) == (yoyo ? 75.0 : 25.0), "second cycle direction");
+        CHECK(gsap_target_get(e, first + 1, prop) == 75.0, "stagger first cycle direction");
+        gsap_bulk_seek(e, handle, 2.5);
+        CHECK(gsap_target_get(e, first + 1, prop) == (yoyo ? 0.0 : 100.0), "repeat endpoint");
+    }
+}
+
 static void test_controls_and_matrices(gsap_engine_t *e) {
     gsap_engine_reset(e);
     uint32_t t0 = gsap_target_create(e);
@@ -430,6 +452,7 @@ int main(void) {
     test_tween_lifecycle_and_overwrite(e);
     test_repeat_yoyo_and_timeline(e);
     test_plugins_and_bulk_stagger(e);
+    test_bulk_cycle_progress(e);
     test_controls_and_matrices(e);
     test_morph_scroll_extended_and_security(e);
     test_audit_regressions();

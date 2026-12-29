@@ -1,0 +1,24 @@
+{
+  "metric": "combined user and system CPU seconds, no elapsed time",
+  "source": "same updated sources, old and new Makefiles",
+  "command": "make -j4 wasm simd native-lib -W src/gsap_ease.c",
+  "compiler": "Clang 19.1.7 / GCC 14.2",
+  "samples": {
+    "baseline": [
+      16.273753000000006,
+      17.808071999999996,
+      23.3476,
+      12.43549999999999
+    ],
+    "incremental": [
+      6.335035999999995,
+      4.307093000000002,
+      8.187780000000004,
+      5.038566000000003
+    ]
+  },
+  "medians": {
+    "baseline": 17.0409125,
+    "incremental": 5.686800999999999
+  }
+}

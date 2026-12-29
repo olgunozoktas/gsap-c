@@ -26,3 +26,4 @@ video/*.png
 _site/
 
 
+dist/obj/

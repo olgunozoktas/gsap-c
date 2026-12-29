@@ -2,15 +2,30 @@
 
 **Live Documentation & Interactive WASM Demos:** [https://olgunozoktas.github.io/gsap-c/](https://olgunozoktas.github.io/gsap-c/)
 
-A clean-room, data-oriented **C11/C23 + zero-runtime WebAssembly (`wasm32` Scalar & SIMD128)** animation engine and **renderer-independent Native C11/C23 GPUI Host Adapter** (`include/gsap_host.h`), built for **high throughput**, **strict memory/browser security**, and **machine-checked formal verification** using **TLA+/TLC**, **AnTT**, and **AnTT Polyglot v2.0.0**.
+A clean-room, data-oriented **C11/C23 + zero-runtime WebAssembly (`wasm32` Scalar & SIMD128)** animation engine and **renderer-independent Native C11/C23 GPUI Host Adapter** (`include/gsap_host.h`), built for **high throughput**, **strict memory/browser security**, and **machine-checked formal verification** using **TLA+/TLC**, **AnTT**, and **AnTT Polyglot v2.1.1**.
 
-- **Zero libc / zero runtime WASM binaries** compiled with `clang --target=wasm32 -O3 -flto -mnontrapping-fptoint -Wl,--stack-first -nostdlib` (`dist/gsap.wasm` **88 KB** scalar / `31.2 KB` gzipped, `dist/gsap-simd.wasm` **89 KB** SIMD128 / `32.7 KB` gzipped; `69.3 KB` total gzipped with full JS suite).
+- **Zero libc / zero runtime WASM binaries** compiled with `clang --target=wasm32 -O3 -flto -mnontrapping-fptoint -Wl,--stack-first -nostdlib` (`dist/gsap.wasm` **88.8 KiB** scalar / `31.7 KiB` gzipped, `dist/gsap-simd.wasm` **90.1 KiB** SIMD128 / `33.2 KiB` gzipped, `79.8 KiB` total gzipped with the measured JS modules).
 - **Native C11/C23 GPUI Host Adapter (`include/gsap_host.h`, `src/gsap_host.c`)**: Opaque independent host instances, generational `(view_id, generation)` bindings, monotonic nanosecond clock, damage classification (`COMPOSITE` / `PAINT` / `LAYOUT`), borrowed dirty spans with per-slot selective `acknowledge`, `IDLE` / `IMMEDIATE` / `AT_DEADLINE` wake scheduler, `libgsap.a` + `libgsap.so`, CMake `find_package(gsap_c 2.0 REQUIRED)`, and `pkg-config` (`gsap-c.pc`).
 - **Hardened via 5 Independent Fresh-Context Adversarial Audits** covering GSAP 3.15.1 parity, C11/C23/SIMD/UB/ASan, Browser/DOM/JS-WASM boundary, TLA+/AnTT/Native Host scheduling, and Benchmark Fairness/Packaging/Types/Docs.
 
 ---
 
-## Verified Benchmark Results (Node.js v22.23.5 & Headless Google Chrome, 20-Run Alternating Paired Suite)
+## WebAssembly medians for 50,000 staggered targets over 120 ticks
+
+Compared with a4bfd4d on one AMD EPYC 9V74 CPU thread using Clang 19.1.7 (-O3) and Node.js 24.22.3. Eight alternating pairs after two warm-ups. Only ticks were timed. All four final channels matched for every target. The last target was still moving at the end of the sample.
+
+| Variant | Baseline | Updated | Speedup |
+|---|---:|---:|---:|
+| scalar | 110.75 ms | 83.66 ms | 1.32× |
+| simd128 | 97.92 ms | 68.53 ms | 1.43× |
+
+Run `make -j4 wasm simd sync-bundle` and `node bench/bench_stagger.mjs BEFORE.wasm dist/gsap-simd.wasm`. Match the variant and compiler on both revisions. Incremental builds retain separate scalar and SIMD bitcode and relink with LTO. A change to gsap_core.c recompiles one object per variant. Use a clean build when changing compiler flags. [Samples and module hashes](reports/wasm-stagger.json)
+
+Changing only `src/gsap_ease.c` reduced median combined compiler and build CPU time from 17.04 s to 5.69 s in four alternating pairs with the same updated sources. Both WASM outputs were byte-identical. This measures CPU consumption during a rebuild. Elapsed time depends on parallelism and machine load. [Build samples](reports/incremental-build.json)
+
+[Six-run comparison with GSAP 3.15.1](reports/cloud-suite.json) on the same machine measured 34.73 ms versus 194.04 ms for 10,000 uniform objects. For heterogeneous objects the medians were 129.34 ms versus 235.98 ms. Cold compilation now uses a fresh Node process for each sample. Process startup and file reads are outside the timer.
+
+## Earlier Benchmark Results (Node.js v22.23.5 & Headless Google Chrome, 20-Run Alternating Paired Suite)
 
 All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs`, zero legacy sum checks) **separately** from timing. Both **uniform** and **heterogeneous** workloads are reported honestly (`reports/bench_final.json`, `reports/browser_bench.json`; regenerate charts via `python3 scripts/generate-readme-charts.py`).
 
@@ -100,9 +115,10 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 | **1/8** | **TLA+ / TLC2** | `specs/tla/GsapEngine.tla` (7 invariants: `TypeOK`, `OverwriteExclusivity`, `PoolStateConsistency`, `CompletionConsistency`, `ActiveNeverCompleted`, `DirtyListUnique`, `EventQueueBounded`) | **4,926,153 states, 773,844 distinct, depth 20, 0 errors** |
 | **2/8** | **TLA+ / TLC2** | `specs/tla/ScrollTrigger.tla` (6 invariants) | **366 states, 58 distinct, depth 5, 0 errors** |
 | **3/8** | **TLA+ / TLC2** | `specs/tla/GsapHost.tla` (8 non-tautological invariants: `TypeOK`, `NoStaleWrites`, `NoLostMidDispatchWrites`, `NoDuplicateReemitOnAck`, `IdleWhenNoLiveAnims`, `WakeMatchesEngine`, `NoOrphanAnims`, `NoOrphanDirty`) | **5,180,945 states, 749,076 distinct, depth 22, 0 errors** |
+| **3/8** | **TLA+ / TLC2** | `BulkCycle.tla` checks the first-cycle fast path and yoyo boundaries for 1–16 ticks per cycle | **1,152 states, 1,120 distinct, 0 errors** |
 | **4/8** | **AnTT Kernel** | `specs/antt/src/Lib.antt` dependent-type proofs | **51 declarations admitted, 0 rejected, 0 holes** |
-| **5/8** | **AnTT Polyglot v2.0.0** | `antt verify --min-obligations 34 src js` + SARIF 2.1.0 (`dist/antt-polyglot.sarif`) | **91 proved (34 contracts, 57 guards), 0 refused, 0 skipped, `gcc` 10/10 + `node --check` 10/10 PASS** |
-| **6/8** | **Clang WASM32 + C11 + C23 + ASan/UBSan** | Scalar + SIMD128 WASM + Sync bundle, `libgsap.a`/`.so`, C11 & Clang C23, ASan + UBSan + `float-cast-overflow` | **198/198 core + 484/484 host PASS (0 warnings, 0 UB)** |
+| **5/8** | **AnTT Polyglot v2.1.1** | `antt verify --min-obligations 34 src js` + SARIF 2.1.0 (`dist/antt-polyglot.sarif`) | **91 proved (34 contracts, 57 guards), 0 refused, 0 skipped, `gcc` 10/10 + `node --check` 10/10 PASS** |
+| **6/8** | **Clang WASM32 + C11 + C23 + ASan/UBSan** | Scalar + SIMD128 WASM + Sync bundle, `libgsap.a`/`.so`, C11 & Clang C23, ASan + UBSan + `float-cast-overflow` | **212/212 core + 484/484 host PASS (0 warnings, 0 UB)** |
 | **7/8** | **Parity, Audit, Capabilities & Types** | `bench/oracle_test.mjs`, `tests/test_wasm.mjs`, `tests/test_capabilities.mjs`, `tests/test_audit_regressions.mjs`, `tests/test_full_parity.mjs`, `tests/test_types.mjs` | **4 oracle + 698 WASM + 17 capabilities + 15 audit + 5 full parity + 13 types PASS** |
 | **8/8** | **Zero-Node Supply-Chain & Docs Build** | `scripts/check-supply-chain.sh` + `make docs` (`_site/` excludes `js/inspector.js`, `compare-gsap.html`, `ref/`) | **6/6 PASS (0 Node.js, 0 npm deps, 0 CDN, 0 `innerHTML`, strict CSP)** |
 
@@ -127,7 +143,7 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 ```js
 import gsap, { ScrollTrigger } from "gsap-c/sync"; // or "./js/sync.js"
 
-// Immediately ready on line 1 — works in both Node.js and modern browsers (~2.1 ms cold compile)
+// Immediately ready on line 1 — works in both Node.js and modern browsers
 gsap.to(".card", {
     xPercent: -50,
     width: "calc(100% - 40px)",

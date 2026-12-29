@@ -1259,3 +1259,28 @@ footer {
   .utils-meter { grid-template-columns: 1fr; }
   .flip-container { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Open Design RS 0.6.0, 1bfb94b. Use the site's theme tokens for both modes. */
+.wasm-plot {
+  margin: 20px 0 28px;
+  padding: clamp(16px, 3vw, 28px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.wasm-plot figcaption { display: grid; gap: 6px; }
+.wasm-plot figcaption span, .plot-key { font: 12px/1.5 var(--font-mono); color: var(--muted); }
+.wasm-plot figcaption strong { font-size: clamp(18px, 2.2vw, 24px); line-height: 1.25; letter-spacing: -.025em; }
+.plot-key { margin: 8px 0 20px; }
+.plot-group { margin-bottom: 22px; }
+.plot-name { display: flex; justify-content: space-between; align-items: baseline; font-weight: 650; margin-bottom: 6px; }
+.plot-name b { font-size: 13px; color: var(--accent-text); }
+.plot-row { display: grid; align-items: center; grid-template-columns: 64px minmax(0, 1fr) 82px; gap: 8px; font-size: 13px; line-height: 2; }
+.plot-row svg { display: block; background: var(--surface-subtle); border-radius: 3px; fill: var(--muted); }
+.plot-row:last-child svg { fill: var(--accent-hover); }
+.plot-row span:last-child { font: 12px var(--font-mono); text-align: right; }
+.wasm-plot details { border-top: 1px solid var(--border); }
+.wasm-plot summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 12px 0; }
+.wasm-plot summary:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.wasm-plot details p { font-size: 14px; line-height: 1.6; margin: 0 0 14px; }
