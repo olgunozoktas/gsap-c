@@ -471,6 +471,27 @@ export class InertiaPlugin {
     }
 }
 
+function applySnapRule(rule, val) {
+    if (rule === undefined || rule === null) return val;
+    if (typeof rule === "function") {
+        const res = rule(val);
+        return Number.isFinite(res) ? res : val;
+    }
+    if (typeof rule === "number" && Number.isFinite(rule) && rule > 0) {
+        return Math.round(val / rule) * rule;
+    }
+    if (Array.isArray(rule) && rule.length > 0) {
+        let best = rule[0];
+        let bestDist = Math.abs(val - best);
+        for (let i = 1; i < rule.length; i++) {
+            const d = Math.abs(val - rule[i]);
+            if (d < bestDist) { bestDist = d; best = rule[i]; }
+        }
+        return best;
+    }
+    return val;
+}
+
 export class Draggable {
     constructor(gsap, target, vars = {}) {
         this._gsap = gsap;
@@ -479,7 +500,14 @@ export class Draggable {
         this.x = 0;
         this.y = 0;
         this.rotation = 0;
+        this.deltaX = 0;
+        this.deltaY = 0;
         this.isDragging = false;
+        this.isPressed = false;
+        this._enabled = true;
+        this._lockedAxis = null;
+        this._movedPastMin = false;
+        this._throwTween = null;
         this._vx = new VelocityTracker();
         this._vy = new VelocityTracker();
         this._inertia = new InertiaPlugin(gsap);
@@ -497,22 +525,86 @@ export class Draggable {
         if (this.target && typeof this.target.addEventListener === "function") {
             this.target.addEventListener("pointerdown", this._onDown);
         }
+        this.update();
     }
 
+    get lockedAxis() { return this._lockedAxis; }
+
     static create(gsap, target, vars = {}) {
-        const list = Array.isArray(target) ? target : [target];
+        const list = (typeof target === "string" && typeof document !== "undefined")
+            ? Array.from(document.querySelectorAll(target))
+            : (Array.isArray(target) ? target : [target]);
         return list.map((el) => new Draggable(gsap, el, vars));
     }
 
-    _clampPos(nx, ny) {
+    _resolveBounds() {
         const b = this.vars.bounds;
-        if (b && typeof b === "object") {
+        if (!b) return null;
+        if (typeof b === "string" && typeof document !== "undefined") {
+            const el = document.querySelector(b);
+            return el ? this._boundsFromElement(el) : null;
+        }
+        if (typeof b === "object" && typeof b.getBoundingClientRect === "function") {
+            return this._boundsFromElement(b);
+        }
+        if (typeof b === "object") {
+            const out = {};
+            if (typeof b.minX === "number") out.minX = b.minX;
+            if (typeof b.maxX === "number") out.maxX = b.maxX;
+            if (typeof b.minY === "number") out.minY = b.minY;
+            if (typeof b.maxY === "number") out.maxY = b.maxY;
+            if (typeof b.left === "number" && typeof b.width === "number") {
+                out.minX = b.left;
+                out.maxX = b.left + b.width;
+            }
+            if (typeof b.top === "number" && typeof b.height === "number") {
+                out.minY = b.top;
+                out.maxY = b.top + b.height;
+            }
+            if (typeof b.minRotation === "number") out.minRotation = b.minRotation;
+            if (typeof b.maxRotation === "number") out.maxRotation = b.maxRotation;
+            return out;
+        }
+        return null;
+    }
+
+    _boundsFromElement(container) {
+        if (!this.target || typeof this.target.getBoundingClientRect !== "function") return null;
+        const cr = container.getBoundingClientRect();
+        const tr = this.target.getBoundingClientRect();
+        const baseLeft = tr.left - this.x;
+        const baseTop = tr.top - this.y;
+        return {
+            minX: cr.left - baseLeft,
+            maxX: cr.right - tr.width - baseLeft,
+            minY: cr.top - baseTop,
+            maxY: cr.bottom - tr.height - baseTop,
+        };
+    }
+
+    _clampPos(nx, ny, boundsObj = null) {
+        const b = boundsObj || this._resolveBounds();
+        if (b) {
             if (typeof b.minX === "number") nx = Math.max(b.minX, nx);
             if (typeof b.maxX === "number") nx = Math.min(b.maxX, nx);
             if (typeof b.minY === "number") ny = Math.max(b.minY, ny);
             if (typeof b.maxY === "number") ny = Math.min(b.maxY, ny);
         }
         return [nx, ny];
+    }
+
+    _applySnap(snapCfg, nx, ny, rot) {
+        if (!snapCfg) return [nx, ny, rot];
+        if (typeof snapCfg === "function" || Array.isArray(snapCfg) || typeof snapCfg === "number") {
+            return [applySnapRule(snapCfg, nx), applySnapRule(snapCfg, ny), applySnapRule(snapCfg, rot)];
+        }
+        if (typeof snapCfg === "object") {
+            const sx = snapCfg.x !== undefined ? applySnapRule(snapCfg.x, nx) : nx;
+            const sy = snapCfg.y !== undefined ? applySnapRule(snapCfg.y, ny) : ny;
+            const sr = snapCfg.rotation !== undefined ? applySnapRule(snapCfg.rotation, rot) : rot;
+            return [sx, sy, sr];
+        }
+        return [nx, ny, rot];
     }
 
     _centerPoint() {
@@ -523,16 +615,40 @@ export class Draggable {
         return [0, 0];
     }
 
+    update() {
+        if (!this.target) return this;
+        const tid = this._gsap._targetMap.get(this.target);
+        if (tid !== undefined) {
+            this.x = this._gsap._ch[0][tid];
+            this.y = this._gsap._ch[1][tid];
+            this.rotation = this._gsap._ch[5][tid];
+        }
+        return this;
+    }
+
+    enable() { this._enabled = true; return this; }
+    disable() { this._enabled = false; this.endDrag(); return this; }
+    enabled(v) { if (v === undefined) return this._enabled; return v ? this.enable() : this.disable(); }
+    startDrag(e) { this._handleDown(e || { clientX: 0, clientY: 0 }); return this; }
+    endDrag(e) { this._handleUp(e || { clientX: this._startX, clientY: this._startY }); return this; }
+
     _handleDown(e) {
+        if (!this._enabled) return;
+        if (this._throwTween) { this._throwTween.kill(); this._throwTween = null; }
+        this.update();
+        this.isPressed = true;
         this.isDragging = true;
-        this._startX = e.clientX;
-        this._startY = e.clientY;
+        this._movedPastMin = false;
+        this._lockedAxis = null;
+        this._startX = e.clientX || 0;
+        this._startY = e.clientY || 0;
         this._origX = this.x;
         this._origY = this.y;
         this._origRot = this.rotation;
+        this._activeBounds = this._resolveBounds();
         if (this.vars.type === "rotation") {
             const [cx, cy] = this._centerPoint();
-            this._startAngle = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
+            this._startAngle = Math.atan2((e.clientY || 0) - cy, (e.clientX || 0) - cx) * (180 / Math.PI);
         }
         this._vx = new VelocityTracker();
         this._vy = new VelocityTracker();
@@ -547,25 +663,47 @@ export class Draggable {
     }
 
     _handleMove(e) {
-        if (!this.isDragging) return;
+        if (!this.isDragging || !this._enabled) return;
         const type = this.vars.type || "x,y";
+        const rawDx = (e.clientX || 0) - this._startX;
+        const rawDy = (e.clientY || 0) - this._startY;
+        const minMove = this.vars.minimumMovement ?? 2;
+        if (!this._movedPastMin) {
+            if (Math.hypot(rawDx, rawDy) < minMove) return;
+            this._movedPastMin = true;
+            if (this.vars.lockAxis && type === "x,y") {
+                this._lockedAxis = Math.abs(rawDx) >= Math.abs(rawDy) ? "x" : "y";
+            }
+            if (this.vars.onDragStart) this.vars.onDragStart.call(this, e);
+        }
+
         if (type === "rotation") {
             const [cx, cy] = this._centerPoint();
-            const ang = Math.atan2(e.clientY - cy, e.clientX - cx) * (180 / Math.PI);
+            const ang = Math.atan2((e.clientY || 0) - cy, (e.clientX || 0) - cx) * (180 / Math.PI);
             let rot = this._origRot + (ang - this._startAngle);
-            const b = this.vars.bounds;
-            if (b && typeof b === "object") {
+            const b = this._activeBounds || this._resolveBounds();
+            if (b) {
                 if (typeof b.minRotation === "number") rot = Math.max(b.minRotation, rot);
                 if (typeof b.maxRotation === "number") rot = Math.min(b.maxRotation, rot);
+            }
+            if (this.vars.liveSnap) {
+                [, , rot] = this._applySnap(this.vars.liveSnap, this.x, this.y, rot);
             }
             this.rotation = rot;
             this._gsap.set(this.target, { rotation: rot });
             if (this.vars.onDrag) this.vars.onDrag.call(this, e);
             return;
         }
-        let nx = type.includes("x") ? this._origX + (e.clientX - this._startX) : this.x;
-        let ny = type.includes("y") ? this._origY + (e.clientY - this._startY) : this.y;
-        [nx, ny] = this._clampPos(nx, ny);
+
+        let nx = (type.includes("x") && this._lockedAxis !== "y") ? this._origX + rawDx : this.x;
+        let ny = (type.includes("y") && this._lockedAxis !== "x") ? this._origY + rawDy : this.y;
+        [nx, ny] = this._clampPos(nx, ny, this._activeBounds);
+        if (this.vars.liveSnap) {
+            [nx, ny] = this._applySnap(this.vars.liveSnap, nx, ny, this.rotation);
+            [nx, ny] = this._clampPos(nx, ny, this._activeBounds);
+        }
+        this.deltaX = nx - this.x;
+        this.deltaY = ny - this.y;
         this.x = nx;
         this.y = ny;
         const t = performance.now() / 1000;
@@ -578,39 +716,79 @@ export class Draggable {
     _handleUp(e) {
         if (!this.isDragging) return;
         this.isDragging = false;
+        this.isPressed = false;
         if (typeof window !== "undefined") {
             window.removeEventListener("pointermove", this._onMove);
             window.removeEventListener("pointerup", this._onUp);
         }
-        if (this.vars.inertia && this.vars.type !== "rotation") {
-            const b = this.vars.bounds || {};
+        const wasDragged = this._movedPastMin;
+        if (wasDragged && this.vars.onDragEnd) this.vars.onDragEnd.call(this, e);
+        if (!wasDragged && this.vars.onClick) this.vars.onClick.call(this, e);
+
+        const b = this._activeBounds || this._resolveBounds() || {};
+        if (this.vars.type === "rotation") {
+            if (this.vars.snap) {
+                const [, , sr] = this._applySnap(this.vars.snap, this.x, this.y, this.rotation);
+                if (Math.abs(sr - this.rotation) > 1e-4) {
+                    this._throwTween = this._gsap.to(this.target, {
+                        rotation: sr, duration: 0.3, ease: "power2.out",
+                        onUpdate: () => this.update(),
+                        onComplete: () => { if (this.vars.onThrowComplete) this.vars.onThrowComplete.call(this); },
+                    });
+                }
+            }
+        } else if (this.vars.inertia) {
             const px = this._inertia.plan({
                 start: this.x, velocity: this._vx.getVelocity(),
                 resistance: this.vars.resistance || 1000,
-                min: b.minX ?? -1e6, max: b.maxX ?? 1e6, hasBounds: b.minX !== undefined || b.maxX !== undefined,
+                min: b.minX ?? -1e6, max: b.maxX ?? 1e6,
+                hasBounds: b.minX !== undefined || b.maxX !== undefined,
             });
             const py = this._inertia.plan({
                 start: this.y, velocity: this._vy.getVelocity(),
                 resistance: this.vars.resistance || 1000,
-                min: b.minY ?? -1e6, max: b.maxY ?? 1e6, hasBounds: b.minY !== undefined || b.maxY !== undefined,
+                min: b.minY ?? -1e6, max: b.maxY ?? 1e6,
+                hasBounds: b.minY !== undefined || b.maxY !== undefined,
             });
-            const dur = Math.max(px.duration, py.duration);
-            this._gsap.to(this.target, {
-                x: px.endValue, y: py.endValue, duration: dur, ease: "power3.out",
+            let endX = px.endValue;
+            let endY = py.endValue;
+            if (this.vars.snap) {
+                [endX, endY] = this._applySnap(this.vars.snap, endX, endY, this.rotation);
+                [endX, endY] = this._clampPos(endX, endY, b);
+            }
+            const dur = Math.max(0.15, px.duration, py.duration);
+            this._throwTween = this._gsap.to(this.target, {
+                x: endX, y: endY, duration: dur, ease: "power3.out",
                 onUpdate: () => {
-                    const tid = this._gsap._targetMap.get(this.target);
-                    if (tid !== undefined) {
-                        this.x = this._gsap._ch[0][tid];
-                        this.y = this._gsap._ch[1][tid];
-                    }
+                    this.update();
+                    if (this.vars.onThrowUpdate) this.vars.onThrowUpdate.call(this);
+                },
+                onComplete: () => {
+                    this.update();
+                    if (this.vars.onThrowComplete) this.vars.onThrowComplete.call(this);
                 },
             });
+        } else if (this.vars.snap) {
+            let [endX, endY] = this._applySnap(this.vars.snap, this.x, this.y, this.rotation);
+            [endX, endY] = this._clampPos(endX, endY, b);
+            if (Math.abs(endX - this.x) > 1e-4 || Math.abs(endY - this.y) > 1e-4) {
+                this._throwTween = this._gsap.to(this.target, {
+                    x: endX, y: endY, duration: 0.28, ease: "power2.out",
+                    onUpdate: () => this.update(),
+                    onComplete: () => {
+                        this.update();
+                        if (this.vars.onThrowComplete) this.vars.onThrowComplete.call(this);
+                    },
+                });
+            }
         }
         if (this.vars.onRelease) this.vars.onRelease.call(this, e);
     }
 
     kill() {
         this.isDragging = false;
+        this.isPressed = false;
+        if (this._throwTween) { this._throwTween.kill(); this._throwTween = null; }
         if (this.target && typeof this.target.removeEventListener === "function") {
             this.target.removeEventListener("pointerdown", this._onDown);
         }
@@ -622,65 +800,344 @@ export class Draggable {
 }
 
 // ============================================================================
-// 5. Flip (First-Last-Invert-Play Layout Animation Engine — returns Timeline!)
+// 5. Flip (Full First-Last-Invert-Play Layout Engine — nested, absoluteOnLeave, props, onEnter/onLeave, fit!)
 // ============================================================================
+function resolveFlipElements(targets) {
+    if (!targets) return [];
+    if (typeof targets === "string" && typeof document !== "undefined") {
+        return Array.from(document.querySelectorAll(targets));
+    }
+    if (Array.isArray(targets)) {
+        const out = [];
+        for (const t of targets) {
+            if (typeof t === "string" && typeof document !== "undefined") {
+                out.push(...document.querySelectorAll(t));
+            } else if (t) {
+                out.push(t);
+            }
+        }
+        return out;
+    }
+    if (typeof targets.length === "number" && typeof targets !== "function") {
+        return Array.from(targets);
+    }
+    return [targets];
+}
+
+function readFlipExtraProps(el, propList) {
+    if (!propList || propList.length === 0) return null;
+    const out = Object.create(null);
+    const cs = (typeof getComputedStyle === "function" && typeof el.nodeType === "number")
+        ? (() => { try { return getComputedStyle(el); } catch { return null; } })()
+        : null;
+    for (const p of propList) {
+        if (!isSafeKey(p)) continue;
+        const inlineVal = el.style ? (p.startsWith("--") ? el.style.getPropertyValue(p) : el.style[p]) : "";
+        const computed = cs ? (p.startsWith("--") ? cs.getPropertyValue(p) : cs[p]) : "";
+        out[p] = (inlineVal !== undefined && inlineVal !== "") ? inlineVal : (computed || "");
+    }
+    return out;
+}
+
+function isFlipVisible(el, rect) {
+    if (!el || !rect) return false;
+    if (el.style && el.style.display === "none") return false;
+    return rect.width > 0 || rect.height > 0;
+}
+
 export class Flip {
     constructor(gsap) {
         this._gsap = gsap;
     }
 
-    getState(targets) {
-        const list = Array.isArray(targets) ? targets : [targets];
+    getState(targets, vars = {}) {
+        const list = resolveFlipElements(targets);
+        const propList = typeof vars.props === "string"
+            ? vars.props.split(",").map((s) => s.trim()).filter(Boolean)
+            : (Array.isArray(vars.props) ? vars.props : []);
         const map = new Map();
+        const idMap = new Map();
         for (const el of list) {
             if (!el || typeof el.getBoundingClientRect !== "function") continue;
             const r = el.getBoundingClientRect();
-            map.set(el, { left: r.left, top: r.top, width: r.width, height: r.height });
+            const flipId = typeof el.getAttribute === "function" ? el.getAttribute("data-flip-id") : null;
+            const entry = {
+                el,
+                left: r.left,
+                top: r.top,
+                width: r.width,
+                height: r.height,
+                visible: isFlipVisible(el, r),
+                flipId,
+                props: readFlipExtraProps(el, propList),
+            };
+            map.set(el, entry);
+            if (flipId) idMap.set(flipId, entry);
         }
-        return { elements: list, rects: map };
+        return { elements: list, rects: map, idMap, propList };
+    }
+
+    makeAbsolute(targets) {
+        const list = resolveFlipElements(targets);
+        const snapshots = [];
+        for (const el of list) {
+            if (!el || !el.style || typeof el.getBoundingClientRect !== "function") continue;
+            const r = el.getBoundingClientRect();
+            const parent = el.offsetParent || el.parentNode;
+            const pr = (parent && typeof parent.getBoundingClientRect === "function")
+                ? parent.getBoundingClientRect()
+                : { left: 0, top: 0 };
+            snapshots.push({
+                el,
+                position: el.style.position || "",
+                left: el.style.left || "",
+                top: el.style.top || "",
+                width: el.style.width || "",
+                height: el.style.height || "",
+                margin: el.style.margin || "",
+            });
+            el.style.position = "absolute";
+            el.style.left = `${r.left - pr.left}px`;
+            el.style.top = `${r.top - pr.top}px`;
+            el.style.width = `${r.width}px`;
+            el.style.height = `${r.height}px`;
+            el.style.margin = "0px";
+        }
+        return snapshots;
+    }
+
+    _restoreAbsolute(snapshots) {
+        for (const s of snapshots) {
+            if (!s.el || !s.el.style) continue;
+            s.el.style.position = s.position;
+            s.el.style.left = s.left;
+            s.el.style.top = s.top;
+            s.el.style.width = s.width;
+            s.el.style.height = s.height;
+            s.el.style.margin = s.margin;
+        }
     }
 
     from(state, vars = {}) {
-        const { scale: useScale, absolute, nested, simple, ...tweenVars } = vars;
+        const {
+            scale: useScale = false,
+            absolute = false,
+            absoluteOnLeave = false,
+            nested = false,
+            simple = false,
+            fade = false,
+            prune = false,
+            targets: customTargets,
+            onEnter,
+            onLeave,
+            props: extraPropsSpec,
+            onComplete: userOnComplete,
+            stagger,
+            ...tweenVars
+        } = vars;
         const duration = tweenVars.duration ?? 0.5;
         const ease = tweenVars.ease ?? "power2.out";
-        const tl = this._gsap.timeline();
-        for (const [el, first] of state.rects.entries()) {
-            if (typeof el.getBoundingClientRect !== "function") continue;
+        const propList = typeof extraPropsSpec === "string"
+            ? extraPropsSpec.split(",").map((s) => s.trim()).filter(Boolean)
+            : (state.propList || []);
+
+        const activeEls = customTargets ? resolveFlipElements(customTargets) : state.elements.slice();
+        const entering = [];
+        const leaving = [];
+        const moving = [];
+        const currentRects = new Map();
+
+        for (const el of activeEls) {
+            if (!el || typeof el.getBoundingClientRect !== "function") continue;
             const last = el.getBoundingClientRect();
-            const dx = first.left - last.left;
-            const dy = first.top - last.top;
-            const sx = last.width > 0 ? first.width / last.width : 1;
-            const sy = last.height > 0 ? first.height / last.height : 1;
-            if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01 || Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001) {
-                if (useScale) {
-                    tl.fromTo(
-                        el,
-                        { x: dx, y: dy, scaleX: sx, scaleY: sy },
-                        { ...tweenVars, x: 0, y: 0, scaleX: 1, scaleY: 1, duration, ease },
-                        0
-                    );
-                } else {
-                    tl.fromTo(
-                        el,
-                        { x: dx, y: dy, width: first.width, height: first.height },
-                        { ...tweenVars, x: 0, y: 0, width: last.width, height: last.height, duration, ease },
-                        0
-                    );
+            currentRects.set(el, last);
+            const flipId = typeof el.getAttribute === "function" ? el.getAttribute("data-flip-id") : null;
+            const first = state.rects.get(el) || (flipId && state.idMap ? state.idMap.get(flipId) : null);
+            const nowVis = isFlipVisible(el, last);
+
+            if (!first || (!first.visible && nowVis)) {
+                if (nowVis) entering.push(el);
+            } else if (first.visible && !nowVis) {
+                leaving.push({ el, first });
+            } else if (first.visible && nowVis) {
+                moving.push({ el, first, last });
+            }
+        }
+        // Also catch elements in state.rects that were removed from activeEls
+        for (const [el, first] of state.rects.entries()) {
+            if (!currentRects.has(el) && first.visible) {
+                leaving.push({ el, first });
+            }
+        }
+
+        // Lift requested targets to absolute positioning during transition
+        const absToMake = [];
+        if (absolute === true) {
+            for (const m of moving) absToMake.push(m.el);
+        } else if (typeof absolute === "string" || Array.isArray(absolute)) {
+            absToMake.push(...resolveFlipElements(absolute));
+        } else if (typeof absolute === "function") {
+            for (const m of moving) if (absolute(m.el)) absToMake.push(m.el);
+        }
+        if (absoluteOnLeave && leaving.length > 0) {
+            for (const lv of leaving) {
+                if (lv.el && lv.el.style) {
+                    const saved = {
+                        el: lv.el,
+                        display: lv.el.style.display || "",
+                        position: lv.el.style.position || "",
+                        left: lv.el.style.left || "",
+                        top: lv.el.style.top || "",
+                        width: lv.el.style.width || "",
+                        height: lv.el.style.height || "",
+                        margin: lv.el.style.margin || "",
+                    };
+                    lv._leaveSnap = saved;
+                    if (lv.el.style.display === "none") lv.el.style.display = "block";
+                    const parent = lv.el.offsetParent || lv.el.parentNode;
+                    const pr = (parent && typeof parent.getBoundingClientRect === "function")
+                        ? parent.getBoundingClientRect()
+                        : { left: 0, top: 0 };
+                    lv.el.style.position = "absolute";
+                    lv.el.style.left = `${lv.first.left - pr.left}px`;
+                    lv.el.style.top = `${lv.first.top - pr.top}px`;
+                    lv.el.style.width = `${lv.first.width}px`;
+                    lv.el.style.height = `${lv.first.height}px`;
+                    lv.el.style.margin = "0px";
                 }
             }
         }
+        const absSnapshots = absToMake.length > 0 ? this.makeAbsolute(absToMake) : [];
+
+        // Nested ancestor compensation map
+        const deltaMap = new Map();
+        for (const m of moving) {
+            deltaMap.set(m.el, {
+                dx: m.first.left - m.last.left,
+                dy: m.first.top - m.last.top,
+            });
+        }
+
+        const tl = this._gsap.timeline({
+            onComplete: () => {
+                if (absSnapshots.length > 0) this._restoreAbsolute(absSnapshots);
+                for (const lv of leaving) {
+                    if (lv._leaveSnap && lv.el && lv.el.style) {
+                        lv.el.style.display = lv._leaveSnap.display;
+                        lv.el.style.position = lv._leaveSnap.position;
+                        lv.el.style.left = lv._leaveSnap.left;
+                        lv.el.style.top = lv._leaveSnap.top;
+                        lv.el.style.width = lv._leaveSnap.width;
+                        lv.el.style.height = lv._leaveSnap.height;
+                        lv.el.style.margin = lv._leaveSnap.margin;
+                    }
+                }
+                if (userOnComplete) userOnComplete();
+            },
+        });
+
+        const staggerStep = typeof stagger === "number" ? stagger : 0;
+        let idx = 0;
+
+        for (const m of moving) {
+            const { el, first, last } = m;
+            let dx = first.left - last.left;
+            let dy = first.top - last.top;
+            if (nested) {
+                let anc = el.parentNode;
+                while (anc) {
+                    const ad = deltaMap.get(anc);
+                    if (ad) { dx -= ad.dx; dy -= ad.dy; }
+                    anc = anc.parentNode;
+                }
+            }
+            const sx = last.width > 0 ? first.width / last.width : 1;
+            const sy = last.height > 0 ? first.height / last.height : 1;
+            const changedGeom = Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01 || Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001;
+
+            const fromProps = { x: dx, y: dy };
+            const toProps = { ...tweenVars, x: 0, y: 0, duration, ease };
+            if (!simple) {
+                if (useScale) {
+                    fromProps.scaleX = sx; fromProps.scaleY = sy;
+                    toProps.scaleX = 1; toProps.scaleY = 1;
+                } else if (Math.abs(first.width - last.width) > 0.1 || Math.abs(first.height - last.height) > 0.1) {
+                    fromProps.width = first.width; fromProps.height = first.height;
+                    toProps.width = last.width; toProps.height = last.height;
+                }
+            }
+
+            let changedExtra = false;
+            if (propList.length > 0 && first.props) {
+                const nowProps = readFlipExtraProps(el, propList);
+                for (const p of propList) {
+                    if (first.props[p] !== undefined && nowProps[p] !== undefined && first.props[p] !== nowProps[p]) {
+                        fromProps[p] = first.props[p];
+                        toProps[p] = nowProps[p];
+                        changedExtra = true;
+                    }
+                }
+            }
+
+            if (changedGeom || changedExtra || !prune) {
+                tl.fromTo(el, fromProps, toProps, idx * staggerStep);
+                idx++;
+            }
+        }
+
+        if (entering.length > 0) {
+            if (typeof onEnter === "function") {
+                const res = onEnter(entering);
+                if (res && typeof res.progress === "function") tl.add(res, 0);
+            } else if (fade) {
+                tl.fromTo(entering, { opacity: 0 }, { opacity: 1, duration, ease }, 0);
+            }
+        }
+        if (leaving.length > 0) {
+            const leaveEls = leaving.map((l) => l.el);
+            if (typeof onLeave === "function") {
+                const res = onLeave(leaveEls);
+                if (res && typeof res.progress === "function") tl.add(res, 0);
+            } else if (fade) {
+                tl.fromTo(leaveEls, { opacity: 1 }, { opacity: 0, duration, ease }, 0);
+            }
+        }
+
         return tl;
     }
 
     fit(el, targetEl, vars = {}) {
-        const first = el.getBoundingClientRect();
-        const dest = targetEl.getBoundingClientRect();
-        const dx = dest.left - first.left;
-        const dy = dest.top - first.top;
-        const sx = first.width > 0 ? dest.width / first.width : 1;
-        const sy = first.height > 0 ? dest.height / first.height : 1;
-        return this._gsap.to(el, { x: dx, y: dy, scaleX: sx, scaleY: sy, duration: vars.duration ?? 0.5, ease: vars.ease ?? "power2.out" });
+        const src = typeof el === "string" && typeof document !== "undefined" ? document.querySelector(el) : el;
+        const dst = typeof targetEl === "string" && typeof document !== "undefined" ? document.querySelector(targetEl) : targetEl;
+        if (!src || !dst || typeof src.getBoundingClientRect !== "function" || typeof dst.getBoundingClientRect !== "function") {
+            return vars.getVars ? {} : this._gsap.timeline();
+        }
+        const first = src.getBoundingClientRect();
+        const dest = dst.getBoundingClientRect();
+        const curTid = this._gsap._targetMap.get(src);
+        const curX = curTid !== undefined ? this._gsap._ch[0][curTid] : 0;
+        const curY = curTid !== undefined ? this._gsap._ch[1][curTid] : 0;
+        const dx = curX + (dest.left - first.left);
+        const dy = curY + (dest.top - first.top);
+        const useScale = vars.scale !== false;
+        const outVars = {
+            ...vars,
+            x: dx,
+            y: dy,
+            duration: vars.duration ?? 0.5,
+            ease: vars.ease ?? "power2.out",
+        };
+        delete outVars.scale;
+        delete outVars.getVars;
+        if (useScale) {
+            outVars.scaleX = first.width > 0 ? dest.width / first.width : 1;
+            outVars.scaleY = first.height > 0 ? dest.height / first.height : 1;
+        } else {
+            outVars.width = dest.width;
+            outVars.height = dest.height;
+        }
+        if (vars.getVars) return outVars;
+        return this._gsap.to(src, outVars);
     }
 }
 
@@ -694,45 +1151,67 @@ export class Observer {
         this.deltaY = 0;
         this.velocityX = 0;
         this.velocityY = 0;
+        this.axis = null;
         this._posX = 0;
         this._posY = 0;
         this._vx = new VelocityTracker();
         this._vy = new VelocityTracker();
         this._tolerance = vars.tolerance || 10;
+        this._dragMin = vars.dragMinimum || 0;
+        this._wheelSpeed = Number.isFinite(vars.wheelSpeed) ? vars.wheelSpeed : 1;
         this._enabled = true;
-        this._target = vars.target || (typeof window !== "undefined" ? window : null);
+        this._target = typeof vars.target === "string" && typeof document !== "undefined"
+            ? document.querySelector(vars.target)
+            : (vars.target || (typeof window !== "undefined" ? window : null));
         this._type = String(vars.type || "wheel,touch,pointer");
         this._isDown = false;
+        this._moved = false;
+        this._startX = 0;
+        this._startY = 0;
         this._lastX = 0;
         this._lastY = 0;
 
         this._onWheel = (e) => {
             if (!this._enabled) return;
             if (this.vars.preventDefault && typeof e.preventDefault === "function") e.preventDefault();
-            this.deltaX = e.deltaX || 0;
-            this.deltaY = e.deltaY || 0;
+            this.deltaX = (e.deltaX || 0) * this._wheelSpeed;
+            this.deltaY = (e.deltaY || 0) * this._wheelSpeed;
             this._emit(e);
         };
         this._onPointerDown = (e) => {
             if (!this._enabled) return;
             this._isDown = true;
-            this._lastX = e.clientX || 0;
-            this._lastY = e.clientY || 0;
+            this._moved = false;
+            this.axis = null;
+            this._startX = this._lastX = e.clientX || 0;
+            this._startY = this._lastY = e.clientY || 0;
             if (this.vars.onPress) this.vars.onPress(this, e);
         };
         this._onPointerMove = (e) => {
             if (!this._enabled || !this._isDown) return;
             const cx = e.clientX || 0, cy = e.clientY || 0;
-            this.deltaX = cx - this._lastX;
-            this.deltaY = cy - this._lastY;
+            if (!this._moved && Math.hypot(cx - this._startX, cy - this._startY) < this._dragMin) return;
+            this._moved = true;
+            let dx = cx - this._lastX;
+            let dy = cy - this._lastY;
+            if (this.vars.lockAxis && !this.axis && (Math.abs(dx) > 0 || Math.abs(dy) > 0)) {
+                this.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+            }
+            if (this.axis === "x") dy = 0;
+            if (this.axis === "y") dx = 0;
+            this.deltaX = dx;
+            this.deltaY = dy;
             this._lastX = cx; this._lastY = cy;
             this._emit(e);
         };
         this._onPointerUp = (e) => {
             if (!this._isDown) return;
             this._isDown = false;
+            if (!this._moved && this.vars.onClick) this.vars.onClick(this, e);
             if (this.vars.onRelease) this.vars.onRelease(this, e);
         };
+        this._onHover = (e) => { if (this._enabled && this.vars.onHover) this.vars.onHover(this, e); };
+        this._onHoverEnd = (e) => { if (this._enabled && this.vars.onHoverEnd) this.vars.onHoverEnd(this, e); };
 
         if (this._target && typeof this._target.addEventListener === "function") {
             const opts = { passive: !vars.preventDefault };
@@ -741,6 +1220,8 @@ export class Observer {
                 this._target.addEventListener("pointerdown", this._onPointerDown, opts);
                 this._target.addEventListener("pointermove", this._onPointerMove, opts);
                 this._target.addEventListener("pointerup", this._onPointerUp, opts);
+                if (this.vars.onHover) this._target.addEventListener("pointerenter", this._onHover, opts);
+                if (this.vars.onHoverEnd) this._target.addEventListener("pointerleave", this._onHoverEnd, opts);
             }
         }
     }
@@ -756,14 +1237,16 @@ export class Observer {
         this.velocityX = this._vx.getVelocity();
         this.velocityY = this._vy.getVelocity();
         if (this.vars.onChange) this.vars.onChange(this, e);
+        if (this.deltaX !== 0 && this.vars.onChangeX) this.vars.onChangeX(this, e);
+        if (this.deltaY !== 0 && this.vars.onChangeY) this.vars.onChangeY(this, e);
         if (this.deltaY > this._tolerance && this.vars.onDown) this.vars.onDown(this, e);
         if (this.deltaY < -this._tolerance && this.vars.onUp) this.vars.onUp(this, e);
         if (this.deltaX > this._tolerance && this.vars.onRight) this.vars.onRight(this, e);
         if (this.deltaX < -this._tolerance && this.vars.onLeft) this.vars.onLeft(this, e);
     }
 
-    enable() { this._enabled = true; }
-    disable() { this._enabled = false; }
+    enable() { this._enabled = true; return this; }
+    disable() { this._enabled = false; return this; }
     kill() {
         this._enabled = false;
         if (this._target && typeof this._target.removeEventListener === "function") {
@@ -771,6 +1254,8 @@ export class Observer {
             this._target.removeEventListener("pointerdown", this._onPointerDown);
             this._target.removeEventListener("pointermove", this._onPointerMove);
             this._target.removeEventListener("pointerup", this._onPointerUp);
+            this._target.removeEventListener("pointerenter", this._onHover);
+            this._target.removeEventListener("pointerleave", this._onHoverEnd);
         }
     }
 }

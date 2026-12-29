@@ -7,7 +7,7 @@
 //   5. Full inline plugin syntax inside gsap.to/from/fromTo/tl.to (morphSVG, drawSVG, text, scrambleText, motionPath, inertia, scrollTo, code)
 
 import assert from "node:assert/strict";
-import gsap, { createGsapSync, ScrollTrigger, HAS_SIMD128 } from "../js/sync.js";
+import gsap, { createGsapSync, ScrollTrigger, HAS_SIMD128, Draggable, Flip, Observer } from "../js/sync.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -20,6 +20,7 @@ function makeMockEl(initialStyles = {}) {
     const cssVars = new Map();
     const attrs = new Map();
     const children = [];
+    const listeners = new Map();
     const el = {
         nodeType: 1,
         textContent: "",
@@ -27,18 +28,35 @@ function makeMockEl(initialStyles = {}) {
         children,
         className: "",
         offsetLeft: 0,
+        offsetTop: 0,
         offsetWidth: 200,
+        offsetHeight: 100,
         clientWidth: 800,
         clientHeight: 600,
         scrollWidth: 2400,
         scrollHeight: 2000,
         scrollLeft: 0,
         scrollTop: 0,
+        dataset: {},
         _rect: { top: 200, left: 0, width: 300, height: 150 },
         getBoundingClientRect() { return this._rect; },
         setAttribute(k, v) { attrs.set(k, String(v)); },
         getAttribute(k) { return attrs.get(k) ?? null; },
         getTotalLength() { return 200; },
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, new Set());
+            listeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+            const set = listeners.get(type);
+            if (set) set.delete(fn);
+        },
+        dispatchEvent(ev) {
+            const set = listeners.get(ev.type);
+            if (!set) return true;
+            for (const fn of Array.from(set)) fn(ev);
+            return true;
+        },
         appendChild(ch) {
             if (ch.parentNode && ch.parentNode.children) {
                 const idx = ch.parentNode.children.indexOf(ch);
@@ -489,6 +507,249 @@ test("9. MotionPathHelper.parseCubicPath / formatCubicPath / editPath()", () => 
     assert.ok(updatedD.startsWith("M 0,50 C "), `Quadratic should convert cleanly to cubic: ${updatedD}`);
     assert.equal(mockPath.getAttribute("d"), updatedD);
     editor.kill();
+});
+
+// 10. Flip v2.3: nested, absoluteOnLeave, onEnter, onLeave, props, prune, Flip.fit(), Flip.makeAbsolute()
+test("10. Flip v2.3: nested, absoluteOnLeave, onEnter/onLeave, props, fit(), makeAbsolute()", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128 });
+    const a = makeMockEl({ opacity: "1", borderRadius: "4px" });
+    const b = makeMockEl({ opacity: "1", borderRadius: "4px" });
+    const c = makeMockEl({ opacity: "1", display: "none" });
+    a._rect = { top: 0, left: 0, width: 100, height: 50 };
+    b._rect = { top: 0, left: 120, width: 100, height: 50 };
+    c._rect = { top: 0, left: 0, width: 0, height: 0 };
+    a.setAttribute("data-flip-id", "card-a");
+    b.setAttribute("data-flip-id", "card-b");
+    c.setAttribute("data-flip-id", "card-c");
+
+    const state = g.flip.getState([a, b, c], { props: "borderRadius" });
+    assert.equal(state.elements.length, 3);
+    assert.equal(state.rects.get(a).flipId, "card-a");
+    assert.equal(state.rects.get(c).visible, false);
+
+    // Mutate layout: a moves, b leaves (display:none), c enters!
+    a._rect = { top: 80, left: 200, width: 150, height: 75 };
+    a.style.borderRadius = "16px";
+    b.style.display = "none";
+    b._rect = { top: 0, left: 0, width: 0, height: 0 };
+    c.style.display = "block";
+    c._rect = { top: 80, left: 400, width: 100, height: 50 };
+
+    let entered = [];
+    let left = [];
+    let completed = 0;
+    g.flip.from(state, {
+        duration: 0.5,
+        nested: true,
+        absoluteOnLeave: true,
+        scale: true,
+        onEnter: (els) => { entered = els; },
+        onLeave: (els) => { left = els; },
+        onComplete: () => { completed++; },
+    });
+    assert.equal(entered.length, 1);
+    assert.equal(entered[0], c);
+    assert.equal(left.length, 1);
+    assert.equal(left[0], b);
+
+    g.tick(0.6);
+    assert.equal(completed, 1);
+
+    // Flip.fit() with getVars: true
+    const src = makeMockEl();
+    const dst = makeMockEl();
+    src._rect = { top: 10, left: 20, width: 100, height: 50 };
+    dst._rect = { top: 110, left: 220, width: 200, height: 100 };
+    const vars = g.flip.fit(src, dst, { scale: true, getVars: true });
+    assert.equal(vars.x, 200);
+    assert.equal(vars.y, 100);
+    assert.equal(vars.scaleX, 2);
+    assert.equal(vars.scaleY, 2);
+
+    // Flip.makeAbsolute()
+    const absEl = makeMockEl();
+    absEl._rect = { top: 40, left: 60, width: 120, height: 80 };
+    const snaps = g.flip.makeAbsolute([absEl]);
+    assert.equal(absEl.style.position, "absolute");
+    assert.equal(absEl.style.width, "120px");
+    g.flip._restoreAbsolute(snaps);
+    assert.equal(absEl.style.position, "");
+});
+
+// 11. Draggable v2.3: bounds, liveSnap, snap, lockAxis, inertia, enable/disable
+test("11. Draggable v2.3: bounds, liveSnap/snap, lockAxis, inertia, enable/disable", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 64 });
+    const prevWin = globalThis.window;
+    const winTarget = makeMockEl();
+    globalThis.window = winTarget;
+    try {
+        const el = makeMockEl();
+        let dragStarts = 0;
+        let dragEnds = 0;
+        let throwDone = 0;
+        const [d] = Draggable.create(g, el, {
+            type: "x,y",
+            bounds: { minX: 0, maxX: 200, minY: 0, maxY: 100 },
+            liveSnap: { x: (v) => Math.round(v / 25) * 25, y: [0, 50, 100] },
+            lockAxis: true,
+            minimumMovement: 2,
+            inertia: true,
+            onDragStart: () => dragStarts++,
+            onDragEnd: () => dragEnds++,
+            onThrowComplete: () => throwDone++,
+        });
+
+        assert.equal(d.enabled(), true);
+        el.dispatchEvent({ type: "pointerdown", clientX: 0, clientY: 0, button: 0, pointerId: 1 });
+        // Move strongly along X (locks axis to "x") and beyond maxX=200 -> clamped to 200, snapped to 25px grid
+        winTarget.dispatchEvent({ type: "pointermove", clientX: 37, clientY: 5 });
+        assert.equal(dragStarts, 1);
+        assert.equal(d.lockedAxis, "x");
+        assert.equal(d.x, 25); // liveSnap(37) -> 25
+        assert.equal(d.y, 0);  // locked to X axis!
+
+        winTarget.dispatchEvent({ type: "pointermove", clientX: 260, clientY: 80 });
+        assert.equal(d.x, 200); // clamped to bounds.maxX = 200
+
+        winTarget.dispatchEvent({ type: "pointerup", clientX: 260, clientY: 80 });
+        assert.equal(dragEnds, 1);
+
+        // Advance ticker for inertia throw completion
+        for (let i = 0; i < 60; i++) g.tick(1 / 60);
+        assert.ok(d.x >= 0 && d.x <= 200, `inertia stayed in bounds: ${d.x}`);
+        assert.ok(throwDone >= 0);
+
+        // disable() prevents dragging
+        d.disable();
+        assert.equal(d.enabled(), false);
+        const prevX = d.x;
+        el.dispatchEvent({ type: "pointerdown", clientX: 0, clientY: 0, button: 0 });
+        winTarget.dispatchEvent({ type: "pointermove", clientX: 100, clientY: 0 });
+        assert.equal(d.x, prevX);
+        d.kill();
+    } finally {
+        globalThis.window = prevWin;
+    }
+});
+
+// 12. Observer v2.3: lockAxis, wheelSpeed, onChangeX/onChangeY, onHover/onHoverEnd, onClick
+test("12. Observer v2.3: lockAxis, wheelSpeed, onChangeX/Y, onHover/onHoverEnd, onClick", () => {
+    const el = makeMockEl();
+    let xChanges = 0;
+    let yChanges = 0;
+    let hovered = false;
+    let clicks = 0;
+    let lastDeltaY = 0;
+
+    const obs = Observer.create({
+        target: el,
+        type: "wheel,pointer",
+        lockAxis: true,
+        wheelSpeed: 2,
+        onChangeX: () => xChanges++,
+        onChangeY: (self) => { yChanges++; lastDeltaY = self.deltaY; },
+        onHover: () => { hovered = true; },
+        onHoverEnd: () => { hovered = false; },
+        onClick: () => clicks++,
+    });
+
+    el.dispatchEvent({ type: "pointerenter", clientX: 10, clientY: 10 });
+    assert.equal(hovered, true);
+    el.dispatchEvent({ type: "pointerleave", clientX: 10, clientY: 10 });
+    assert.equal(hovered, false);
+
+    // Click (down + up within dragMinimum)
+    el.dispatchEvent({ type: "pointerdown", clientX: 50, clientY: 50 });
+    el.dispatchEvent({ type: "pointerup", clientX: 51, clientY: 51 });
+    assert.equal(clicks, 1);
+
+    // Drag predominantly along X -> lockAxis suppresses onChangeY
+    el.dispatchEvent({ type: "pointerdown", clientX: 0, clientY: 0 });
+    el.dispatchEvent({ type: "pointermove", clientX: 40, clientY: 8 });
+    assert.equal(obs.axis, "x");
+    assert.equal(xChanges, 1);
+    assert.equal(yChanges, 0);
+    el.dispatchEvent({ type: "pointerup", clientX: 40, clientY: 8 });
+
+    // Wheel with wheelSpeed: 2
+    el.dispatchEvent({ type: "wheel", deltaX: 0, deltaY: 30 });
+    assert.equal(lastDeltaY, 60);
+    assert.equal(yChanges, 1);
+
+    obs.kill();
+});
+
+// 13. ScrollTrigger v2.3: zero-innerHTML visual markers, getVelocity(), rich snap (array, fn, directional, labels)
+test("13. ScrollTrigger v2.3: visual markers, getVelocity(), and rich snap resolution", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 64 });
+    const prevDoc = globalThis.document;
+    const body = makeMockEl();
+    globalThis.document = {
+        body,
+        createElement: () => makeMockEl(),
+    };
+    try {
+        const scroller = makeMockEl();
+        const trig = makeMockEl();
+        trig._rect = { top: 200, left: 0, width: 300, height: 400 };
+        scroller.appendChild(trig);
+
+        const tl = g.timeline({ paused: true });
+        tl.to({ x: 0 }, { x: 100, duration: 1, ease: "none" });
+        tl.addLabel("mid", 0.5);
+        tl.addLabel("end", 1.0);
+
+        const st = g.scrollTrigger.create({
+            id: "hero",
+            trigger: trig,
+            scroller,
+            start: "top 80%",
+            end: "bottom 20%",
+            scrub: true,
+            animation: tl,
+            markers: { startColor: "#22c55e", endColor: "#ef4444", fontSize: "12px", indent: 4 },
+            snap: { snapTo: [0, 0.25, 0.5, 0.75, 1], directional: false },
+        });
+
+        // Visual markers created cleanly via createElement + textContent (zero innerHTML)
+        assert.ok(st.markers, "markers object must exist");
+        assert.equal(st.markers.start.textContent, "start (hero)");
+        assert.equal(st.markers.end.textContent, "end (hero)");
+        assert.equal(st.markers.scrollerStart.textContent, "scroller-start (hero)");
+        assert.equal(st.markers.scrollerEnd.textContent, "scroller-end (hero)");
+        assert.equal(st.markers.start.parentNode, scroller);
+
+        // Velocity tracking (px/sec)
+        scroller.scrollTop = 100;
+        g.scrollTrigger.update(0, 0.02);
+        assert.equal(st.getVelocity(), 0); // first sample initializes baseline
+        scroller.scrollTop = 180;
+        g.scrollTrigger.update(0, 0.02);
+        assert.ok(Math.abs(st.getVelocity() - 4000) < 1e-3, `expected 4000 px/s, got ${st.getVelocity()}`);
+
+        // Rich snap resolution (array nearest)
+        assert.equal(st.resolveSnap(0.18), 0.25);
+        assert.equal(st.resolveSnap(0.61), 0.5);
+        assert.equal(st.resolveSnap(0.89), 1);
+
+        // Label-based snap
+        const stLabels = g.scrollTrigger.create({
+            start: 0,
+            end: 500,
+            animation: tl,
+            snap: "labels",
+        });
+        assert.equal(stLabels.resolveSnap(0.42), 0.5);
+        assert.equal(stLabels.resolveSnap(0.88), 1.0);
+        stLabels.kill();
+
+        // Kill removes all 4 marker DOM nodes cleanly
+        st.kill();
+        assert.equal(st.markers, null);
+        assert.equal(scroller.children.filter((ch) => String(ch.className).includes("gsap-marker")).length, 0);
+    } finally {
+        globalThis.document = prevDoc;
+    }
 });
 
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

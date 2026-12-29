@@ -1,4 +1,4 @@
-// TypeScript Declarations for GSAP-C v2.0.0 (Strict Mode, Zero Dependencies)
+// TypeScript Declarations for GSAP-C v2.3.0 (Strict Mode, Zero Dependencies)
 
 export type EaseSpec =
     | "none" | "linear"
@@ -12,7 +12,7 @@ export type EaseSpec =
     | "back" | "back.in" | "back.out" | "back.inOut"
     | "elastic" | "elastic.in" | "elastic.out" | "elastic.inOut"
     | "bounce" | "bounce.in" | "bounce.out" | "bounce.inOut"
-    | "steps" | "rough" | "slow"
+    | "steps" | "rough" | "slow" | "spring"
     | (string & {})
     | ((progress: number) => number);
 
@@ -56,6 +56,7 @@ export interface TweenVars {
     overwrite?: OverwriteMode;
     stagger?: number | StaggerConfig;
     snap?: number;
+    keyframes?: TweenVars[] | Record<string, unknown>;
     physics2D?: {
         velocity?: number;
         angle?: number;
@@ -157,7 +158,32 @@ export interface TargetGroup {
     to(vars: TweenVars): number;
 }
 
+export interface ScrollTriggerMarkersConfig {
+    startColor?: string;
+    endColor?: string;
+    fontSize?: string;
+    indent?: number;
+}
+
+export type ScrollTriggerSnapValue =
+    | number
+    | number[]
+    | "labels"
+    | "labelsDirectional"
+    | ((value: number, self: ScrollTriggerHandle) => number);
+
+export interface ScrollTriggerSnapConfig {
+    snapTo: ScrollTriggerSnapValue;
+    duration?: number;
+    delay?: number;
+    ease?: EaseSpec;
+    directional?: boolean;
+    onStart?: (self: ScrollTriggerHandle) => void;
+    onComplete?: (self: ScrollTriggerHandle) => void;
+}
+
 export interface ScrollTriggerConfig {
+    id?: string;
     trigger?: unknown;
     endTrigger?: unknown;
     scroller?: unknown;
@@ -169,7 +195,8 @@ export interface ScrollTriggerConfig {
     start?: number | string | (() => number | string);
     end?: number | string | (() => number | string);
     scrub?: boolean | number;
-    snap?: number;
+    snap?: ScrollTriggerSnapValue | ScrollTriggerSnapConfig;
+    markers?: boolean | ScrollTriggerMarkersConfig;
     pin?: boolean | unknown;
     pinSpacing?: boolean;
     pinType?: "fixed" | "transform";
@@ -193,6 +220,9 @@ export interface ScrollTriggerHandle {
     readonly pinActive: boolean;
     readonly direction: number;
     readonly spacer: unknown;
+    readonly markers: { start: HTMLElement; end: HTMLElement; scrollerStart: HTMLElement; scrollerEnd: HTMLElement } | null;
+    getVelocity(): number;
+    resolveSnap(progress?: number): number;
     refresh(): void;
     kill(): void;
 }

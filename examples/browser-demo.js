@@ -225,22 +225,56 @@ document.getElementById("btn-code-chars").addEventListener("click", () => runCod
 document.getElementById("btn-code-lines").addEventListener("click", () => runCode("lines"));
 gsap.code.highlight(codeOut, SAMPLE_CODE, { lang: "js", lineNumbers: true, highlightLines: [4, 9] });
 
+// --- Global exportRoot() Playback Speed / Pause Controls ---
+let rootPaused = false;
+let rootScale = 1.0;
+const rootToggleBtn = document.getElementById("root-toggle");
+const rootSlowBtn = document.getElementById("root-slow");
+const rootNormBtn = document.getElementById("root-norm");
+const rootFastBtn = document.getElementById("root-fast");
+const updateSpeedBtns = () => {
+  [rootSlowBtn, rootNormBtn, rootFastBtn].forEach((b) => { if (b) b.style.borderColor = ""; });
+  const active = rootScale < 0.5 ? rootSlowBtn : (rootScale > 1.5 ? rootFastBtn : rootNormBtn);
+  if (active) active.style.borderColor = "var(--accent)";
+};
+if (rootToggleBtn) {
+  rootToggleBtn.addEventListener("click", () => {
+    rootPaused = !rootPaused;
+    const root = gsap.exportRoot();
+    if (rootPaused) root.pause();
+    else root.play();
+    rootToggleBtn.textContent = rootPaused ? "Resume All" : "Pause All";
+  });
+}
+const setRootScale = (s) => {
+  rootScale = s;
+  gsap.exportRoot().timeScale(s);
+  updateSpeedBtns();
+};
+if (rootSlowBtn) rootSlowBtn.addEventListener("click", () => setRootScale(0.25));
+if (rootNormBtn) rootNormBtn.addEventListener("click", () => setRootScale(1.0));
+if (rootFastBtn) rootFastBtn.addEventListener("click", () => setRootScale(2.0));
+updateSpeedBtns();
+
 // --- Master 60 FPS Loop ---
 const pStat = document.getElementById("particle-stat");
 let last = performance.now();
+let simTime = 0;
 let fpsSmooth = 60;
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.05);
+  const rawDt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  if (dt > 0) fpsSmooth = fpsSmooth * 0.9 + (1 / dt) * 0.1;
+  if (rawDt > 0) fpsSmooth = fpsSmooth * 0.9 + (1 / rawDt) * 0.1;
+  const dt = rootPaused ? 0 : rawDt * rootScale;
+  simTime += dt;
 
   const t0 = performance.now();
-  gsap.tick(dt);
+  if (dt > 0) gsap.tick(dt);
   const tickMs = performance.now() - t0;
 
   // Render 25,000 WASM SIMD128 particles
   pix32.fill(BG32);
-  const tSec = now * 0.00075;
+  const tSec = simTime * 0.75;
   const cosT = Math.cos(tSec);
   const sinT = Math.sin(tSec);
   const gx = grp.x;
@@ -281,7 +315,8 @@ function frame(now) {
 
   bezShip.setAttribute("transform", `translate(${shipObj.x.toFixed(1)},${shipObj.y.toFixed(1)}) rotate(${shipObj.rotation.toFixed(1)})`);
   pStat.textContent = `${N.toLocaleString()} targets · ${tickMs.toFixed(2)} ms/tick (${mode})`;
-  perfBadge.textContent = `${Math.round(fpsSmooth)} FPS · ${tickMs.toFixed(2)} ms`;
+  const speedTag = rootPaused ? "PAUSED" : (rootScale !== 1 ? `${rootScale}×` : `${Math.round(fpsSmooth)} FPS`);
+  perfBadge.textContent = `${speedTag} · ${tickMs.toFixed(2)} ms`;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

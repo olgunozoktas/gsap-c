@@ -611,6 +611,53 @@ static void test_adversarial_contracts(void) {
         gsap_host_destroy(rh);
         free(raw2);
     }
+
+    /* K. v2.3 Native GPUI GSAP_EASE_SPRING auto-duration, overshoot & reduced-motion */
+    {
+        gsap_host_config_t c = gsap_host_default_config();
+        c.max_bindings = 8; c.max_anims = 8;
+        gsap_host_t *rh = NULL;
+        CHECK(gsap_host_create(&c, &rh) == GSAP_STATUS_OK, "spring-host: create");
+        gsap_binding_t sb = 0;
+        CHECK(gsap_host_bind(rh, (gsap_view_ref_t){42, 1, 0}, NULL, &sb) == GSAP_STATUS_OK, "spring-host: bind");
+
+        /* duration_ns = 0 with GSAP_EASE_SPRING auto-computes settle time from stiffness/damping */
+        gsap_anim_desc_t sd = make_desc_1(GSAP_PROP_X, 100.0, 0, GSAP_EASE_SPRING);
+        sd.ease_p1 = 220.0; /* bouncy stiffness */
+        sd.ease_p2 = 10.0;  /* low damping -> visible overshoot */
+        gsap_anim_t sa = 0;
+        CHECK(gsap_host_animate(rh, sb, &sd, &sa) == GSAP_STATUS_OK && sa != GSAP_INVALID_HANDLE,
+              "spring-host: duration_ns=0 auto-computes analytical settle time");
+        CHECK(gsap_host_next_wake(rh).kind == GSAP_WAKE_IMMEDIATE, "spring-host: wakes IMMEDIATELY");
+
+        double max_x = 0.0;
+        uint64_t t = 0;
+        for (int f = 0; f < 120; f++) {
+            t += 16 * NS_PER_MS;
+            gsap_host_advance(rh, t);
+            double xv = 0.0;
+            gsap_host_get_prop(rh, sb, GSAP_PROP_X, &xv);
+            if (xv > max_x) max_x = xv;
+        }
+        double end_x = 0.0;
+        gsap_host_get_prop(rh, sb, GSAP_PROP_X, &end_x);
+        CHECK(max_x > 105.0, "spring-host: underdamped spring overshoots target (>105)");
+        CHECK_NEAR(end_x, 100.0, 0.5, "spring-host: settles cleanly at 100.0");
+        CHECK(gsap_host_next_wake(rh).kind == GSAP_WAKE_IDLE, "spring-host: returns IDLE after settling");
+
+        /* Reduced motion COMPLETE_IMMEDIATELY still snaps spring immediately in 0 frames */
+        gsap_host_set_reduced_motion(rh, GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY);
+        gsap_anim_desc_t sd2 = make_desc_1(GSAP_PROP_Y, 250.0, 0, GSAP_EASE_SPRING);
+        sd2.ease_p1 = 180.0; sd2.ease_p2 = 12.0;
+        gsap_anim_t sa2 = 0;
+        CHECK(gsap_host_animate(rh, sb, &sd2, &sa2) == GSAP_STATUS_OK && sa2 == GSAP_INVALID_HANDLE,
+              "spring-host: reduced-motion completes immediately");
+        double yv = 0.0;
+        gsap_host_get_prop(rh, sb, GSAP_PROP_Y, &yv);
+        CHECK_NEAR(yv, 250.0, 1e-6, "spring-host: reduced-motion snapped y=250");
+
+        gsap_host_destroy(rh);
+    }
 }
 
 /* ============================================================================

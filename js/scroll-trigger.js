@@ -52,32 +52,108 @@ function resolveEl(target) {
     return typeof target === "object" ? target : null;
 }
 
-function computeBoundPx(spec, triggerOrigin, triggerSize, viewportSize, fallbackStart) {
+function computeBoundDetails(spec, triggerOrigin, triggerSize, viewportSize, fallbackStart) {
     if (typeof spec === "function") spec = spec();
-    if (typeof spec === "number") return Number.isFinite(spec) ? spec : 0;
+    if (typeof spec === "number") {
+        const px = Number.isFinite(spec) ? spec : 0;
+        return { px, vpOffset: 0, docPos: px };
+    }
     const s = String(spec || "top bottom").trim();
     if (s.startsWith("+=")) {
         const raw = s.slice(2).trim();
+        let px = fallbackStart;
         if (raw.endsWith("%")) {
             const pct = parseFloat(raw);
-            return fallbackStart + (Number.isFinite(pct) ? (pct / 100) * triggerSize : 0);
+            px = fallbackStart + (Number.isFinite(pct) ? (pct / 100) * triggerSize : 0);
+        } else {
+            const delta = parseFloat(raw);
+            px = fallbackStart + (Number.isFinite(delta) ? delta : 0);
         }
-        const delta = parseFloat(raw);
-        return fallbackStart + (Number.isFinite(delta) ? delta : 0);
+        return { px, vpOffset: 0, docPos: px };
     }
     if (s.startsWith("-=")) {
         const raw = s.slice(2).trim();
+        let px = fallbackStart;
         if (raw.endsWith("%")) {
             const pct = parseFloat(raw);
-            return fallbackStart - (Number.isFinite(pct) ? (pct / 100) * triggerSize : 0);
+            px = fallbackStart - (Number.isFinite(pct) ? (pct / 100) * triggerSize : 0);
+        } else {
+            const delta = parseFloat(raw);
+            px = fallbackStart - (Number.isFinite(delta) ? delta : 0);
         }
-        const delta = parseFloat(raw);
-        return fallbackStart - (Number.isFinite(delta) ? delta : 0);
+        return { px, vpOffset: 0, docPos: px };
     }
     const parts = s.split(/\s+/);
     const elOffset = parseAnchor(parts[0] || "top", triggerSize);
     const vpOffset = parseAnchor(parts[1] || "bottom", viewportSize);
-    return triggerOrigin + elOffset - vpOffset;
+    const docPos = triggerOrigin + elOffset;
+    return { px: docPos - vpOffset, vpOffset, docPos };
+}
+
+function clamp01(v) {
+    if (!Number.isFinite(v)) return 0;
+    return v < 0 ? 0 : (v > 1 ? 1 : v);
+}
+
+function resolveRichSnapProgress(snapCfg, progress, direction, handle, anim) {
+    if (snapCfg == null || snapCfg === false) return progress;
+    const isObj = typeof snapCfg === "object" && !Array.isArray(snapCfg);
+    const snapTo = isObj ? snapCfg.snapTo : snapCfg;
+    const directional = isObj && snapCfg.directional !== undefined ? !!snapCfg.directional : false;
+
+    if (typeof snapTo === "function") {
+        const out = snapTo(progress, handle);
+        return clamp01(typeof out === "number" ? out : progress);
+    }
+    if (typeof snapTo === "number" && Number.isFinite(snapTo) && snapTo > 0) {
+        const raw = progress / snapTo;
+        const step = directional
+            ? (direction >= 0 ? Math.ceil(raw - 1e-6) : Math.floor(raw + 1e-6))
+            : Math.round(raw);
+        return clamp01(step * snapTo);
+    }
+    if (Array.isArray(snapTo) && snapTo.length > 0) {
+        const pts = snapTo.filter((v) => typeof v === "number" && Number.isFinite(v)).slice().sort((a, b) => a - b);
+        if (pts.length === 0) return progress;
+        if (directional) {
+            if (direction >= 0) {
+                for (let i = 0; i < pts.length; i++) {
+                    if (pts[i] >= progress - 1e-6) return clamp01(pts[i]);
+                }
+                return clamp01(pts[pts.length - 1]);
+            }
+            for (let i = pts.length - 1; i >= 0; i--) {
+                if (pts[i] <= progress + 1e-6) return clamp01(pts[i]);
+            }
+            return clamp01(pts[0]);
+        }
+        let best = pts[0];
+        let bestDist = Math.abs(progress - best);
+        for (let i = 1; i < pts.length; i++) {
+            const d = Math.abs(progress - pts[i]);
+            if (d < bestDist) {
+                bestDist = d;
+                best = pts[i];
+            }
+        }
+        return clamp01(best);
+    }
+    const labelMap = anim && (anim.labels || anim._labels);
+    if ((snapTo === "labels" || snapTo === "labelsDirectional") && labelMap) {
+        const dur = typeof anim.duration === "function" ? anim.duration() : 0;
+        if (dur > 0) {
+            const pts = Object.values(labelMap)
+                .filter((t) => typeof t === "number" && Number.isFinite(t))
+                .map((t) => clamp01(t / dur));
+            if (pts.length > 0) {
+                return resolveRichSnapProgress(
+                    { snapTo: pts, directional: snapTo === "labelsDirectional" || directional },
+                    progress, direction, handle, anim
+                );
+            }
+        }
+    }
+    return clamp01(progress);
 }
 
 function getScrollerMetrics(scroller, horizontal) {
@@ -212,67 +288,247 @@ export class ScrollTriggerManager {
             entry.containerTravel = travel;
             if (typeof cfg.start === "number" && Number.isFinite(cfg.start)) {
                 entry.startPx = cfg.start;
+                entry.startVpOffset = 0;
+                entry.startDocPos = cfg.start;
             } else if (entry.triggerEl && typeof entry.triggerEl.offsetLeft === "number") {
                 const elOrigin = entry.triggerEl.offsetLeft;
                 const elSize = entry.triggerEl.offsetWidth || 100;
                 const vpSize = (entry.containerEl && entry.containerEl.clientWidth) ||
                     (typeof window !== "undefined" ? (window.innerWidth || 1000) : 1000);
-                entry.startPx = computeBoundPx(cfg.start ?? "left right", elOrigin, elSize, vpSize, 0);
+                const d = computeBoundDetails(cfg.start ?? "left right", elOrigin, elSize, vpSize, 0);
+                entry.startPx = d.px;
+                entry.startVpOffset = d.vpOffset;
+                entry.startDocPos = d.docPos;
             } else {
                 entry.startPx = 0;
+                entry.startVpOffset = 0;
+                entry.startDocPos = 0;
             }
             if (typeof cfg.end === "number" && Number.isFinite(cfg.end)) {
                 entry.endPx = cfg.end;
+                entry.endVpOffset = 0;
+                entry.endDocPos = cfg.end;
             } else if (entry.endTriggerEl && typeof entry.endTriggerEl.offsetLeft === "number") {
                 const endOrigin = entry.endTriggerEl.offsetLeft;
                 const endSize = entry.endTriggerEl.offsetWidth || 100;
                 const vpSize = (entry.containerEl && entry.containerEl.clientWidth) ||
                     (typeof window !== "undefined" ? (window.innerWidth || 1000) : 1000);
-                entry.endPx = computeBoundPx(cfg.end ?? "right left", endOrigin, endSize, vpSize, entry.startPx);
+                const d = computeBoundDetails(cfg.end ?? "right left", endOrigin, endSize, vpSize, entry.startPx);
+                entry.endPx = d.px;
+                entry.endVpOffset = d.vpOffset;
+                entry.endDocPos = d.docPos;
             } else if (entry.triggerEl && typeof entry.triggerEl.offsetLeft === "number") {
                 const elOrigin = entry.triggerEl.offsetLeft;
                 const elSize = entry.triggerEl.offsetWidth || 100;
                 const vpSize = (entry.containerEl && entry.containerEl.clientWidth) ||
                     (typeof window !== "undefined" ? (window.innerWidth || 1000) : 1000);
-                entry.endPx = computeBoundPx(cfg.end ?? "right left", elOrigin, elSize, vpSize, entry.startPx);
+                const d = computeBoundDetails(cfg.end ?? "right left", elOrigin, elSize, vpSize, entry.startPx);
+                entry.endPx = d.px;
+                entry.endVpOffset = d.vpOffset;
+                entry.endDocPos = d.docPos;
             } else {
                 entry.endPx = entry.startPx + 500;
+                entry.endVpOffset = 0;
+                entry.endDocPos = entry.endPx;
             }
             return;
         }
 
         const { scrollPos, vpSize, originOffset } = getScrollerMetrics(entry.scrollerEl, horiz);
 
-        let startPx = typeof cfg.start === "number" && Number.isFinite(cfg.start) ? cfg.start : 0;
-        let endPx = typeof cfg.end === "number" && Number.isFinite(cfg.end) ? cfg.end : 500;
+        let startDet = {
+            px: typeof cfg.start === "number" && Number.isFinite(cfg.start) ? cfg.start : 0,
+            vpOffset: 0,
+            docPos: typeof cfg.start === "number" && Number.isFinite(cfg.start) ? cfg.start : 0,
+        };
+        let endDet = {
+            px: typeof cfg.end === "number" && Number.isFinite(cfg.end) ? cfg.end : 500,
+            vpOffset: 0,
+            docPos: typeof cfg.end === "number" && Number.isFinite(cfg.end) ? cfg.end : 500,
+        };
 
         if (entry.triggerEl && typeof entry.triggerEl.getBoundingClientRect === "function") {
             const rect = entry.triggerEl.getBoundingClientRect();
             const origin = (horiz ? rect.left : rect.top) - originOffset + scrollPos;
             const size = horiz ? rect.width : rect.height;
-            startPx = computeBoundPx(cfg.start ?? (horiz ? "left right" : "top bottom"), origin, size, vpSize, 0);
+            startDet = computeBoundDetails(cfg.start ?? (horiz ? "left right" : "top bottom"), origin, size, vpSize, 0);
 
             if (entry.endTriggerEl && typeof entry.endTriggerEl.getBoundingClientRect === "function") {
                 const er = entry.endTriggerEl.getBoundingClientRect();
                 const eOrigin = (horiz ? er.left : er.top) - originOffset + scrollPos;
                 const eSize = horiz ? er.width : er.height;
-                endPx = computeBoundPx(cfg.end ?? (horiz ? "right left" : "bottom top"), eOrigin, eSize, vpSize, startPx);
+                endDet = computeBoundDetails(cfg.end ?? (horiz ? "right left" : "bottom top"), eOrigin, eSize, vpSize, startDet.px);
             } else {
-                endPx = computeBoundPx(cfg.end ?? (horiz ? "right left" : "bottom top"), origin, size, vpSize, startPx);
+                endDet = computeBoundDetails(cfg.end ?? (horiz ? "right left" : "bottom top"), origin, size, vpSize, startDet.px);
             }
         } else if (entry.endTriggerEl && typeof entry.endTriggerEl.getBoundingClientRect === "function") {
             const er = entry.endTriggerEl.getBoundingClientRect();
             const eOrigin = (horiz ? er.left : er.top) - originOffset + scrollPos;
             const eSize = horiz ? er.width : er.height;
-            endPx = computeBoundPx(cfg.end ?? (horiz ? "right left" : "bottom top"), eOrigin, eSize, vpSize, startPx);
+            endDet = computeBoundDetails(cfg.end ?? (horiz ? "right left" : "bottom top"), eOrigin, eSize, vpSize, startDet.px);
         }
 
         if (entry.pinEl && typeof entry.pinEl.getBoundingClientRect === "function") {
             const pr = entry.pinEl.getBoundingClientRect();
             entry.pinRect = { top: pr.top, left: pr.left, width: pr.width, height: pr.height };
         }
-        entry.startPx = startPx;
-        entry.endPx = endPx;
+        entry.startPx = startDet.px;
+        entry.endPx = endDet.px;
+        entry.startVpOffset = startDet.vpOffset;
+        entry.endVpOffset = endDet.vpOffset;
+        entry.startDocPos = startDet.docPos;
+        entry.endDocPos = endDet.docPos;
+    }
+
+    _createMarkers(entry) {
+        if (!entry.config.markers) return;
+        if (typeof document === "undefined" || typeof document.createElement !== "function") return;
+        this._removeMarkers(entry);
+
+        const mCfg = typeof entry.config.markers === "object" ? entry.config.markers : {};
+        const startColor = String(mCfg.startColor || "#22c55e");
+        const endColor = String(mCfg.endColor || "#ef4444");
+        const fontSize = String(mCfg.fontSize || "11px");
+        const indent = Number.isFinite(+mCfg.indent) ? +mCfg.indent : 0;
+        const labelSuffix = entry.config.id ? ` (${entry.config.id})` : "";
+
+        const host = entry.scrollerEl || document.body;
+        if (!host || typeof host.appendChild !== "function") return;
+
+        const isCustomScroller = !!entry.scrollerEl;
+        const horiz = entry.horizontal;
+
+        const makeEl = (text, color, isScrollerMarker, cls) => {
+            const el = document.createElement("div");
+            el.className = `gsap-marker gsap-marker-${cls}`;
+            el.textContent = text;
+            const st = el.style;
+            st.position = (isScrollerMarker && !isCustomScroller) ? "fixed" : "absolute";
+            st.pointerEvents = "none";
+            st.zIndex = "99999";
+            st.fontSize = fontSize;
+            st.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
+            st.fontWeight = "700";
+            st.lineHeight = "1";
+            st.whiteSpace = "nowrap";
+            st.color = color;
+            st.background = "rgba(15, 23, 42, 0.86)";
+            st.padding = "2px 6px";
+            st.borderRadius = "3px";
+            if (horiz) {
+                st.top = `${isScrollerMarker ? 6 + indent : 28 + indent}px`;
+                st.borderLeft = `2px solid ${color}`;
+            } else {
+                st.right = `${isScrollerMarker ? 8 + indent : 112 + indent}px`;
+                st.borderTop = `2px solid ${color}`;
+            }
+            host.appendChild(el);
+            return el;
+        };
+
+        entry.markers = {
+            start: makeEl(`start${labelSuffix}`, startColor, false, "start"),
+            end: makeEl(`end${labelSuffix}`, endColor, false, "end"),
+            scrollerStart: makeEl(`scroller-start${labelSuffix}`, startColor, true, "scroller-start"),
+            scrollerEnd: makeEl(`scroller-end${labelSuffix}`, endColor, true, "scroller-end"),
+        };
+        const { scrollPos } = getScrollerMetrics(entry.scrollerEl, horiz);
+        this._positionMarkers(entry, scrollPos);
+    }
+
+    _positionMarkers(entry, scrollPos) {
+        if (!entry.markers) return;
+        const { start, end, scrollerStart, scrollerEnd } = entry.markers;
+        const horiz = entry.horizontal;
+        const isCustom = !!entry.scrollerEl;
+        const startDoc = Number.isFinite(entry.startDocPos) ? entry.startDocPos : entry.startPx;
+        const endDoc = Number.isFinite(entry.endDocPos) ? entry.endDocPos : entry.endPx;
+        const startVp = Number.isFinite(entry.startVpOffset) ? entry.startVpOffset : 0;
+        const endVp = Number.isFinite(entry.endVpOffset) ? entry.endVpOffset : 0;
+
+        if (horiz) {
+            start.style.left = `${Math.round(startDoc)}px`;
+            end.style.left = `${Math.round(endDoc)}px`;
+            scrollerStart.style.left = `${Math.round((isCustom ? scrollPos : 0) + startVp)}px`;
+            scrollerEnd.style.left = `${Math.round((isCustom ? scrollPos : 0) + endVp)}px`;
+        } else {
+            start.style.top = `${Math.round(startDoc)}px`;
+            end.style.top = `${Math.round(endDoc)}px`;
+            scrollerStart.style.top = `${Math.round((isCustom ? scrollPos : 0) + startVp)}px`;
+            scrollerEnd.style.top = `${Math.round((isCustom ? scrollPos : 0) + endVp)}px`;
+        }
+    }
+
+    _removeMarkers(entry) {
+        if (!entry.markers) return;
+        for (const el of Object.values(entry.markers)) {
+            if (el && el.parentNode && typeof el.parentNode.removeChild === "function") {
+                el.parentNode.removeChild(el);
+            }
+        }
+        entry.markers = null;
+    }
+
+    _cancelSnap(entry) {
+        if (entry._snapTimer) {
+            clearTimeout(entry._snapTimer);
+            entry._snapTimer = null;
+        }
+        if (entry._snapTween && typeof entry._snapTween.kill === "function") {
+            entry._snapTween.kill();
+            entry._snapTween = null;
+        }
+    }
+
+    _scheduleRichSnap(entry, scrollPos) {
+        const snapCfg = entry.config.snap;
+        if (!snapCfg || typeof snapCfg === "number") return;
+        if (entry._snapping) return;
+
+        const range = entry.endPx - entry.startPx;
+        if (!(range > 0)) return;
+        if (scrollPos < entry.startPx || scrollPos > entry.endPx) return;
+
+        this._cancelSnap(entry);
+        const isObj = typeof snapCfg === "object" && !Array.isArray(snapCfg);
+        const delaySec = isObj && Number.isFinite(+snapCfg.delay) ? Math.max(0, +snapCfg.delay) : 0.14;
+        const durationSec = isObj && Number.isFinite(+snapCfg.duration) ? Math.max(0.05, +snapCfg.duration) : 0.35;
+        const ease = isObj && snapCfg.ease ? snapCfg.ease : "power2.out";
+
+        if (typeof setTimeout !== "function") return;
+        entry._snapTimer = setTimeout(() => {
+            entry._snapTimer = null;
+            if (!this._entries.has(entry.id)) return;
+            const curProg = clamp01((entry.lastScrollPos - entry.startPx) / range);
+            const dir = this._gsap._w.wasm_scrolltrigger_direction(entry.id) || 1;
+            const targetProg = resolveRichSnapProgress(snapCfg, curProg, dir, entry.handle, entry.config.animation);
+            const targetScroll = entry.startPx + targetProg * range;
+            if (Math.abs(targetScroll - entry.lastScrollPos) < 0.75) return;
+
+            if (isObj && typeof snapCfg.onStart === "function") snapCfg.onStart(entry.handle);
+            entry._snapping = true;
+            const proxy = { pos: entry.lastScrollPos };
+            const applyScroll = (val) => {
+                if (entry.scrollerEl) {
+                    if (entry.horizontal) entry.scrollerEl.scrollLeft = val;
+                    else entry.scrollerEl.scrollTop = val;
+                } else if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+                    if (entry.horizontal) window.scrollTo(val, window.scrollY || 0);
+                    else window.scrollTo(window.scrollX || 0, val);
+                }
+            };
+            entry._snapTween = this._gsap.to(proxy, {
+                pos: targetScroll,
+                duration: durationSec,
+                ease,
+                onUpdate: () => applyScroll(proxy.pos),
+                onComplete: () => {
+                    entry._snapping = false;
+                    entry._snapTween = null;
+                    if (isObj && typeof snapCfg.onComplete === "function") snapCfg.onComplete(entry.handle);
+                },
+            });
+        }, Math.round(delaySec * 1000));
     }
 
     _applyPinVisual(entry, zone, scrollPos) {
@@ -367,6 +623,16 @@ export class ScrollTriggerManager {
             isCustomAxis,
             startPx: 0,
             endPx: 500,
+            startVpOffset: 0,
+            endVpOffset: 0,
+            startDocPos: 0,
+            endDocPos: 500,
+            markers: null,
+            velocity: 0,
+            lastScrollPos: null,
+            _snapTimer: null,
+            _snapTween: null,
+            _snapping: false,
             scrubEnabled: scrub >= 0,
             acts,
             wasPinned: false,
@@ -412,8 +678,17 @@ export class ScrollTriggerManager {
             get pinActive() { return w.wasm_scrolltrigger_pin_active(id) === 1; },
             get direction() { return w.wasm_scrolltrigger_direction(id); },
             get spacer() { return entry.pinSpacer; },
+            get markers() { return entry.markers; },
+            getVelocity() { return entry.velocity; },
+            resolveSnap(prog) {
+                const p = prog !== undefined ? prog : w.wasm_scrolltrigger_progress(id);
+                const dir = w.wasm_scrolltrigger_direction(id) || 1;
+                return resolveRichSnapProgress(entry.config.snap, p, dir, handle, entry.config.animation);
+            },
             refresh() { self.refresh(); },
             kill() {
+                self._cancelSnap(entry);
+                self._removeMarkers(entry);
                 w.wasm_scrolltrigger_kill(id);
                 if (entry.pinEl) {
                     if (entry.savedPinStyles) restorePinStyles(entry.pinEl, entry.savedPinStyles);
@@ -426,6 +701,7 @@ export class ScrollTriggerManager {
         };
         entry.handle = handle;
         this._entries.set(id, entry);
+        if (config.markers) this._createMarkers(entry);
         this._attachListeners(entry);
 
         return handle;
@@ -484,6 +760,10 @@ export class ScrollTriggerManager {
                 this._updatePinSpacerPadding(entry);
             }
             this._gsap._w.wasm_scrolltrigger_set_bounds(entry.id, entry.startPx, entry.endPx);
+            if (entry.markers) {
+                const { scrollPos } = getScrollerMetrics(entry.scrollerEl, entry.horizontal);
+                this._positionMarkers(entry, scrollPos);
+            }
             if (entry.config.invalidateOnRefresh && entry.config.animation && typeof entry.config.animation.restart === "function") {
                 entry.config.animation.restart();
                 if (entry.scrubEnabled && typeof entry.config.animation.pause === "function") {
@@ -499,12 +779,24 @@ export class ScrollTriggerManager {
         this.update(undefined, 0);
     }
 
-    _processEntryPostUpdate(entry, scrollPos) {
+    _processEntryPostUpdate(entry, scrollPos, stepDt) {
         const w = this._gsap._w;
         const id = entry.id;
         const handle = entry.handle;
+        const prevPos = entry.lastScrollPos;
+        if (prevPos === null) {
+            entry.velocity = 0;
+        } else if (stepDt > 1e-6) {
+            entry.velocity = (scrollPos - prevPos) / stepDt;
+        }
+        entry.lastScrollPos = scrollPos;
+
         const zone = w.wasm_scrolltrigger_zone(id);
         this._applyPinVisual(entry, zone, scrollPos);
+        if (entry.markers) this._positionMarkers(entry, scrollPos);
+        if (prevPos !== null && scrollPos !== prevPos && entry.config.snap && typeof entry.config.snap !== "number") {
+            this._scheduleRichSnap(entry, scrollPos);
+        }
 
         const emask = w.wasm_scrolltrigger_event_mask(id);
         const cfg = entry.config;
@@ -594,9 +886,9 @@ export class ScrollTriggerManager {
                     fired += w.wasm_scrolltrigger_update_one(entry.id, pos, stepDt);
                     this._gsap._syncDirty(true, true, true);
                 }
-                this._processEntryPostUpdate(entry, pos);
+                this._processEntryPostUpdate(entry, pos, stepDt);
             } else {
-                this._processEntryPostUpdate(entry, y);
+                this._processEntryPostUpdate(entry, y, stepDt);
             }
         }
 
@@ -619,7 +911,7 @@ export class ScrollTriggerManager {
             const virtualPos = p * entry.containerTravel;
             fired += w.wasm_scrolltrigger_update_one(entry.id, virtualPos, dt);
             this._gsap._syncDirty(true, true, true);
-            this._processEntryPostUpdate(entry, virtualPos);
+            this._processEntryPostUpdate(entry, virtualPos, dt);
         }
         return fired;
     }

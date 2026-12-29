@@ -434,6 +434,7 @@ class TimelineHandle {
         this._lastStart = 0;
         this._lastDur = 0;
         this._hasLastChild = false;
+        this.labels = Object.create(null);
     }
     _mergeDefaults(vars) {
         if (!this._defaults) return vars || {};
@@ -524,6 +525,9 @@ class TimelineHandle {
         const { hasPos, pos } = this._resolvePosition(position);
         const t = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
         this._gsap._addLabel(this._h, name, t);
+        if (name && name !== "__proto__" && name !== "constructor" && name !== "prototype") {
+            this.labels[name] = t;
+        }
         return this;
     }
     add(child, position) {
@@ -533,6 +537,9 @@ class TimelineHandle {
         this._hasLastChild = true;
         if (typeof child === "string") {
             this._gsap._addLabel(this._h, child, start);
+            if (child && child !== "__proto__" && child !== "constructor" && child !== "prototype") {
+                this.labels[child] = start;
+            }
             this._lastDur = 0;
         } else if (typeof child === "function") {
             return this.call(child, [], start);

@@ -599,23 +599,65 @@ function initAll17Demos(gsap, mod, wasmMod, wasmMode) {
   fireWasmPhysicsBurst(410, 175);
 
   // --------------------------------------------------------------------------
-  // DEMO 11: Draggable + InertiaPlugin + Rotary Dial
+  // DEMO 11: Draggable + InertiaPlugin + Live Snap + Lock Axis + Rotary Dial
   // --------------------------------------------------------------------------
   const d11Arena = document.getElementById("d11-arena");
   const d11Puck = document.getElementById("d11-puck");
   const d11Dial = document.getElementById("d11-dial");
   const d11Stat = document.getElementById("d11-stat");
   const d11Rot = document.getElementById("d11-rot");
+  const d11SnapBtn = document.getElementById("d11-snap-toggle");
+  const d11AxisBtn = document.getElementById("d11-axis-toggle");
+  const d11ResetBtn = document.getElementById("d11-reset");
 
-  const maxDragX = Math.max(120, (d11Arena.clientWidth || 320) - 96);
-  Draggable.create(gsap, d11Puck, {
-    type: "x,y",
-    bounds: { minX: 0, maxX: maxDragX, minY: -50, maxY: 50 },
-    inertia: true,
-    resistance: 700,
-    onDrag() { d11Stat.textContent = `dragging -> x:${this.x.toFixed(0)} y:${this.y.toFixed(0)}`; },
-    onRelease() { d11Stat.textContent = `inertia glide -> x:${this.x.toFixed(0)} y:${this.y.toFixed(0)}`; },
-  });
+  let d11SnapOn = false;
+  let d11AxisOn = false;
+  let d11Inst = null;
+
+  function mountD11Draggable() {
+    if (d11Inst) d11Inst.kill();
+    const maxDragX = Math.max(120, (d11Arena.clientWidth || 320) - 96);
+    [d11Inst] = Draggable.create(gsap, d11Puck, {
+      type: "x,y",
+      bounds: { minX: 0, maxX: maxDragX, minY: -50, maxY: 50 },
+      liveSnap: d11SnapOn ? { x: (v) => Math.round(v / 40) * 40, y: [-40, 0, 40] } : null,
+      lockAxis: d11AxisOn,
+      inertia: true,
+      resistance: 700,
+      onDrag() {
+        const ax = this.lockedAxis ? ` · axis:${this.lockedAxis}` : "";
+        d11Stat.textContent = `dragging -> x:${this.x.toFixed(0)} y:${this.y.toFixed(0)}${ax}`;
+      },
+      onThrowUpdate() {
+        d11Stat.textContent = `inertia throw -> x:${this.x.toFixed(0)} y:${this.y.toFixed(0)}`;
+      },
+      onThrowComplete() {
+        d11Stat.textContent = `settled -> x:${this.x.toFixed(0)} y:${this.y.toFixed(0)}`;
+      },
+    });
+  }
+  mountD11Draggable();
+  if (d11SnapBtn) {
+    d11SnapBtn.addEventListener("click", () => {
+      d11SnapOn = !d11SnapOn;
+      d11SnapBtn.textContent = `Live 40px Snap: ${d11SnapOn ? "ON" : "OFF"}`;
+      mountD11Draggable();
+    });
+  }
+  if (d11AxisBtn) {
+    d11AxisBtn.addEventListener("click", () => {
+      d11AxisOn = !d11AxisOn;
+      d11AxisBtn.textContent = `Lock Axis: ${d11AxisOn ? "ON" : "OFF"}`;
+      mountD11Draggable();
+    });
+  }
+  if (d11ResetBtn) {
+    d11ResetBtn.addEventListener("click", () => {
+      gsap.to(d11Puck, { x: 0, y: 0, duration: 0.4, ease: "spring.snappy" });
+      if (d11Inst) { d11Inst.x = 0; d11Inst.y = 0; }
+      d11Stat.textContent = "reset -> x:0 y:0";
+    });
+  }
   Draggable.create(gsap, d11Dial, {
     type: "rotation",
     onDrag() { d11Rot.textContent = `rotation: ${this.rotation.toFixed(0)}°`; },
@@ -665,17 +707,18 @@ function initAll17Demos(gsap, mod, wasmMod, wasmMode) {
   syncD12Scroll();
 
   // --------------------------------------------------------------------------
-  // DEMO 13: Flip Layout Transitions
+  // DEMO 13: Flip Layout Transitions (nested, absoluteOnLeave, onEnter/onLeave, fit)
   // --------------------------------------------------------------------------
   const d13Container = document.getElementById("d13-container");
   const d13Stat = document.getElementById("d13-stat");
+  let d13Filtered = false;
 
   document.getElementById("d13-toggle").addEventListener("click", () => {
     const items = Array.from(d13Container.children);
     const state = gsap.flip.getState(items);
     const listMode = d13Container.classList.toggle("list-mode");
     d13Stat.textContent = listMode ? "1-column list (Flip)" : "4-column grid (Flip)";
-    gsap.flip.from(state, { scale: true, duration: 0.55, ease: "power2.inOut" });
+    gsap.flip.from(state, { scale: true, nested: true, duration: 0.55, ease: "power2.inOut" });
   });
 
   document.getElementById("d13-shuffle").addEventListener("click", () => {
@@ -689,6 +732,39 @@ function initAll17Demos(gsap, mod, wasmMod, wasmMode) {
     d13Stat.textContent = "DOM order shuffled (Flip)";
     gsap.flip.from(state, { scale: true, duration: 0.55, ease: "back.out(1.2)" });
   });
+
+  const d13FilterBtn = document.getElementById("d13-filter");
+  if (d13FilterBtn) {
+    d13FilterBtn.addEventListener("click", () => {
+      const items = Array.from(d13Container.children);
+      const state = gsap.flip.getState(items);
+      d13Filtered = !d13Filtered;
+      if (items[2]) items[2].style.display = d13Filtered ? "none" : "";
+      gsap.flip.from(state, {
+        scale: true,
+        absoluteOnLeave: true,
+        duration: 0.5,
+        ease: "power2.inOut",
+        onEnter: (els) => gsap.fromTo(els, { opacity: 0, scale: 0.72 }, { opacity: 1, scale: 1, duration: 0.4 }),
+        onLeave: (els) => gsap.to(els, { opacity: 0, scale: 0.72, duration: 0.3 }),
+      });
+      d13Stat.textContent = d13Filtered ? "Filtered (onLeave + absoluteOnLeave)" : "Restored (onEnter · 4 visible)";
+    });
+  }
+
+  const d13FitBtn = document.getElementById("d13-fit");
+  if (d13FitBtn) {
+    d13FitBtn.addEventListener("click", () => {
+      const items = Array.from(d13Container.children).filter((el) => el.style.display !== "none");
+      if (items.length >= 2) {
+        const vars = gsap.flip.fit(items[0], items[items.length - 1], { scale: true, getVars: true });
+        gsap.fromTo(items[0], { x: 0, y: 0, scaleX: 1, scaleY: 1 }, {
+          ...vars, duration: 0.45, ease: "power2.inOut", yoyo: true, repeat: 1,
+        });
+        d13Stat.textContent = `Flip.fit() -> dx:${Math.round(vars.x)}px dy:${Math.round(vars.y)}px`;
+      }
+    });
+  }
 
   // --------------------------------------------------------------------------
   // DEMO 14: Observer Gestures
@@ -1219,6 +1295,73 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
     }
   }
   benchBtn.addEventListener("click", runLiveBenchmarks);
+
+  // --------------------------------------------------------------------------
+  // DEMO 22: ScrollTrigger Visual Markers, getVelocity() & Rich Snap (v2.3)
+  // --------------------------------------------------------------------------
+  const d22Scroller = document.getElementById("d22-scroller");
+  const d22Trigger = document.getElementById("d22-trigger");
+  const d22Stat = document.getElementById("d22-stat");
+  const d22Badge = document.getElementById("d22-badge");
+  const d22VelFill = document.getElementById("d22-vel-fill");
+  const d22ToggleBtn = document.getElementById("d22-markers-toggle");
+
+  if (d22Scroller && d22Trigger) {
+    let d22MarkersOn = true;
+    let d22St = null;
+    const d22Driver = { x: 0 };
+
+    function mountD22() {
+      if (d22St) d22St.kill();
+      const tw = gsap.to(d22Driver, { x: 180, duration: 1, ease: "none", paused: true });
+      d22St = gsap.scrollTrigger.create({
+        id: "v23",
+        trigger: d22Trigger,
+        scroller: d22Scroller,
+        start: "top 75%",
+        end: "bottom 25%",
+        scrub: true,
+        animation: tw,
+        markers: d22MarkersOn ? { startColor: "#22c55e", endColor: "#ef4444", fontSize: "11px" } : false,
+        snap: { snapTo: [0, 0.33, 0.66, 1], duration: 0.3, delay: 0.16, ease: "power2.out" },
+        onUpdate(self) {
+          const vel = Math.round(self.getVelocity());
+          const snapPct = Math.round(self.resolveSnap() * 100);
+          if (d22Stat) d22Stat.textContent = `progress: ${self.progress.toFixed(2)} · velocity: ${vel} px/s · snap: ${snapPct}%`;
+          if (d22Badge) {
+            d22Badge.textContent = `SNAP TARGET: ${snapPct}% · ${Math.abs(vel)} px/s`;
+            d22Badge.style.transform = `translateX(${d22Driver.x.toFixed(1)}px)`;
+          }
+          if (d22VelFill) {
+            const pct = Math.min(100, (Math.abs(vel) / 1400) * 100);
+            d22VelFill.style.width = `${pct.toFixed(1)}%`;
+          }
+        },
+      });
+    }
+    mountD22();
+
+    if (d22ToggleBtn) {
+      d22ToggleBtn.addEventListener("click", () => {
+        d22MarkersOn = !d22MarkersOn;
+        d22ToggleBtn.textContent = `Markers: ${d22MarkersOn ? "ON" : "OFF"}`;
+        mountD22();
+      });
+    }
+    const jumpD22 = (ratio) => {
+      if (!d22St) return;
+      const targetY = d22St.start + ratio * Math.max(1, d22St.end - d22St.start);
+      gsap.to(d22Scroller, { scrollTo: { y: targetY }, duration: 0.45, ease: "power2.inOut" });
+    };
+    const b0 = document.getElementById("d22-jump-0");
+    const b33 = document.getElementById("d22-jump-33");
+    const b66 = document.getElementById("d22-jump-66");
+    const b100 = document.getElementById("d22-jump-100");
+    if (b0) b0.addEventListener("click", () => jumpD22(0));
+    if (b33) b33.addEventListener("click", () => jumpD22(0.33));
+    if (b66) b66.addEventListener("click", () => jumpD22(0.66));
+    if (b100) b100.addEventListener("click", () => jumpD22(1));
+  }
 
   // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP

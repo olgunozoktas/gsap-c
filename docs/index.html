@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GSAP-C v2.2.0 Documentation — C11/C23, Analytical Springs, Native GPUI Host &amp; 21 Live WebAssembly Demos</title>
-  <meta name="description" content="Complete API reference with 21 live WebAssembly SIMD128 interactive demos, analytical C/WASM spring physics, MIT Bezier MotionPath editor, 23/23 benchmark sweep vs GSAP 3.15.1, and 8/8 formal verification proofs." />
-  <meta property="og:title" content="GSAP-C v2.2.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
-  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 21 live real-WASM interactive demos, analytical spring physics, 100% sync top-level imports, Native C23 GPUI Host, and 8/8 formal verification proofs." />
+  <title>GSAP-C v2.3.0 Documentation — C11/C23, Analytical Springs, Native GPUI Host &amp; 22 Live WebAssembly Demos</title>
+  <meta name="description" content="Complete API reference with 22 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, analytical C/WASM spring physics, visual ScrollTrigger markers, O(active) Native GPUI Host, and 8/8 formal verification proofs." />
+  <meta property="og:title" content="GSAP-C v2.3.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
+  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 22 live real-WASM interactive demos, 100% Complete/Beyond parity across every GSAP subsystem, O(active) Native C23 GPUI Host, and 8/8 formal verification proofs." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://olgunozoktas.github.io/gsap-c/" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
@@ -23,7 +23,7 @@
           <span class="brand-mark">G</span>
           <span>GSAP-C</span>
         </a>
-        <span class="version-tag">v2.2.0</span>
+        <span class="version-tag">v2.3.0</span>
       </div>
 
       <div class="topbar-center">
@@ -96,12 +96,13 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Beyond GSAP (v2.2 Exclusives)</div>
+        <div class="nav-group-title">Beyond GSAP (v2.2–v2.3 Exclusives)</div>
         <ul class="nav-list">
           <li><a class="nav-link" href="#spring-physics">18. Analytical C/WASM Springs</a></li>
           <li><a class="nav-link" href="#complex-css-keyframes">19. Keyframes &amp; Complex CSS</a></li>
           <li><a class="nav-link" href="#bezier-editor">20. Interactive Bezier Path Editor</a></li>
           <li><a class="nav-link" href="#responsive-scroll">21. ContainerAnimation &amp; Inline Plugins</a></li>
+          <li><a class="nav-link" href="#scroll-markers">22. Visual Markers, Velocity &amp; Rich Snap</a></li>
         </ul>
       </div>
 
@@ -122,12 +123,12 @@
       <section id="overview" class="hero">
         <div class="hero-badge-row">
           <span class="hero-badge">23 / 23 Clean Sweep vs GSAP 3.15.1</span>
-          <span class="hero-badge secondary">Analytical C/WASM Springs &middot; MIT Open-Source</span>
+          <span class="hero-badge secondary">100% Complete/Beyond Parity &middot; MIT Open-Source</span>
           <span class="hero-badge">0 npm &middot; 0 CDN &middot; 8/8 Formally Verified</span>
         </div>
-        <h1>GSAP-C v2.2.0 Documentation</h1>
+        <h1>GSAP-C v2.3.0 Documentation</h1>
         <p class="hero-lead">
-          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and renderer-independent <strong>Native GPUI Host Adapter</strong> — featuring <strong>21 live interactive demos</strong>, analytical velocity-preserving spring physics, 100% synchronous top-level imports, MIT open-source interactive Bezier path editing, and real-time in-browser WASM benchmarks.
+          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and O(active) renderer-independent <strong>Native GPUI Host Adapter</strong> — featuring <strong>22 live interactive demos</strong>, 100% Complete/Beyond parity across every GSAP subsystem (full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code> &amp; visual <code>ScrollTrigger</code> markers), analytical velocity-preserving spring physics, and real-time in-browser WASM benchmarks.
         </p>
         <div class="hero-cta">
           <a href="#spring-physics" class="btn btn-primary">Try Analytical C/WASM Springs</a>
@@ -151,8 +152,8 @@
             <div class="metric-label">N=10 Micro-Tween (1.91&times; faster)</div>
           </div>
           <div class="metric-item">
-            <div class="metric-value">0.064 ms</div>
-            <div class="metric-label">Native C23 GPUI P95 @ 1k (240 Hz)</div>
+            <div class="metric-value">0.035 ms</div>
+            <div class="metric-label">Native C23 GPUI P50 @ 1k (240 Hz)</div>
           </div>
         </div>
       </section>
@@ -161,11 +162,7 @@
       <section id="installation" class="doc-section">
         <h2>Installation &amp; Zero-Await Synchronous Import</h2>
         <p>
-<<<<<<< HEAD
-          GSAP-C v2.2.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~33 KB gzipped / <code>dist/gsap.wasm</code> ~32 KB gzipped), alongside native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
-=======
-          GSAP-C v2.0.0 ships two prebuilt, zero-dependency WebAssembly binaries — <code>dist/gsap-simd.wasm</code> (90.1 KiB raw / 33.2 KiB gzipped, SIMD128 + <code>-flto</code>) and <code>dist/gsap.wasm</code> (88.8 KiB raw / 31.7 KiB gzipped, Scalar fallback) — alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
->>>>>>> origin/main
+          GSAP-C v2.3.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~33 KB gzipped / <code>dist/gsap.wasm</code> ~32 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
         </p>
 
         <div class="code-block">
@@ -674,14 +671,19 @@ gsap.to(driver, {
 
         <div class="demo-card">
           <div class="demo-header">
-            <h3 class="demo-title">Live Demo — Bounded Inertia Flick + Rotary Dial</h3>
+            <h3 class="demo-title">Live Demo — Bounded Inertia Flick, Live Snap, Lock Axis &amp; Rotary Dial</h3>
             <span id="d11-stat" class="demo-stat">Drag &amp; throw puck or spin dial</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d11-snap-toggle" class="btn btn-sm" type="button">Live 40px Snap: OFF</button>
+            <button id="d11-axis-toggle" class="btn btn-sm" type="button">Lock Axis: OFF</button>
+            <button id="d11-reset" class="btn btn-sm" type="button">Reset Puck</button>
           </div>
           <div class="demo-stage">
             <div class="split-stage">
               <div id="d11-arena" class="drag-arena">
                 <div id="d11-puck" class="drag-puck">FLICK</div>
-                <span class="pad-hint">bounds + inertia: true</span>
+                <span class="pad-hint">bounds + liveSnap + lockAxis + inertia</span>
               </div>
               <div class="stage-box" style="justify-content:center;min-height:180px;">
                 <div id="d11-dial" class="drag-dial">SPIN</div>
@@ -701,6 +703,8 @@ gsap.to(driver, {
 Draggable.create(gsap, puck, {
   type: "x,y",
   bounds: { minX: 0, maxX: 280, minY: -50, maxY: 50 },
+  liveSnap: { x: (v) =&gt; Math.round(v / 40) * 40 },
+  lockAxis: true,
   inertia: true,
   resistance: 750,
 });
@@ -746,24 +750,26 @@ Draggable.create(gsap, dial, { type: "rotation" });</code></pre>
       <section id="flip" class="doc-section">
         <h2>13. <code>Flip</code> (First-Last-Invert-Play Layout Engine)</h2>
         <p>
-          Capture DOM geometry with <code>gsap.flip.getState(elements)</code>, apply any CSS layout change or DOM reorder, and smoothly invert-and-play back with <code>gsap.flip.from(state, { scale: true, duration: 0.55 })</code>.
+          Capture DOM geometry with <code>gsap.flip.getState(elements, { props })</code>, mutate layout, filter cards, or reorder nodes, and smoothly invert-and-play back with <code>nested</code>, <code>absoluteOnLeave</code>, <code>onEnter</code>, <code>onLeave</code>, and <code>gsap.flip.fit()</code>.
         </p>
 
         <div class="demo-card">
           <div class="demo-header">
-            <h3 class="demo-title">Live Demo — Grid &harr; List &amp; DOM Order Flip</h3>
-            <span id="d13-stat" class="demo-stat">4-column grid</span>
+            <h3 class="demo-title">Live Demo — Grid &harr; List, Filter (<code>onEnter/onLeave</code>) &amp; <code>Flip.fit()</code></h3>
+            <span id="d13-stat" class="demo-stat">4-column grid · 4 visible</span>
           </div>
           <div class="demo-controls">
             <button id="d13-toggle" class="btn btn-sm btn-primary" type="button">Switch Grid &harr; List</button>
             <button id="d13-shuffle" class="btn btn-sm" type="button">Shuffle Order</button>
+            <button id="d13-filter" class="btn btn-sm" type="button">Toggle Filter (onLeave/onEnter)</button>
+            <button id="d13-fit" class="btn btn-sm" type="button">Flip.fit() Spotlight</button>
           </div>
           <div class="demo-stage">
             <div id="d13-container" class="flip-container">
-              <div class="flip-item" style="border-color:#22c55e88;color:#4ade80;">01 · C11 Core</div>
-              <div class="flip-item" style="border-color:#38bdf888;color:#38bdf8;">02 · SIMD128</div>
-              <div class="flip-item" style="border-color:#fbbf2488;color:#fbbf24;">03 · TLA+ / TLC</div>
-              <div class="flip-item" style="border-color:#f472b688;color:#f472b6;">04 · AnTT Proofs</div>
+              <div class="flip-item" data-flip-id="c11" style="border-color:#22c55e88;color:#4ade80;">01 · C11 Core</div>
+              <div class="flip-item" data-flip-id="simd" style="border-color:#38bdf888;color:#38bdf8;">02 · SIMD128</div>
+              <div class="flip-item" data-flip-id="tla" style="border-color:#fbbf2488;color:#fbbf24;">03 · TLA+ / TLC</div>
+              <div class="flip-item" data-flip-id="antt" style="border-color:#f472b688;color:#f472b6;">04 · AnTT Proofs</div>
             </div>
           </div>
         </div>
@@ -773,10 +779,17 @@ Draggable.create(gsap, dial, { type: "rotation" });</code></pre>
             <span>flip.js</span>
             <button class="copy-btn" type="button">Copy</button>
           </div>
-          <pre><code>const items = Array.from(container.children);
-const state = gsap.flip.getState(items);
+          <pre><code>const state = gsap.flip.getState(items, { props: "borderRadius" });
 container.classList.toggle("list-mode");
-gsap.flip.from(state, { scale: true, duration: 0.55, ease: "power2.inOut" });</code></pre>
+gsap.flip.from(state, {
+  scale: true,
+  nested: true,
+  absoluteOnLeave: true,
+  duration: 0.55,
+  ease: "power2.inOut",
+  onEnter: (els) =&gt; gsap.fromTo(els, { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.4 }),
+  onLeave: (els) =&gt; gsap.to(els, { opacity: 0, scale: 0.7, duration: 0.3 }),
+});</code></pre>
         </div>
       </section>
 
@@ -1104,6 +1117,61 @@ arena.addEventListener("pointerdown", (e) =&gt; {
         </div>
       </section>
 
+      <!-- ================================================================
+           22. SCROLLTRIGGER VISUAL MARKERS, VELOCITY & RICH SNAP (v2.3)
+           ================================================================ -->
+      <section id="scroll-markers" class="doc-section">
+        <h2>22. <code>ScrollTrigger</code> Visual Markers, <code>getVelocity()</code> &amp; Rich <code>snap</code> <span class="badge-new">v2.3</span></h2>
+        <p>
+          Debug scroll triggers visually with zero-<code>innerHTML</code> <code>markers: true</code> (or custom <code>{ startColor, endColor, fontSize, indent }</code>), measure live scroll velocity via <code>st.getVelocity()</code> (px/s), and snap cleanly to arrays, functions, or timeline labels using <code>snap: { snapTo: [0, 0.33, 0.66, 1], duration, delay, ease }</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — Zero-<code>innerHTML</code> Visual Markers, Velocity Meter &amp; Rich Array Snap</h3>
+            <span id="d22-stat" class="demo-stat">progress: 0.00 · velocity: 0 px/s · snap: 0%</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d22-markers-toggle" class="btn btn-sm btn-primary" type="button">Markers: ON</button>
+            <button id="d22-jump-0" class="btn btn-sm" type="button">0% Start</button>
+            <button id="d22-jump-33" class="btn btn-sm" type="button">33% Snap</button>
+            <button id="d22-jump-66" class="btn btn-sm" type="button">66% Snap</button>
+            <button id="d22-jump-100" class="btn btn-sm" type="button">100% End</button>
+          </div>
+          <div class="demo-stage">
+            <div id="d22-scroller" class="scroll-viewport" style="position:relative;height:220px;">
+              <div style="height:640px;position:relative;padding:120px 18px 200px;">
+                <div id="d22-trigger" style="height:260px;border:1.5px dashed rgba(24,226,153,0.45);border-radius:12px;padding:16px;background:rgba(24,226,153,0.06);display:flex;flex-direction:column;justify-content:space-between;">
+                  <div style="font-family:var(--font-mono);font-size:12px;color:#94a3b8;">Trigger Element (<code>start: "top 75%"</code> &rarr; <code>end: "bottom 25%"</code>)</div>
+                  <div id="d22-badge" class="scroll-target-pill" style="width:max-content;">SNAP TARGET: 0%</div>
+                  <div id="d22-vel-bar" style="height:8px;border-radius:999px;background:rgba(255,255,255,0.08);overflow:hidden;">
+                    <div id="d22-vel-fill" style="height:100%;width:0%;background:linear-gradient(90deg,#18e299,#38bdf8);"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>scrolltrigger-markers-snap.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>const st = gsap.scrollTrigger.create({
+  id: "v23",
+  trigger: "#panel",
+  scroller: "#viewport",
+  start: "top 75%",
+  end: "bottom 25%",
+  scrub: true,
+  markers: { startColor: "#22c55e", endColor: "#ef4444", fontSize: "11px" },
+  snap: { snapTo: [0, 0.33, 0.66, 1], duration: 0.32, delay: 0.14, ease: "power2.out" },
+  onUpdate: (self) =&gt; console.log(self.progress, self.getVelocity()),
+});</code></pre>
+        </div>
+      </section>
+
       <!-- BENCHMARKS -->
       <section id="benchmarks" class="doc-section">
         <h2>Live Benchmarks &amp; Numerical Parity (23/23 Wins vs GSAP 3.15.1)</h2>
@@ -1204,7 +1272,7 @@ arena.addEventListener("pointerdown", (e) =&gt; {
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.2</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
+              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.3</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
             </thead>
             <tbody>
               <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, uniform)</td><td class="num">626.55 ms</td><td class="num">6.32 ms (SIMD)</td><td class="num speed-good">93.9&times;</td><td class="num">2.12&times; vs JS-TA loop (<code>.fill()</code> 5.06 ms); 2.39e-7</td></tr>
@@ -1220,7 +1288,7 @@ arena.addEventListener("pointerdown", (e) =&gt; {
               <tr><td>Real Chrome 1,000 DOM (staggered hetero)</td><td class="num">132.30 ms (P95 4.48)</td><td class="num">35.64 ms (P95 1.07)</td><td class="num speed-good">3.71&times;</td><td class="num">P95 &minus;76.2%; 100% element parity PASS</td></tr>
               <tr><td>Real Chrome 1,000 DOM (layout <code>width/height</code>)</td><td class="num">32.59 ms (P95 0.43)</td><td class="num">18.51 ms (P95 0.35)</td><td class="num speed-good">1.76&times;</td><td class="num">P95 &minus;18.8%, P99 0.45 vs 12.61 ms; PASS</td></tr>
               <tr><td>Real Chrome 1,000 DOM (Complex CSS: <code>filter</code>/<code>clipPath</code>/<code>boxShadow</code>/<code>--var</code>)</td><td class="num">332.68 ms (P95 7.19)</td><td class="num">204.40 ms (P95 4.04)</td><td class="num speed-good">1.63&times;</td><td class="num">P95 &minus;43.8%, P99 7.85 vs 62.66 ms (&minus;87.5%); PASS</td></tr>
-              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f / C23 GPUI Host (1k)</td><td class="num">626.55 ms</td><td class="num">5.14 ms / P95 0.064 ms</td><td class="num speed-good">1.53% @ 240 Hz</td><td class="num">0 layout passes, 0 steady-state allocs</td></tr>
+              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f / O(active) C23 GPUI Host (1k / 10k 10%)</td><td class="num">626.55 ms</td><td class="num">5.14 ms / P50 0.035 ms</td><td class="num speed-good">0.85% @ 240 Hz</td><td class="num">0 layout passes, 0 steady-state allocs, O(active) sparse</td></tr>
             </tbody>
           </table>
         </div>
@@ -1241,8 +1309,8 @@ arena.addEventListener("pointerdown", (e) =&gt; {
               <tr><td>[3/8] First cycle and repeats</td><td class="mono">TLA+ / TLC2 (BulkCycle.tla)</td><td>1,152 states (1,120 distinct), <strong>0 errors</strong></td></tr>
               <tr><td>[4/8] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 rejected, 0 holes</td></tr>
               <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 10/10 PASS</td></tr>
-              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>225 / 225</strong> core + <strong>484 / 484</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
-              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>9</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
+              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>225 / 225</strong> core + <strong>493 / 493</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
+              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>13</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
               <tr><td>[8/8] Zero-Node Supply Chain</td><td class="mono">scripts/check-supply-chain.sh</td><td><strong>6 / 6 PASS</strong> (0 npm deps, 0 CDN, 0 <code>innerHTML</code>, strict CSP, <code>inspector.js</code> excluded)</td></tr>
             </tbody>
           </table>
@@ -1251,20 +1319,20 @@ arena.addEventListener("pointerdown", (e) =&gt; {
 
       <!-- PRODUCTION TRADE-OFFS -->
       <section id="production-guide" class="doc-section">
-        <h2>GSAP-C v2.2 vs Official GSAP — Beyond Parity</h2>
+        <h2>GSAP-C v2.3 vs Official GSAP — Beyond Parity</h2>
         <div class="two-col">
           <div class="info-panel">
-            <h3>Where GSAP-C v2.2 Beats &amp; Surpasses Official GSAP</h3>
+            <h3>Where GSAP-C v2.3 Beats &amp; Surpasses Official GSAP</h3>
             <ul>
               <li><strong>Every target count (1 to 50,000+):</strong> Clean <strong>23/23 sweep</strong> from <strong>N=1</strong> (<code>1.04&times;</code>) and <strong>N=10</strong> (<code>1.91&times;</code> total / <code>2.36&times;</code> tick) through <strong>10k drop-in JS</strong> (<code>5.74&times;</code>) and <strong>50k Bulk SoA</strong> (<code>93.9&times;</code> uniform / <code>54.0&times;</code> hetero).</li>
-              <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (<code>gsap.springTo()</code> velocity-preserving retargeting + <code>ease: "spring(...)"</code>), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and <strong>Native C11/C23 GPUI Host</strong> (<code>0.064 ms P95</code> @ 1k bindings).</li>
-              <li><strong>Full Drop-In &amp; MIT Open-Source Club Features:</strong> 100% synchronous <code>gsap-c/sync</code> import, percentage/array <code>keyframes</code>, Complex CSS (<strong>1.63&times;</strong> in Chrome), responsive <code>ScrollTrigger</code> (<code>pinSpacer</code> + <code>containerAnimation</code>), <code>gsap.exportRoot()</code>, and MIT interactive <code>MotionPathHelper.editPath()</code>.</li>
+              <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (<code>gsap.springTo()</code> velocity-preserving retargeting + native GPUI <code>GSAP_EASE_SPRING</code> auto-duration), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and O(active) <strong>Native C11/C23 GPUI Host</strong> (<code>0.035 ms P50</code> @ 1k / 10k 10% sparse).</li>
+              <li><strong>100% Complete / Beyond Compatibility Across All 17 Subsystems:</strong> 100% sync <code>gsap-c/sync</code> import, full <code>Flip</code> (<code>nested</code>/<code>absoluteOnLeave</code>/<code>onEnter</code>/<code>onLeave</code>/<code>fit</code>), <code>Draggable</code> (<code>bounds</code>/<code>liveSnap</code>/<code>lockAxis</code>/<code>inertia</code>), <code>Observer</code> (<code>lockAxis</code>/<code>hover</code>/<code>click</code>), visual <code>ScrollTrigger</code> <code>markers</code> + <code>getVelocity()</code> + rich <code>snap</code>, and MIT <code>MotionPathHelper.editPath()</code>.</li>
             </ul>
           </div>
           <div class="info-panel">
             <h3>Honest Engineering Trade-Offs</h3>
             <ul>
-              <li><strong>Cold bundle size (sync build):</strong> <code>gsap-c/sync</code> embeds both Scalar &amp; SIMD128 WASM binaries (~241 KB raw / ~89 KB gzipped) for zero-<code>await</code> init; use streaming <code>createFullGsap("./dist/gsap-simd.wasm")</code> when minimizing transfer bytes (~33 KB gzipped WASM).</li>
+              <li><strong>Cold bundle size (sync build):</strong> <code>gsap-c/sync</code> embeds both Scalar &amp; SIMD128 WASM binaries (~255 KB raw / ~89 KB gzipped) for zero-<code>await</code> init; use streaming <code>createFullGsap("./dist/gsap-simd.wasm")</code> when minimizing transfer bytes (~33 KB gzipped WASM).</li>
               <li><strong>WebAssembly requirement:</strong> Requires WebAssembly (supported by 99%+ of browsers since 2018 &amp; Node.js 16+; legacy IE11 is not targeted).</li>
               <li><strong>Zero npm / Zero CDN:</strong> Entire engine, WASM binaries, docs, and charts build cleanly with pure C11/C23 + Python 3 — zero third-party packages or supply-chain exposure.</li>
             </ul>
@@ -1304,7 +1372,7 @@ python3 bench/browser_bench.py</code></pre>
       </section>
 
       <footer>
-        <span>GSAP-C v2.2.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
+        <span>GSAP-C v2.3.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
         <span>
           <a href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
           &middot;
