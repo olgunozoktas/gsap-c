@@ -699,9 +699,9 @@ function initAll17Demos(gsap, mod, wasmMod, wasmMode) {
   const d14Hint = document.getElementById("d14-hint");
   const SLIDES = [
     "01 · Zero-Runtime WASM",
-    "02 · 80.29x Bulk SoA",
-    "03 · 6/6 Formal Gate",
-    "04 · Full Plugin Suite",
+    "02 · 107.3x Bulk SoA",
+    "03 · 8/8 Formal Gate",
+    "04 · Native C23 GPUI Host",
   ];
   let slideIdx = 0;
   let lastObsSwitch = 0;
@@ -737,7 +737,7 @@ function initAll17Demos(gsap, mod, wasmMod, wasmMode) {
   const d15Scramble = document.getElementById("d15-scramble");
   const d15SplitEl = document.getElementById("d15-split-el");
   const d15Stat = document.getElementById("d15-stat");
-  const SCR_PHRASES = ["GSAP-C WASM SIMD128", "80.29x FASTER BULK SOA", "TLA+ · ANTT · ASAN 6/6"];
+  const SCR_PHRASES = ["GSAP-C v2.0 WASM SIMD128", "107.3x FASTER BULK SOA", "TLA+ · ANTT · C23 · ASAN 8/8"];
   let scrIdx = 0;
   let activeSplit = null;
 
@@ -752,7 +752,7 @@ function initAll17Demos(gsap, mod, wasmMod, wasmMode) {
     d15Stat.textContent = 'ScrambleText (RTL, chars: "XO")';
   });
   document.getElementById("d15-text").addEventListener("click", () => {
-    const next = d15Scramble.textContent.includes("Ready") ? "Zero-Runtime C11 Engine" : "Ready at 60 FPS Everywhere!";
+    const next = d15Scramble.textContent.includes("Ready") ? "Zero-Runtime C11/C23 Engine" : "Ready at 240 Hz Everywhere!";
     gsap.text.to(d15Scramble, next, { duration: 0.85, delimiter: " " });
     d15Stat.textContent = 'TextPlugin (delimiter: " ")';
   });
@@ -817,20 +817,20 @@ grp.to({
   stagger: { amount: 1.0, from: "center", grid: [100, 200] },
 });
 gsap.tick(1 / 60); // Zero-copy SIMD128 f64x2`,
-    c: `#include "gsap.h"
+    c: `#include <gsap_host.h>
 
-// Native C11 zero-allocation bulk SoA batch
-gsap_engine_t *eng = gsap_create(50000, 256);
-uint32_t props[1] = { GSAP_PROP_X };
-double vals[1] = { 500.0 };
-gsap_to_bulk(eng, 0, 50000, props, vals, 1, 1.0, GSAP_EASE_POWER2_OUT);
-for (int f = 0; f < 120; f++) gsap_tick(eng, 1.0 / 60.0);`,
-    bash: `# Run full 6/6 formal verification, sanitizer & WASM parity gate
-make all                  # Build 83.4 KB SIMD128 + 83.1 KB Scalar WASM
-make asan                 # 198/198 Native C11 ASan + UBSan tests
-node tests/test_wasm.mjs  # 698/698 WASM parity & security tests
-./scripts/formal-gate.sh  # TLA+/TLC + AnTT + AnTT Polyglot v1.5.0
-node bench/bench_all.mjs  # Fair benchmark vs Official GSAP 3.15.1`,
+// Native C11/C23 GPUI Host Adapter (0.074ms P95 @ 1k bindings)
+gsap_host_config_t cfg = gsap_host_default_config();
+gsap_host_t *host = NULL;
+gsap_host_create(&cfg, &host);
+gsap_binding_t b = 0;
+gsap_host_bind(host, (gsap_view_ref_t){ .view_id = 42, .generation = 1 }, NULL, &b);
+gsap_host_advance(host, now_ns); // COMPOSITE / PAINT / LAYOUT damage span`,
+    bash: `# Run full 8/8 formal verification, C23, ASan/UBSan & WASM parity gate
+make all                  # 89 KB SIMD128 + 88 KB Scalar + libgsap.a/.so
+make test-c23 && make asan # 198 core + 484 GPUI host tests (C11/C23/ASan)
+./scripts/formal-gate.sh  # TLA+ (3 specs) + AnTT + Polyglot v2.0.0 + 6/6 CSP
+BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   };
   const d17Lang = document.getElementById("d17-lang");
   const d17Out = document.getElementById("d17-out");

@@ -1,0 +1,260 @@
+// TypeScript Declarations for GSAP-C v2.0.0 (Strict Mode, Zero Dependencies)
+
+export type EaseSpec =
+    | "none" | "linear"
+    | "power1" | "power1.in" | "power1.out" | "power1.inOut"
+    | "power2" | "power2.in" | "power2.out" | "power2.inOut"
+    | "power3" | "power3.in" | "power3.out" | "power3.inOut"
+    | "power4" | "power4.in" | "power4.out" | "power4.inOut"
+    | "sine" | "sine.in" | "sine.out" | "sine.inOut"
+    | "expo" | "expo.in" | "expo.out" | "expo.inOut"
+    | "circ" | "circ.in" | "circ.out" | "circ.inOut"
+    | "back" | "back.in" | "back.out" | "back.inOut"
+    | "elastic" | "elastic.in" | "elastic.out" | "elastic.inOut"
+    | "bounce" | "bounce.in" | "bounce.out" | "bounce.inOut"
+    | "steps" | "rough" | "slow"
+    | (string & {})
+    | ((progress: number) => number);
+
+export type OverwriteMode = boolean | "auto" | "none" | "all";
+
+export interface StaggerConfig {
+    each?: number;
+    amount?: number;
+    from?: "start" | "center" | "end" | "edges" | "random" | number;
+    grid?: [number, number] | "auto";
+    axis?: "x" | "y" | null;
+    ease?: EaseSpec;
+}
+
+export interface TweenVars {
+    x?: number | string | ((i: number, target: unknown, list: unknown[]) => number);
+    y?: number | string | ((i: number, target: unknown, list: unknown[]) => number);
+    z?: number | string | ((i: number, target: unknown, list: unknown[]) => number);
+    scale?: number | string;
+    scaleX?: number | string;
+    scaleY?: number | string;
+    rotation?: number | string;
+    rotationX?: number | string;
+    rotationY?: number | string;
+    skewX?: number | string;
+    skewY?: number | string;
+    opacity?: number | string;
+    width?: number | string;
+    height?: number | string;
+    color?: string;
+    backgroundColor?: string;
+    duration?: number;
+    delay?: number;
+    ease?: EaseSpec;
+    repeat?: number;
+    repeatDelay?: number;
+    yoyo?: boolean;
+    paused?: boolean;
+    reversed?: boolean;
+    immediateRender?: boolean;
+    overwrite?: OverwriteMode;
+    stagger?: number | StaggerConfig;
+    snap?: number;
+    physics2D?: {
+        velocity?: number;
+        angle?: number;
+        acceleration?: number;
+        accelerationAngle?: number;
+        gravity?: number;
+        friction?: number;
+    };
+    motionPath?: number | { pathId: number; autoRotate?: boolean | number };
+    morphSVG?: number;
+    scrollTrigger?: string | ScrollTriggerConfig;
+    onStart?: () => void;
+    onUpdate?: () => void;
+    onRepeat?: () => void;
+    onComplete?: () => void;
+    onReverseComplete?: () => void;
+    [prop: string]: unknown;
+}
+
+export interface TimelineVars {
+    delay?: number;
+    repeat?: number;
+    repeatDelay?: number;
+    yoyo?: boolean;
+    paused?: boolean;
+    reversed?: boolean;
+    defaults?: TweenVars;
+    scrollTrigger?: string | ScrollTriggerConfig;
+    onStart?: () => void;
+    onUpdate?: () => void;
+    onRepeat?: () => void;
+    onComplete?: () => void;
+    onReverseComplete?: () => void;
+}
+
+export interface GsapConfig {
+    maxTargets?: number;
+    maxTweens?: number;
+    maxTimelines?: number;
+    maxEvents?: number;
+}
+
+export interface TickOptions {
+    syncObjects?: boolean;
+    syncDOM?: boolean;
+}
+
+export interface TweenHandle {
+    pause(): this;
+    play(): this;
+    resume(): this;
+    reverse(): this;
+    restart(): this;
+    seek(time: number): this;
+    progress(): number;
+    progress(value: number): this;
+    timeScale(): number;
+    timeScale(value: number): this;
+    kill(): this;
+    scrollTrigger?: ScrollTriggerHandle;
+}
+
+export interface TimelineHandle {
+    to(targets: unknown, vars: TweenVars, position?: number | string): this;
+    from(targets: unknown, vars: TweenVars, position?: number | string): this;
+    fromTo(targets: unknown, fromVars: TweenVars, toVars: TweenVars, position?: number | string): this;
+    set(targets: unknown, vars: TweenVars, position?: number | string): this;
+    addLabel(name: string, position?: number | string): this;
+    add(child: TimelineHandle | TweenHandle | string | (() => void), position?: number | string): this;
+    call(fn: (...args: unknown[]) => void, params?: unknown[], position?: number | string): this;
+    pause(): this;
+    play(): this;
+    resume(): this;
+    reverse(): this;
+    restart(): this;
+    seek(time: number): this;
+    progress(): number;
+    progress(value: number): this;
+    duration(): number;
+    timeScale(): number;
+    timeScale(value: number): this;
+    kill(): this;
+    scrollTrigger?: ScrollTriggerHandle;
+}
+
+export interface TargetGroup {
+    readonly firstTarget: number;
+    readonly count: number;
+    readonly x: Float64Array;
+    readonly y: Float64Array;
+    readonly z: Float64Array;
+    readonly scaleX: Float64Array;
+    readonly scaleY: Float64Array;
+    readonly rotation: Float64Array;
+    readonly opacity: Float64Array;
+    readonly colorR: Float64Array;
+    readonly colorG: Float64Array;
+    readonly colorB: Float64Array;
+    to(vars: TweenVars): number;
+}
+
+export interface ScrollTriggerConfig {
+    trigger?: unknown;
+    animation?: TweenHandle | TimelineHandle;
+    start?: number | string;
+    end?: number | string;
+    scrub?: boolean | number;
+    pin?: boolean | unknown;
+    toggleActions?: string;
+    onEnter?: (self: ScrollTriggerHandle) => void;
+    onLeave?: (self: ScrollTriggerHandle) => void;
+    onEnterBack?: (self: ScrollTriggerHandle) => void;
+    onLeaveBack?: (self: ScrollTriggerHandle) => void;
+    onUpdate?: (self: ScrollTriggerHandle) => void;
+}
+
+export interface ScrollTriggerHandle {
+    readonly id: number;
+    readonly progress: number;
+    readonly isActive: boolean;
+    readonly direction: number;
+    kill(): void;
+}
+
+export interface MorphHandle {
+    readonly id: number;
+    readonly segCount: number;
+    eval(ratio: number): Float64Array;
+    toPathString(ratio: number): string;
+}
+
+export interface GsapContext {
+    selector: (selector: string) => Element[];
+    add(fn: (ctx: GsapContext) => void | (() => void)): void;
+    add<T extends (...args: unknown[]) => unknown>(name: string, fn: T): T;
+    revert(): void;
+    kill(): void;
+}
+
+export interface GsapEngine {
+    readonly activeCount: number;
+    readonly hasSimd: boolean;
+    readonly ticker: {
+        add(fn: (time: number, deltaMs: number, frame: number) => void): typeof fn;
+        remove(fn: (time: number, deltaMs: number, frame: number) => void): void;
+        fps(val?: number): number;
+        lagSmoothing(threshold?: number, adjustedLag?: number): void;
+        readonly time: number;
+        readonly frame: number;
+    };
+    to(targets: unknown, vars: TweenVars): TweenHandle;
+    from(targets: unknown, vars: TweenVars): TweenHandle;
+    fromTo(targets: unknown, fromVars: TweenVars, toVars: TweenVars): TweenHandle;
+    set(targets: unknown, vars: TweenVars): TweenHandle;
+    timeline(vars?: TimelineVars): TimelineHandle;
+    delayedCall(delay: number, fn: (...args: unknown[]) => void, params?: unknown[]): TweenHandle;
+    killTweensOf(targets: unknown, propName?: string): void;
+    quickTo(target: unknown, prop: string, vars?: TweenVars): (value: number) => TweenHandle;
+    quickSetter(target: unknown, prop: string): (value: number) => void;
+    createTargetGroup(count: number): TargetGroup;
+    registerDOMGroup(elements: ArrayLike<Element>): TargetGroup;
+    registerEase(name: string, svgPath: string): number;
+    registerMotionPath(cubicSegments: number[][]): number;
+    registerPlugin(...plugins: unknown[]): void;
+    context(fn?: (ctx: GsapContext) => void | (() => void), scope?: unknown): GsapContext;
+    getMatrix2D(target: unknown): number[];
+    getMatrix3D(target: unknown): number[];
+    tick(dt: number, opts?: TickOptions): number;
+    reset(): void;
+    startRAF(): void;
+    stopRAF(): void;
+    scrollTrigger: {
+        create(cfg: ScrollTriggerConfig): ScrollTriggerHandle;
+        update(scrollY?: number, dt?: number): number;
+        refresh(): void;
+        getAll(): ScrollTriggerHandle[];
+        killAll(): void;
+    };
+    morphSVG: {
+        create(fromPath: string, toPath: string, opts?: { autoAlign?: boolean }): MorphHandle;
+    };
+    utils: {
+        clamp(min: number, max: number, value?: number): number | ((v: number) => number);
+        interpolate(start: number, end: number, progress?: number): number | ((p: number) => number);
+        mapRange(inMin: number, inMax: number, outMin: number, outMax: number, value?: number): number | ((v: number) => number);
+        normalize(min: number, max: number, value?: number): number | ((v: number) => number);
+        snap(inc: number | number[], value?: number): number | ((v: number) => number);
+        wrap(min: number, max: number, value?: number): number | ((v: number) => number);
+        random(minOrArr: number | unknown[], maxOrReturnFn?: number | boolean, snapOrReturnFn?: number | boolean, returnFn?: boolean): number | unknown | (() => number | unknown);
+        pipe(...fns: Array<(v: number) => number>): (v: number) => number;
+    };
+}
+
+export function createGsapWasm(
+    wasmBytesOrModuleOrUrl: WebAssembly.Module | ArrayBuffer | ArrayBufferView | string,
+    config?: GsapConfig
+): Promise<GsapEngine>;
+
+export function createFullGsap(
+    wasmBytesOrModuleOrUrl: WebAssembly.Module | ArrayBuffer | ArrayBufferView | string,
+    config?: GsapConfig
+): Promise<GsapEngine>;

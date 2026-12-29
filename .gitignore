@@ -10,6 +10,8 @@ node_modules/
 tests/test_core
 tests/test_core_asan
 bench/bench_native
+examples/native_gpui_harness
+examples/native_gpui_harness_*
 
 # TLA+ TLC state directories
 specs/tla/states/

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GSAP-C Documentation — Complete API Reference &amp; 16 Live WebAssembly Demos</title>
-  <meta name="description" content="Complete API reference with 16 live WebAssembly SIMD128 interactive demos (Tweens, 38 Eases, Timelines, Context, Bulk SoA, 2D Stagger, MorphSVG, DrawSVG, MotionPath, Physics2D, Draggable+Inertia, ScrollTrigger, Flip, Observer, SplitText, ScrambleText, gsap.utils) for GSAP-C." />
-  <meta property="og:title" content="GSAP-C — Formally Verified C11 + WebAssembly Animation Engine" />
-  <meta property="og:description" content="Complete GSAP-C documentation with 16 live real-WASM interactive demos, benchmarks vs GSAP 3.15.1, and 6/6 formal verification proofs." />
+  <title>GSAP-C v2.0.0 Documentation — C11/C23, Native GPUI Host &amp; 17 Live WebAssembly Demos</title>
+  <meta name="description" content="Complete API reference with 17 live WebAssembly SIMD128 interactive demos, Native C11/C23 GPUI Host adapter, fair uniform &amp; heterogeneous benchmarks vs GSAP 3.15.1, and 8/8 formal verification proofs." />
+  <meta property="og:title" content="GSAP-C v2.0.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
+  <meta property="og:description" content="Complete GSAP-C v2.0.0 documentation with 17 live real-WASM interactive demos, Native C23 GPUI Host, uniform &amp; heterogeneous benchmarks vs GSAP 3.15.1, and 8/8 formal verification proofs." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://olgunozoktas.github.io/gsap-c/" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
@@ -23,7 +23,7 @@
           <span class="brand-mark">G</span>
           <span>GSAP-C</span>
         </a>
-        <span class="version-tag">v1.0.0</span>
+        <span class="version-tag">v2.0.0</span>
       </div>
 
       <div class="topbar-center">
@@ -98,9 +98,9 @@
         <div class="nav-group-title">Engineering &amp; Proof</div>
         <ul class="nav-list">
           <li><a class="nav-link" href="#benchmarks">Live Benchmarks &amp; Parity</a></li>
-          <li><a class="nav-link" href="#verification">Formal Verification &amp; Security</a></li>
+          <li><a class="nav-link" href="#verification">8/8 Formal Verification</a></li>
           <li><a class="nav-link" href="#production-guide">Production Trade-Offs</a></li>
-          <li><a class="nav-link" href="#native-c11">Native C11 &amp; CLI Examples</a></li>
+          <li><a class="nav-link" href="#native-c11">Native C11/C23 GPUI Host</a></li>
         </ul>
       </div>
     </aside>
@@ -109,32 +109,33 @@
     <main class="content">
       <!-- HERO / OVERVIEW -->
       <section id="overview" class="hero">
-        <h1>GSAP-C Documentation</h1>
+        <h1>GSAP-C v2.0.0 Documentation</h1>
         <p class="hero-lead">
-          Clean-room, formally verified <strong>C11 + zero-runtime WebAssembly</strong> animation engine mirroring the GSAP API — with <strong>17 live interactive demos</strong> and an in-browser benchmark runner powered directly by <code>dist/gsap-simd.wasm</code>.
+          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and renderer-independent <strong>Native GPUI Host Adapter</strong> — with <strong>17 live interactive demos</strong>, a single-adapter migration dashboard, and an in-browser benchmark runner powered directly by <code>dist/gsap-simd.wasm</code>.
         </p>
         <div class="hero-cta">
           <a href="#tweens" class="btn btn-primary">Explore All 17 Live Demos</a>
           <a href="#benchmarks" class="btn">Run Live WASM Benchmarks</a>
+          <a href="./examples/migration-dashboard.html" class="btn">Migration Dashboard</a>
           <a href="https://github.com/olgunozoktas/gsap-c/blob/showcase-video/gsap_c_showcase_tr.mp4" class="btn" target="_blank" rel="noopener noreferrer">1080p Showcase Video</a>
         </div>
 
         <div class="metrics-strip">
           <div class="metric-item">
-            <div class="metric-value">80.29&times;</div>
-            <div class="metric-label">10k Bulk SoA vs GSAP 3.15.1</div>
+            <div class="metric-value">107.3&times;</div>
+            <div class="metric-label">50k Bulk SoA vs GSAP 3.15.1</div>
           </div>
           <div class="metric-item">
-            <div class="metric-value">83.4 KB</div>
-            <div class="metric-label">Zero-runtime WASM SIMD128</div>
+            <div class="metric-value">32.7 KB</div>
+            <div class="metric-label">Gzipped SIMD128 (89 KB raw)</div>
           </div>
           <div class="metric-item">
-            <div class="metric-value">17 Live</div>
-            <div class="metric-label">Real-WASM Inline Examples</div>
+            <div class="metric-value">0.074 ms</div>
+            <div class="metric-label">Native C23 GPUI P95 @ 1k</div>
           </div>
           <div class="metric-item">
-            <div class="metric-value">6 / 6</div>
-            <div class="metric-label">TLA+ · AnTT · ASan · WASM</div>
+            <div class="metric-value">8 / 8</div>
+            <div class="metric-label">TLA+ · AnTT · C23 · ASan</div>
           </div>
         </div>
       </section>
@@ -143,7 +144,7 @@
       <section id="installation" class="doc-section">
         <h2>Installation &amp; WASM Loading</h2>
         <p>
-          GSAP-C ships two prebuilt, zero-dependency WebAssembly binaries — <code>dist/gsap-simd.wasm</code> (83.4 KB, SIMD128 + <code>-flto</code>) and <code>dist/gsap.wasm</code> (83.1 KB, Scalar fallback) — alongside pure ES modules in <code>js/</code>.
+          GSAP-C v2.0.0 ships two prebuilt, zero-dependency WebAssembly binaries — <code>dist/gsap-simd.wasm</code> (89 KB raw / 32.7 KB gzipped, SIMD128 + <code>-flto</code>) and <code>dist/gsap.wasm</code> (88 KB raw / 31.2 KB gzipped, Scalar fallback) — alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
         </p>
 
         <div class="code-block">
@@ -933,50 +934,55 @@ gsap.code.focusLines(codeEl, [3, 4, 5], { duration: 0.35, dimOpacity: 0.3 });</c
 
         <div class="bench-bars" aria-label="Speedup bar chart">
           <div class="bench-row">
-            <span>10k Bulk SoA (power2.out)</span>
+            <span>50k Bulk SoA (power2.out, uniform)</span>
             <div class="bench-track"><div class="bench-fill" style="width: 100%"></div></div>
-            <span class="num speed-good">80.29&times;</span>
+            <span class="num speed-good">107.3&times;</span>
           </div>
           <div class="bench-row">
-            <span>20k 2D Grid Stagger</span>
-            <div class="bench-track"><div class="bench-fill secondary" style="width: 92%"></div></div>
-            <span class="num speed-good">73.95&times;</span>
+            <span>20k 2D Grid Stagger (elastic.out)</span>
+            <div class="bench-track"><div class="bench-fill secondary" style="width: 71%"></div></div>
+            <span class="num speed-good">75.99&times;</span>
           </div>
           <div class="bench-row">
-            <span>50k Bulk SoA (power2.out)</span>
-            <div class="bench-track"><div class="bench-fill" style="width: 40.2%"></div></div>
-            <span class="num speed-good">32.28&times;</span>
+            <span>50k Bulk SoA (heterogeneous)</span>
+            <div class="bench-track"><div class="bench-fill" style="width: 44%"></div></div>
+            <span class="num speed-good">47.1&times;</span>
           </div>
           <div class="bench-row">
-            <span>MorphSVG toPathString()</span>
+            <span>Mock DOM Batcher 5k (uniform)</span>
             <div class="bench-track"><div class="bench-fill secondary" style="width: 14%"></div></div>
-            <span class="num speed-good">7.12&times;</span>
+            <span class="num speed-good">7.33&times;</span>
           </div>
           <div class="bench-row">
-            <span>Mock DOM Batcher (5k)</span>
-            <div class="bench-track"><div class="bench-fill" style="width: 8%"></div></div>
-            <span class="num speed-good">2.84&times;</span>
+            <span>Drop-In JS Sync 10k (uniform)</span>
+            <div class="bench-track"><div class="bench-fill" style="width: 12%"></div></div>
+            <span class="num speed-good">5.84&times;</span>
           </div>
           <div class="bench-row">
-            <span>Drop-In JS Sync (10k)</span>
-            <div class="bench-track"><div class="bench-fill secondary" style="width: 7%"></div></div>
-            <span class="num speed-good">2.58&times;</span>
+            <span>Real Chrome 1k DOM (staggered)</span>
+            <div class="bench-track"><div class="bench-fill secondary" style="width: 9%"></div></div>
+            <span class="num speed-good">3.74&times;</span>
           </div>
         </div>
 
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Workload</th><th>GSAP 3.15.1</th><th>GSAP-C SIMD128</th><th>Speedup</th><th>Parity</th></tr>
+              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.0.0</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
             </thead>
             <tbody>
-              <tr><td>Bulk SoA 10k &times; 120f (<code>power2.out</code>)</td><td class="num">121.44 ms</td><td class="num">1.51 ms</td><td class="num speed-good">80.29&times;</td><td class="num">1.21e-16</td></tr>
-              <tr><td>2D Grid Stagger 100&times;200 (20k &times; 120f, <code>elastic.out</code>)</td><td class="num">3,951.57 ms</td><td class="num">53.44 ms</td><td class="num speed-good">73.95&times;</td><td class="num">1.60e-9</td></tr>
-              <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>)</td><td class="num">568.79 ms</td><td class="num">17.62 ms</td><td class="num speed-good">32.28&times;</td><td class="num">1.21e-16</td></tr>
-              <tr><td>MorphSVG 32-seg <code>toPathString()</code></td><td class="num">192.38 ms</td><td class="num">27.03 ms</td><td class="num speed-good">7.12&times;</td><td class="num">exact</td></tr>
-              <tr><td>Mock DOM Batcher 5k &times; 60f</td><td class="num">88.52 ms</td><td class="num">31.22 ms</td><td class="num speed-good">2.84&times;</td><td class="num">exact</td></tr>
-              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10k &times; 120f</td><td class="num">135.89 ms</td><td class="num">52.76 ms</td><td class="num speed-good">2.58&times;</td><td class="num">1.21e-16</td></tr>
-              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f (ref)</td><td class="num">568.79 ms</td><td class="num">14.66 ms (C11)</td><td class="num speed-good">38.80&times;</td><td class="num">1.21e-16</td></tr>
+              <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, uniform)</td><td class="num">743.06 ms</td><td class="num">6.59 ms (SIMD)</td><td class="num speed-good">107.3&times;</td><td class="num">2.21&times; vs JS-TA loop (<code>.fill()</code> 5.54 ms); 2.39e-7</td></tr>
+              <tr><td>Bulk SoA 50k &times; 120f (<code>elastic.out</code>, uniform)</td><td class="num">724.99 ms</td><td class="num">6.62 ms (SIMD)</td><td class="num speed-good">104.2&times;</td><td class="num">2.15&times; vs JS-TA loop (<code>.fill()</code> 5.42 ms); 2.42e-7</td></tr>
+              <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, heterogeneous)</td><td class="num">869.33 ms</td><td class="num">14.35 ms (Scalar) / 18.08 ms (SIMD)</td><td class="num speed-good">47.1&times;</td><td class="num">2.80&times; vs hetero JS-TA (40.17 ms); 3.25e-7</td></tr>
+              <tr><td>2D Grid Stagger 100&times;200 (20k &times; 120f, <code>elastic.out</code>)</td><td class="num">2,762.58 ms</td><td class="num">36.35 ms (SIMD)</td><td class="num speed-good">75.99&times;</td><td class="num">Oracle PASS (atol=1e-4, rtol=1e-5)</td></tr>
+              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10k &times; 120f (uniform)</td><td class="num">131.79 ms</td><td class="num">22.57 ms</td><td class="num speed-good">5.84&times;</td><td class="num">6.87&times; tick; <code>_numBox</code> zero GC churn</td></tr>
+              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10k &times; 120f (heterogeneous)</td><td class="num">151.25 ms</td><td class="num">95.52 ms</td><td class="num speed-good">1.58&times;</td><td class="num">1.62&times; tick; all 10k targets unique</td></tr>
+              <tr><td>Drop-In <code>gsap.to(jsObjs)</code> 10 &times; 120f (tiny)</td><td class="num">0.17 ms</td><td class="num">0.41 ms</td><td class="num">0.42&times;</td><td class="num">GSAP wins on tiny 10-target micro-tweens</td></tr>
+              <tr><td>Mock DOM Batcher 5k &times; 60f (uniform / hetero)</td><td class="num">61.31 / 222.69 ms</td><td class="num">8.36 / 108.85 ms</td><td class="num speed-good">7.33&times; / 2.05&times;</td><td class="num">Exact per-element DOM string match</td></tr>
+              <tr><td>Real Chrome 1,000 DOM (uniform compositor)</td><td class="num">104.80 ms (P95 1.87)</td><td class="num">37.41 ms (P95 0.78)</td><td class="num speed-good">2.80&times;</td><td class="num">P95 -58.3%, P99 1.27 vs 32.36 ms; PASS</td></tr>
+              <tr><td>Real Chrome 1,000 DOM (staggered hetero)</td><td class="num">143.63 ms (P95 4.80)</td><td class="num">38.44 ms (P95 1.07)</td><td class="num speed-good">3.74&times;</td><td class="num">P95 -77.6%; 100% element parity PASS</td></tr>
+              <tr><td>Real Chrome 1,000 DOM (layout <code>width/height</code>)</td><td class="num">31.87 ms (P95 0.49)</td><td class="num">18.95 ms (P95 0.34)</td><td class="num speed-good">1.68&times;</td><td class="num">P95 -28.9%; aligned 8px &rarr; 42px; PASS</td></tr>
+              <tr><td>Native C11 <code>-O3</code> 50k &times; 120f / C23 GPUI Host (1k)</td><td class="num">743.06 ms</td><td class="num">5.21 ms / P95 0.0744 ms</td><td class="num speed-good">1.79% @ 240 Hz</td><td class="num">0 layout passes, 0 steady-state allocs</td></tr>
             </tbody>
           </table>
         </div>
@@ -984,19 +990,21 @@ gsap.code.focusLines(codeEl, [3, 4, 5], { duration: 0.35, dimOpacity: 0.3 });</c
 
       <!-- FORMAL VERIFICATION & SECURITY -->
       <section id="verification" class="doc-section">
-        <h2>Formal Verification &amp; Security</h2>
+        <h2>8/8 Formal Verification &amp; Supply-Chain Gate</h2>
         <div class="table-wrap">
           <table>
             <thead>
               <tr><th>Stage</th><th>Tool / Spec</th><th>Verified Result</th></tr>
             </thead>
             <tbody>
-              <tr><td>[1/6] Core Engine FSM</td><td class="mono">TLA+ / TLC (GsapEngine.tla)</td><td>4,926,153 distinct states, 7 invariants, <strong>0 errors</strong></td></tr>
-              <tr><td>[2/6] ScrollTrigger FSM</td><td class="mono">TLA+ / TLC (ScrollTrigger.tla)</td><td>366 states, 6 invariants, <strong>0 errors</strong></td></tr>
-              <tr><td>[3/6] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 holes</td></tr>
-              <tr><td>[4/6] C11 &amp; JS Contracts</td><td class="mono">AnTT Polyglot v1.5.0</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped</td></tr>
-              <tr><td>[5/6] Memory &amp; UB</td><td class="mono">ASan + UBSan + float-cast-overflow</td><td><strong>198 / 198</strong> C11 tests PASS</td></tr>
-              <tr><td>[6/6] WASM Parity &amp; Security</td><td class="mono">node tests/test_wasm.mjs</td><td><strong>684 / 684</strong> Scalar + SIMD128 parity &amp; security tests PASS</td></tr>
+              <tr><td>[1/8] Core Engine FSM</td><td class="mono">TLA+ / TLC2 (GsapEngine.tla)</td><td>4,926,153 states (773,844 distinct), depth 20, 7 invariants, <strong>0 errors</strong></td></tr>
+              <tr><td>[2/8] ScrollTrigger FSM</td><td class="mono">TLA+ / TLC2 (ScrollTrigger.tla)</td><td>366 states (58 distinct), depth 5, 6 invariants, <strong>0 errors</strong></td></tr>
+              <tr><td>[3/8] Native GPUI Host FSM</td><td class="mono">TLA+ / TLC2 (GsapHost.tla)</td><td>5,180,945 states (749,076 distinct), depth 22, 8 non-tautological invariants, <strong>0 errors</strong></td></tr>
+              <tr><td>[4/8] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 rejected, 0 holes</td></tr>
+              <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot v2.0.0</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 8/8 PASS</td></tr>
+              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>198 / 198</strong> core + <strong>484 / 484</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
+              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Subpath .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit regressions + <strong>13</strong> subpath types PASS</td></tr>
+              <tr><td>[8/8] Zero-Node Supply Chain</td><td class="mono">scripts/check-supply-chain.sh</td><td><strong>6 / 6 PASS</strong> (0 npm deps, 0 CDN, 0 <code>innerHTML</code>, strict CSP, <code>inspector.js</code> excluded)</td></tr>
             </tbody>
           </table>
         </div>
@@ -1007,51 +1015,63 @@ gsap.code.focusLines(codeEl, [3, 4, 5], { duration: 0.35, dimOpacity: 0.3 });</c
         <h2>When to Use GSAP-C vs Official GSAP</h2>
         <div class="two-col">
           <div class="info-panel">
-            <h3>Sweet Spot for GSAP-C</h3>
+            <h3>Sweet Spot for GSAP-C v2.0.0</h3>
             <ul>
-              <li>Canvas, WebGL/Three.js, PixiJS, particle systems, and high-count <code>TargetGroup</code> SoA animations (1k–50k+ targets).</li>
-              <li>Transform, opacity, color, SVG morphing, MotionPath, Physics2D, and timeline choreography.</li>
-              <li>Native C11/C++/Rust embedding or compact 83 KB MIT-licensed WASM deployments.</li>
+              <li>Canvas, WebGL/Three.js, PixiJS, particle systems, and high-count <code>TargetGroup</code> SoA animations (1k–50k+ targets: up to <strong>107.3&times;</strong> uniform / <strong>47.1&times;</strong> hetero).</li>
+              <li>High-count DOM transform/opacity UIs (100–5,000 elements: <strong>1.68&times;–3.74&times;</strong> faster in real Chrome, P95 reduced <strong>29%–78%</strong>).</li>
+              <li>Native <strong>C11/C23 GPUI</strong> desktop/embedded UIs via <code>include/gsap_host.h</code> (<strong>0.0744 ms P95</strong> @ 1,000 bindings, 0 steady-state allocations).</li>
+              <li>Security-critical or air-gapped apps requiring zero npm dependencies, zero CDN links, and machine-checked TLA+/AnTT proofs.</li>
             </ul>
           </div>
           <div class="info-panel">
             <h3>When Official GSAP Still Wins</h3>
             <ul>
-              <li>Complex CSS string interpolation (<code>calc()</code>, <code>vw/vh/%/em</code> unit conversion, CSS custom properties <code>--var</code>, <code>clipPath</code>/<code>filter</code>/<code>boxShadow</code>, Safari SVG <code>transformOrigin</code> quirks).</li>
-              <li>Heavy marketing layouts relying on nested cross-browser <code>ScrollTrigger</code> pin-spacers, complex flex <code>Flip</code>, or RTL <code>SplitText</code>.</li>
-              <li>Third-party packages expecting synchronous import or Official GSAP internal fields (<code>_gsap</code>).</li>
+              <li>Tiny 1–10 target micro-tweens (<code>0.17 ms</code> vs <code>0.41 ms</code> at N=10 due to WASM boundary/pool setup) or synchronous top-level imports.</li>
+              <li>Complex CSS string/unit interpolation (<code>calc()</code>, <code>vw/vh/%/em</code>, CSS custom properties <code>--var</code>, <code>clipPath</code>/<code>filter</code>/<code>boxShadow</code>).</li>
+              <li>Advanced responsive <code>ScrollTrigger</code> layouts (<code>endTrigger</code>, <code>containerAnimation</code>, automatic <code>pinSpacer</code> reflow) or inline string plugin syntax.</li>
             </ul>
           </div>
         </div>
+        <p style="margin-top:14px">
+          Detailed guides on GitHub:
+          <a href="https://github.com/olgunozoktas/gsap-c/blob/main/docs/COMPATIBILITY.md" target="_blank" rel="noopener noreferrer">Compatibility Matrix</a> &middot;
+          <a href="https://github.com/olgunozoktas/gsap-c/blob/main/docs/MIGRATION.md" target="_blank" rel="noopener noreferrer">Web Migration Guide</a> &middot;
+          <a href="https://github.com/olgunozoktas/gsap-c/blob/main/docs/GPUI_INTEGRATION.md" target="_blank" rel="noopener noreferrer">Native C23 GPUI Guide</a> &middot;
+          <a href="./examples/migration-dashboard.html">Live Migration Dashboard</a>
+        </p>
       </section>
 
-      <!-- NATIVE C11 & CLI EXAMPLES -->
+      <!-- NATIVE C11/C23 GPUI HOST & CLI EXAMPLES -->
       <section id="native-c11" class="doc-section">
-        <h2>Native C11 Embedding &amp; CLI Examples</h2>
+        <h2>Native C11/C23 GPUI Host &amp; CLI Verification</h2>
+        <p>
+          Embed GSAP-C natively into C11, C23, C++, or Rust UI engines via <code>include/gsap_host.h</code> with CMake (<code>find_package(gsap_c 2.0 REQUIRED)</code>) or <code>pkg-config</code> (<code>gsap-c.pc</code>).
+        </p>
         <div class="code-block">
           <div class="code-head">
-            <span>Build, Verify &amp; Run Node Examples</span>
+            <span>CMake / pkg-config C23 Integration &amp; Full 8/8 Verification Gate</span>
             <button class="copy-btn" type="button">Copy</button>
           </div>
-          <pre><code>make all                  # Build dist/gsap.wasm, dist/gsap-simd.wasm, run 198 C11 tests
-./scripts/formal-gate.sh  # Run full 6/6 TLA+ + AnTT + Polyglot + ASan/UBSan + WASM gate
-node bench/bench_all.mjs  # Run fair benchmark vs Official GSAP 3.15.1
+          <pre><code># Native CMake / pkg-config (C11 &amp; Clang C23)
+cmake -B build -DGSAP_C_ENABLE_C23=ON &amp;&amp; cmake --build build
+clang -std=c23 app.c $(pkg-config --cflags --libs gsap-c) -o app
 
-# Runnable Node.js Examples
-node examples/01-basic-tweens-and-eases.mjs
-node examples/02-timeline-choreography.mjs
-node examples/03-bulk-soa-2d-stagger.mjs
-node examples/04-morphsvg-and-motionpath.mjs
-node examples/05-scrolltrigger-and-text.mjs</code></pre>
+# Zero-Node.js Build, Sanitizers &amp; Full 8/8 Formal Gate
+make all &amp;&amp; make test-c23 &amp;&amp; make asan
+./scripts/formal-gate.sh
+BENCH_RUNS=20 node bench/bench_suite.mjs
+python3 bench/browser_bench.py</code></pre>
         </div>
       </section>
 
       <footer>
-        <span>GSAP-C &middot; Clean-room C11 + WebAssembly SIMD128 &middot; MIT License</span>
+        <span>GSAP-C v2.0.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
         <span>
           <a href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
           &middot;
-          <a href="https://github.com/olgunozoktas/gsap-c/tree/main/examples" target="_blank" rel="noopener noreferrer">Examples</a>
+          <a href="./examples/migration-dashboard.html">Migration Dashboard</a>
+          &middot;
+          <a href="https://github.com/olgunozoktas/gsap-c/blob/main/docs/COMPATIBILITY.md" target="_blank" rel="noopener noreferrer">Compatibility</a>
           &middot;
           <a href="https://github.com/olgunozoktas/gsap-c/blob/showcase-video/gsap_c_showcase_tr.mp4" target="_blank" rel="noopener noreferrer">Showcase Video</a>
         </span>

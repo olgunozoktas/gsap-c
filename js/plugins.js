@@ -209,12 +209,14 @@ export function createUtils(gsap) {
             const fn = () => min[(Math.random() * min.length) | 0];
             return max === true ? fn : fn();
         }
+        const isFnOnly = typeof snapInc === "boolean";
+        const effSnap = isFnOnly ? 0 : snapInc;
+        const wantFn = returnFunction === true || (isFnOnly && snapInc === true);
         const gen = () => {
             const r = min + Math.random() * (max - min);
-            return snapInc ? snap(snapInc, r) : r;
+            return effSnap ? snap(effSnap, r) : r;
         };
-        if (returnFunction === true || snapInc === true) return gen;
-        return gen();
+        return wantFn ? gen : gen();
     };
 
     const shuffle = (arr) => {

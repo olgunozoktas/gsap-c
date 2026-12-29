@@ -1,0 +1,4 @@
+gcc -std=c11 -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer -Wall -Wextra -Werror -Iinclude src/gsap_verified.c src/gsap_math.c src/gsap_ease.c src/gsap_plugins.c src/gsap_morphsvg.c src/gsap_scrolltrigger.c src/gsap_extended.c src/gsap_core.c tests/test_core.c -lm -o tests/test_core_asan
+./tests/test_core_asan
+ALL 198 NATIVE C11 TESTS PASSED!
+rm -f tests/test_core_asan

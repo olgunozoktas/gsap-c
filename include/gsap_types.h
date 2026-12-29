@@ -112,22 +112,38 @@ typedef enum {
     GSAP_EASE_CUSTOM_BASE         = 64
 } gsap_ease_t;
 
+/* Portable C11/C23 16-byte alignment specifier */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
+#define GSAP_ALIGN16 alignas(16)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define GSAP_ALIGN16 _Alignas(16)
+#elif defined(__GNUC__) || defined(__clang__)
+#define GSAP_ALIGN16 __attribute__((aligned(16)))
+#else
+#define GSAP_ALIGN16
+#endif
+
 /* Callback event bitflags */
 enum {
-    GSAP_CB_START    = (1u << 0),
-    GSAP_CB_UPDATE   = (1u << 1),
-    GSAP_CB_REPEAT   = (1u << 2),
-    GSAP_CB_COMPLETE = (1u << 3)
+    GSAP_CB_START            = (1u << 0),
+    GSAP_CB_UPDATE           = (1u << 1),
+    GSAP_CB_REPEAT           = (1u << 2),
+    GSAP_CB_COMPLETE         = (1u << 3),
+    GSAP_CB_REVERSE_COMPLETE = (1u << 4)
 };
 
-/* Event types emitted to zero-copy JS event buffer */
+/* Event types emitted to zero-copy JS event buffer (upper bit GSAP_EV_TL_BIT tags timeline events) */
+#define GSAP_EV_TL_BIT (1u << 16)
+#define GSAP_EV_TYPE_MASK 0xFFFFu
+
 typedef enum {
-    GSAP_EV_NONE     = 0,
-    GSAP_EV_START    = 1,
-    GSAP_EV_UPDATE   = 2,
-    GSAP_EV_REPEAT   = 3,
-    GSAP_EV_COMPLETE = 4,
-    GSAP_EV_CALL     = 5
+    GSAP_EV_NONE             = 0,
+    GSAP_EV_START            = 1,
+    GSAP_EV_UPDATE           = 2,
+    GSAP_EV_REPEAT           = 3,
+    GSAP_EV_COMPLETE         = 4,
+    GSAP_EV_CALL             = 5,
+    GSAP_EV_REVERSE_COMPLETE = 6
 } gsap_event_type_t;
 
 typedef struct {

@@ -1,0 +1,67 @@
+=====================================================================================
+  GSAP-C FAIR FULL-SUITE BENCHMARK: Official GSAP 3.15.1 vs Scalar vs SIMD128 WASM
+  Node.js v22.23.5 | x64 | gsap.wasm=83.1KB | gsap-simd.wasm=83.4KB (-flto)
+=====================================================================================
+
+--- MEASURED BENCHMARK RESULTS (POST-WARMUP, FULL-ARRAY PARITY VERIFIED) ---
+
+[Bulk SoA 1,000 targets x 120f | ease=power2.out]
+  Official GSAP 3.15.1 : create=    0.19 ms | tick=   20.28 ms | total=   20.47 ms (0.169 ms/f)
+  GSAP-C Scalar WASM   : create=    0.09 ms | tick=    0.39 ms | total=    0.48 ms (0.003 ms/f)  --> TICK 51.51x faster, TOTAL 42.41x faster
+  GSAP-C SIMD128 WASM  : create=    0.15 ms | tick=    0.26 ms | total=    0.41 ms (0.002 ms/f)  --> TICK 78.90x faster, TOTAL 50.49x faster
+  Full-Array Parity    : midRelErr=1.51e-16 | endRelErr=0.00e+0 (all 1,000 targets verified)
+
+[Bulk SoA 10,000 targets x 120f | ease=power2.out]
+  Official GSAP 3.15.1 : create=    6.30 ms | tick=  190.76 ms | total=  197.06 ms (1.590 ms/f)
+  GSAP-C Scalar WASM   : create=    0.20 ms | tick=    3.12 ms | total=    3.32 ms (0.026 ms/f)  --> TICK 61.05x faster, TOTAL 59.34x faster
+  GSAP-C SIMD128 WASM  : create=    0.39 ms | tick=    1.70 ms | total=    2.09 ms (0.014 ms/f)  --> TICK 111.96x faster, TOTAL 94.16x faster
+  Full-Array Parity    : midRelErr=1.21e-16 | endRelErr=0.00e+0 (all 10,000 targets verified)
+
+[Bulk SoA 50,000 targets x 120f | ease=power2.out]
+  Official GSAP 3.15.1 : create=    8.92 ms | tick=  705.96 ms | total=  714.88 ms (5.883 ms/f)
+  GSAP-C Scalar WASM   : create=    0.55 ms | tick=   14.61 ms | total=   15.16 ms (0.122 ms/f)  --> TICK 48.30x faster, TOTAL 47.15x faster
+  GSAP-C SIMD128 WASM  : create=    0.55 ms | tick=   14.59 ms | total=   15.14 ms (0.122 ms/f)  --> TICK 48.38x faster, TOTAL 47.22x faster
+  Full-Array Parity    : midRelErr=1.93e-16 | endRelErr=0.00e+0 (all 50,000 targets verified)
+
+[Bulk SoA 50,000 targets x 120f | ease=elastic.out]
+  Official GSAP 3.15.1 : create=    6.82 ms | tick=  761.81 ms | total=  768.62 ms (6.348 ms/f)
+  GSAP-C Scalar WASM   : create=    0.61 ms | tick=   14.82 ms | total=   15.43 ms (0.124 ms/f)  --> TICK 51.39x faster, TOTAL 49.82x faster
+  GSAP-C SIMD128 WASM  : create=    0.64 ms | tick=   16.64 ms | total=   17.28 ms (0.139 ms/f)  --> TICK 45.79x faster, TOTAL 44.48x faster
+  Full-Array Parity    : midRelErr=1.67e-16 | endRelErr=0.00e+0 (all 50,000 targets verified)
+
+[Drop-In JS Object Sync gsap.to(arr) (10,000 plain JS objs x 120f | power2.out)]
+  Official GSAP 3.15.1 : create=    0.88 ms | tick=  168.47 ms | total=  169.35 ms
+  GSAP-C SIMD128+Sync  : create=   12.81 ms | tick=   77.08 ms | total=   89.89 ms  --> TOTAL 1.88x faster (TICK 2.19x faster)
+  Full-Array Parity    : relErr=0.00e+0
+
+[Mock DOM Batcher (5,000 DOM elements x 60f | translate3d+rotate+opacity)]
+  Official GSAP + DOM  : create=    1.59 ms | tick+flush=  114.18 ms | total=  115.77 ms
+  GSAP-C DOMBatcher    : create=    1.87 ms | tick+flush=   36.22 ms | total=   38.09 ms  --> TOTAL 3.04x faster (FLUSH 3.15x faster)
+  DOM Output Check     : GSAP="translate3d(500px,300px,0px) rotate(180deg)" | GSAP-C="translate3d(500px,300px,0px) rotate(180deg)"
+
+[2D Grid Stagger 100x200 (20,000 targets) x 120f | elastic.out | from:"center"]
+  Official GSAP 3.15.1 : create= 2007.51 ms | tick=  513.79 ms | total= 2521.30 ms
+  GSAP-C SIMD128 Stg   : create=    0.90 ms | tick=   83.72 ms | total=   84.63 ms  --> TOTAL 29.79x faster (TICK 6.14x faster)
+  Mid-Frame Checksum   : GSAP=16320004.4 | GSAP-C=16320004.4 (relErr=1.60e-9)
+
+[Physics2D Plugin (10,000/10,000 particles x 120f | gravity+30Hz friction)]
+  JS Hand-Tuned Loop   : tick=   24.43 ms (0.204 ms/f)
+  GSAP-C SIMD128 WASM  : create=    4.41 ms | tick=   49.15 ms (0.410 ms/f)
+  All-Particle Parity  : relErr=0.00e+0 (end[N-1]=(172.1,398.3))
+
+[MorphSVG 32-Segment Cubic Bezier (100,000 evals + 10,000 toPathString)]
+  Eval JS Float64      :    58.95 ms
+  Eval Scalar WASM     :    16.28 ms  --> 3.62x faster
+  Eval SIMD128 WASM    :     9.66 ms  --> 6.10x faster (1.69x faster vs Scalar)
+  toPathString JS      :   243.06 ms (chars=12860000)
+  toPathString WASM    :    34.58 ms (chars=12856800)  --> 7.03x faster
+
+[ScrollTrigger (250 active smooth-scrub+pin triggers x 1,000 scroll frames)]
+  WASM Core Direct     :    11.14 ms (0.0111 ms/frame, grp.x[0]=500.0)
+  JS Adapter Full E2E  :    27.10 ms (0.0271 ms/frame)
+
+[Extended C/WASM Plugins Throughput (acc=85.8)]
+  DrawSVG (200k range solves)                   :     5.45 ms
+  Inertia (50k pooled bounded+snapped plans)    :     3.53 ms
+  CustomBounce + CustomWiggle + ExpoScale (600k):    19.44 ms
+

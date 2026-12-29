@@ -1,0 +1,10 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=@CMAKE_INSTALL_FULL_LIBDIR@
+includedir=@CMAKE_INSTALL_FULL_INCLUDEDIR@/gsap-c
+
+Name: gsap-c
+Description: Formally verified C11/C23 animation engine and renderer-independent native UI host adapter
+Version: 2.0.0
+Libs: -L${libdir} -lgsap -lm
+Cflags: -I${includedir}

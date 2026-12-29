@@ -1,0 +1,15 @@
+  DOM compositor    1 els | GSAP P95=0.005ms P99=0.300ms (F1=0.30, tot=0.54ms) | GSAP-C P95=0.005ms P99=0.070ms (F1=0.06, tot=0.25ms) | total=2.14x | PASS
+  DOM compositor   10 els | GSAP P95=0.020ms P99=0.545ms (F1=0.49, tot=1.46ms) | GSAP-C P95=0.015ms P99=0.040ms (F1=0.03, tot=0.54ms) | total=2.70x | PASS
+  DOM compositor  100 els | GSAP P95=0.225ms P99=2.625ms (F1=2.56, tot=9.08ms) | GSAP-C P95=0.165ms P99=0.165ms (F1=0.09, tot=5.91ms) | total=1.54x | PASS
+  DOM compositor 1000 els | GSAP P95=1.870ms P99=32.355ms (F1=32.36, tot=104.80ms) | GSAP-C P95=0.780ms P99=1.275ms (F1=0.64, tot=37.41ms) | total=2.80x | PASS
+  DOM staggered     1 els | GSAP P95=0.010ms P99=0.365ms (F1=0.36, tot=0.54ms) | GSAP-C P95=0.020ms P99=0.055ms (F1=0.05, tot=0.32ms) | total=1.71x | PASS
+  DOM staggered    10 els | GSAP P95=0.110ms P99=0.275ms (F1=0.28, tot=1.89ms) | GSAP-C P95=0.025ms P99=0.050ms (F1=0.03, tot=0.59ms) | total=3.21x | PASS
+  DOM staggered   100 els | GSAP P95=0.595ms P99=1.430ms (F1=1.25, tot=16.18ms) | GSAP-C P95=0.145ms P99=0.190ms (F1=0.04, tot=3.62ms) | total=4.46x | PASS
+  DOM staggered  1000 els | GSAP P95=4.800ms P99=6.100ms (F1=4.95, tot=143.62ms) | GSAP-C P95=1.075ms P99=3.720ms (F1=0.12, tot=38.44ms) | total=3.74x | PASS
+  DOM layout        1 els | GSAP P95=0.005ms P99=0.225ms (F1=0.22, tot=0.34ms) | GSAP-C P95=0.010ms P99=0.035ms (F1=0.04, tot=0.21ms) | total=1.64x | PASS
+  DOM layout       10 els | GSAP P95=0.010ms P99=0.305ms (F1=0.30, tot=0.64ms) | GSAP-C P95=0.010ms P99=0.025ms (F1=0.02, tot=0.31ms) | total=2.06x | PASS
+  DOM layout      100 els | GSAP P95=0.065ms P99=1.390ms (F1=1.39, tot=4.07ms) | GSAP-C P95=0.055ms P99=0.070ms (F1=0.05, tot=2.18ms) | total=1.87x | PASS
+  DOM layout     1000 els | GSAP P95=0.485ms P99=11.710ms (F1=11.71, tot=31.87ms) | GSAP-C P95=0.345ms P99=0.445ms (F1=0.36, tot=18.95ms) | total=1.68x | PASS
+
+Migration dashboard smoke: C='GSAP-C (SIMD128 WASM)' | Off='Official GSAP 3.15.1 (local ref/)' | errs=0
+Saved real Chromium benchmark to /home/antigravity/gsap-c/reports/browser_bench.json

@@ -1,0 +1,27 @@
+# GSAP-C Optimization Experiments Log (Sections 5 & 9)
+
+All experiments were measured on Linux x86_64 (4× Intel Xeon Platinum 8581C @ 2.10 GHz, Node.js `v22.23.5`, Clang 18.1.3 `--target=wasm32 -O3 -flto`, GCC 13.3.0 `-O3`) using `BENCH_RUNS=20` paired alternating runs (`reports/bench_final.json`) and verified by `bench/oracle.mjs` (strict per-target/per-channel `abs(a-b) <= atol + rtol * max(|a|,|b|)`). Both **uniform** and **heterogeneous** workloads are reported side by side.
+
+## Retained Wins
+
+| ID | Hypothesis | Before (Baseline P50) | After (Final P50, Post-Hardening) | Speedup / Reduction | Parity & Safety | Decision |
+|---|---|---|---|---|---|---|
+| **P0-1a** | Bulk JS registration (`js/gsap-wasm.js`): read only animated channels on 10k objects + single pass + transition-only `wasm_set_track_dirty` | `create = 12.81 ms` (10k) | `create = 2.48–2.54 ms` | **~5.0× faster create** | 698/698 WASM + 15/15 audit PASS | **RETAIN** |
+| **P0-1b** | `_syncDirty` (`js/gsap-wasm.js`): specialized common-mask fast paths + `_numBox` tagged HeapNumber reuse + reentrancy-safe dirty snapshot + `_viewGen` zero-cost memory-grow check | Uniform 10k JS Sync = `54.86 ms` (`2.39×` vs GSAP) | **Uniform:** **`22.57 ms`** (**`5.84×`** total / **`6.87×`** tick vs GSAP `131.79 ms`)<br>**Heterogeneous:** **`95.52 ms`** (**`1.58×`** total / **`1.62×`** tick vs GSAP `151.25 ms`) | **2.43× faster** vs baseline (-58.9%) while adding full reentrancy & `memory.grow` safety | 698/698 WASM + 15/15 audit + Oracle PASS | **RETAIN** |
+| **P0-2** | `DOMBatcher.flush` (`js/dom-batcher.js`): finite-safe `r4` + single-entry per-flush format cache + dense snapshotted dirty masks (still writing every dirty element's `style.transform`/`opacity`) | Uniform 5k Mock DOM = `35.05 ms` (`1.99×` vs GSAP) | **Uniform Mock 5k:** **`8.36 ms`** (**`7.33×`** vs GSAP `61.31 ms`)<br>**Hetero Mock 5k:** **`108.85 ms`** (**`2.05×`** vs GSAP `222.69 ms`)<br>**Real Chrome 1k:** uniform P95 **`-58.3%`** (`2.80×`), staggered P95 **`-77.6%`** (`3.74×`), layout P95 **`-28.9%`** (`1.68×`) | **4.19× faster** on uniform mock DOM; **2.05×–3.74×** even on 100% unique heterogeneous DOM | 100% element parity PASS in Headless Chrome | **RETAIN** |
+| **P0-3** | `step_bulk_batches` (`src/gsap_core.c`): exact bitwise uniform-start detection eliminates `bulk_starts` DRAM reads (50% bandwidth cut) + 4×-unrolled `wasm_v128_store`; L1-tiled 512-target path for heterogeneous starts | Uniform 50k SIMD = `14.95 ms` (slower than Scalar `14.56 ms`) | **Uniform 50k:** SIMD **`6.59 ms`** (`power2.out`, `107.3×` vs GSAP, `2.21×` vs JS-TA loop `14.55 ms`; idiomatic `Float64Array.fill()` is `5.54 ms`)<br>**Hetero 50k:** Scalar **`14.35 ms`** / SIMD `18.08 ms` (**`2.80×`** vs hetero JS-TA loop `40.17 ms`, **`47.1×`** vs GSAP) | **2.27× faster** uniform SIMD (-55.9%); **2.80×** vs hetero JS-TA | `maxRelErr <= 3.25e-7` PASS | **RETAIN** |
+| **P0-4** | `step_bulk_batches` staggered path (`src/gsap_core.c`): finished-target skip via `(prev_raw - d_j) >= 0` + endpoint fast-path (excluding non-monotonic eases) + dedicated strict-aliasing-clean 4096-entry IEEE-754 bit-keyed ease cache | `100×200 Stagger = 80.81 ms` (`33.8×` vs GSAP) | **`36.35 ms`** (**`75.99×`** vs GSAP `2,762.58 ms`) | **2.22× faster** (-55.0%) | Strict per-target Oracle PASS | **RETAIN** |
+| **P0-5** | `fmt_fixed2` (`src/gsap_morphsvg.c`): 200-byte 2-digit ASCII LUT (`DIGITS2`) + fixed small-`cap` guard; fixed benchmark engine isolation (`gScroll` separated from `gSimd`) | MorphSVG 10k ASCII P95 = `34.49 ms` | **`P50 = 24.15 ms`**, `P95 = 26.95 ms` (verified non-empty SVG output on all 10k calls); 100k SIMD eval **`16.42 ms`** vs Scalar `23.01 ms` (`1.40×`) | ~22% P95 reduction + fixed benchmark bug | Exact ASCII match PASS | **RETAIN** |
+
+## Diagnosed / Rejected / Deferred Experiments (Honest Record)
+
+1. **Rejected — Plain JS `let vx = c0[dl[0]]` without `_numBox` (P0-1 intermediate):**
+   - *Result:* No gain (`50.09 ms`, 5 Scavenge GCs still fired) because V8 TurboFan kept `vx` unboxed and re-boxed on every `Tagged` property store. Replaced with `_numBox` (`PACKED_ELEMENTS` array holding tagged pointers).
+2. **Diagnosed & Fixed — `this._memory.buffer !== memBuf` C++ getter inside `_syncDirty` hot loop:**
+   - *Result:* Checking `WebAssembly.Memory.prototype.buffer` 1.2M times per 10k sync regressed 10k uniform JS sync from `17–22 ms` to `40.75 ms`. Replaced with a JS Smi `_viewGen` counter incremented in `_refreshMemoryViews()`, restoring 10k uniform JS sync to **`22.57 ms`** (`5.84×`) and 10k hetero to **`95.52 ms`** (`1.58×`) with zero loss of `memory.grow` or reentrancy safety.
+3. **Diagnosed — Heterogeneous 50k Bulk SoA & Idiomatic `Float64Array.fill()`:**
+   - For **pure uniform fill** with zero scheduling/lifecycle features, V8's native C++ `Float64Array.fill()` (`5.54 ms`) edges out WASM SIMD128 (`6.59 ms`).
+   - For **heterogeneous 50k** (`50,000` unique start values), WASM Scalar (`14.35 ms`) actually beats WASM SIMD128 (`18.08 ms`) on V8 Liftoff/TurboFan due to unaligned SIMD load overhead, while BOTH beat a heterogeneous JS `Float64Array` loop (`40.17 ms`) by **`2.22×–2.80×`** and Official GSAP JS objects by **`47.1×`**.
+4. **Not Promoted (P1/P2 Backends — Section 5):**
+   - **Binaryen `wasm-opt`**: Not installed in this zero-dependency VM; Clang 18 `-O3 -flto` already produces `32.7 KB` gzipped SIMD128 WASM with `0.68 ms` cold compile.
+   - **WAAPI / OffscreenCanvas / WebGPU / Relaxed SIMD / Multi-Memory**: Deferred and NOT claimed as shipped.

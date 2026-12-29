@@ -589,8 +589,15 @@ uint32_t gsap_morph_eval(gsap_morph_registry_t *reg, uint32_t morph_id, double r
     return mp->seg_count;
 }
 
-/* Fast fixed-point hundredths decimal writer (zero printf/libc dependency) */
-static uint32_t fmt_fixed2(char *dst, uint32_t cap, double v) {
+static const char DIGITS2[201] =
+    "0001020304050607080910111213141516171819"
+    "2021222324252627282930313233343536373839"
+    "4041424344454647484950515253545556575859"
+    "6061626364656667686970717273747576777879"
+    "8081828384858687888990919293949596979899";
+
+/* Fast fixed-point hundredths decimal writer (zero printf/libc dependency, 2-digit LUT) */
+static inline uint32_t fmt_fixed2(char *dst, uint32_t cap, double v) {
     if (!gsap_is_finite(v)) v = 0.0;
     if (v > 1e12) v = 1e12;
     if (v < -1e12) v = -1e12;
@@ -603,25 +610,55 @@ static uint32_t fmt_fixed2(char *dst, uint32_t cap, double v) {
     if (hundredths == 0) neg = 0;
     if (neg && pos < cap) dst[pos++] = '-';
 
-    int64_t whole = hundredths / 100;
-    int64_t frac = hundredths % 100;
+    uint64_t u = (uint64_t)hundredths;
+    uint64_t whole = u / 100u;
+    uint32_t frac = (uint32_t)(u - whole * 100u);
 
-    char tmp[24];
-    int tlen = 0;
-    if (whole == 0) {
-        tmp[tlen++] = '0';
-    } else {
-        while (whole > 0 && tlen < 20) {
-            tmp[tlen++] = (char)('0' + (whole % 10));
-            whole /= 10;
+    if (whole < 100u) {
+        if (whole < 10u) {
+            if (pos < cap) dst[pos++] = (char)('0' + whole);
+        } else {
+            uint32_t i2 = (uint32_t)whole * 2u;
+            if (pos < cap) dst[pos++] = DIGITS2[i2];
+            if (pos < cap) dst[pos++] = DIGITS2[i2 + 1u];
         }
+    } else if (whole < 10000u && pos + 4u <= cap) {
+        uint32_t hi = (uint32_t)(whole / 100u);
+        uint32_t lo = (uint32_t)(whole - (uint64_t)hi * 100u);
+        if (hi < 10u) {
+            dst[pos++] = (char)('0' + hi);
+        } else {
+            uint32_t h2 = hi * 2u;
+            dst[pos++] = DIGITS2[h2];
+            dst[pos++] = DIGITS2[h2 + 1u];
+        }
+        uint32_t l2 = lo * 2u;
+        dst[pos++] = DIGITS2[l2];
+        dst[pos++] = DIGITS2[l2 + 1u];
+    } else {
+        char tmp[24];
+        int tlen = 0;
+        while (whole >= 100u && tlen < 18) {
+            uint32_t rem = (uint32_t)(whole % 100u) * 2u;
+            whole /= 100u;
+            tmp[tlen++] = DIGITS2[rem + 1u];
+            tmp[tlen++] = DIGITS2[rem];
+        }
+        if (whole >= 10u) {
+            uint32_t rem = (uint32_t)whole * 2u;
+            tmp[tlen++] = DIGITS2[rem + 1u];
+            tmp[tlen++] = DIGITS2[rem];
+        } else {
+            tmp[tlen++] = (char)('0' + whole);
+        }
+        while (tlen > 0 && pos < cap) dst[pos++] = tmp[--tlen];
     }
-    while (tlen > 0 && pos < cap) dst[pos++] = tmp[--tlen];
 
     if (pos + 3u <= cap) {
+        uint32_t f2 = frac * 2u;
         dst[pos++] = '.';
-        dst[pos++] = (char)('0' + (frac / 10));
-        dst[pos++] = (char)('0' + (frac % 10));
+        dst[pos++] = DIGITS2[f2];
+        dst[pos++] = DIGITS2[f2 + 1u];
     }
     return pos;
 }

@@ -12,24 +12,30 @@
 #define GSAP_NO_SLOT           0xFFFFFFFFu
 #define GSAP_MAX_BULK_BATCHES  64u
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Tween internal flags */
 enum {
-    GSAP_TW_FLAG_INITED           = (1u << 0),
-    GSAP_TW_FLAG_YOYO             = (1u << 1),
-    GSAP_TW_FLAG_REVERSED         = (1u << 2),
-    GSAP_TW_FLAG_FROM             = (1u << 3),
-    GSAP_TW_FLAG_FROM_TO          = (1u << 4),
-    GSAP_TW_FLAG_AUTO_ROTATE      = (1u << 5),
-    GSAP_TW_FLAG_HAS_SNAP         = (1u << 6),
-    GSAP_TW_FLAG_COMPLETED_EV     = (1u << 7),
-    GSAP_TW_FLAG_STARTED_EV       = (1u << 8),
-    GSAP_TW_FLAG_DELAYED_CALL     = (1u << 9),
-    GSAP_TW_FLAG_COMMITTED        = (1u << 10),
-    GSAP_TW_FLAG_AUTO_FREE        = (1u << 11),
-    GSAP_TW_FLAG_LINKED_TARGET    = (1u << 12),
-    GSAP_TW_FLAG_IMMEDIATE_RENDER = (1u << 13),
-    GSAP_TW_FLAG_START_PAUSED     = (1u << 14),
-    GSAP_TW_FLAG_RENDERED         = (1u << 15)
+    GSAP_TW_FLAG_INITED              = (1u << 0),
+    GSAP_TW_FLAG_YOYO                = (1u << 1),
+    GSAP_TW_FLAG_REVERSED            = (1u << 2),
+    GSAP_TW_FLAG_FROM                = (1u << 3),
+    GSAP_TW_FLAG_FROM_TO             = (1u << 4),
+    GSAP_TW_FLAG_AUTO_ROTATE         = (1u << 5),
+    GSAP_TW_FLAG_HAS_SNAP            = (1u << 6),
+    GSAP_TW_FLAG_COMPLETED_EV        = (1u << 7),
+    GSAP_TW_FLAG_STARTED_EV          = (1u << 8),
+    GSAP_TW_FLAG_DELAYED_CALL        = (1u << 9),
+    GSAP_TW_FLAG_COMMITTED           = (1u << 10),
+    GSAP_TW_FLAG_AUTO_FREE           = (1u << 11),
+    GSAP_TW_FLAG_LINKED_TARGET       = (1u << 12),
+    GSAP_TW_FLAG_IMMEDIATE_RENDER    = (1u << 13),
+    GSAP_TW_FLAG_START_PAUSED        = (1u << 14),
+    GSAP_TW_FLAG_RENDERED            = (1u << 15),
+    GSAP_TW_FLAG_NO_IMMEDIATE_RENDER = (1u << 16),
+    GSAP_TW_FLAG_OVERWRITE_DONE      = (1u << 17)
 };
 
 typedef struct {
@@ -123,11 +129,13 @@ typedef struct {
     uint8_t  has_stagger;
     uint8_t  has_kills;
     uint16_t prop_mask;
+    uint16_t uniform_mask;
     uint32_t first_target;
     uint32_t count;
     uint32_t active_targets;
     uint32_t prop_ids[GSAP_PROP_COUNT];
     double   to_vals[GSAP_PROP_COUNT];
+    double   uniform_starts[GSAP_PROP_COUNT];
     uint32_t data_offset;   /* offset in bulk_starts */
     uint32_t delay_offset;  /* offset in bulk_starts for staggered delays */
     uint32_t kill_offset;   /* offset in bulk_kill_masks */
@@ -137,6 +145,7 @@ typedef struct {
     double   start_time;
     double   duration;
     double   max_delay;
+    double   prev_raw;
     int32_t  repeat;
 } gsap_bulk_batch_t;
 
@@ -205,7 +214,11 @@ typedef struct gsap_engine_s {
     gsap_scroll_registry_t     scrolls;
 
     /* Scratch buffer for bulk stagger delays */
-    double *stagger_scratch;
+    double   *stagger_scratch;
+    /* Dedicated strict-aliasing-clean ease cache for staggered bulk batches */
+    uint64_t *ease_cache_keys;
+    double   *ease_cache_vals;
+    uint32_t  ease_cache_cap;
 } gsap_engine_t;
 
 /* Sizing & Lifecycle */
@@ -317,6 +330,7 @@ gsap_handle_t gsap_delayed_call(gsap_engine_t *e, double delay);
 
 /* Tween Controls */
 int    gsap_tween_is_valid(const gsap_engine_t *e, gsap_handle_t h);
+int    gsap_tween_is_active(const gsap_engine_t *e, gsap_handle_t h);
 void   gsap_tween_play(gsap_engine_t *e, gsap_handle_t h);
 void   gsap_tween_pause(gsap_engine_t *e, gsap_handle_t h);
 void   gsap_tween_resume(gsap_engine_t *e, gsap_handle_t h);
@@ -347,6 +361,7 @@ double gsap_timeline_get_label(const gsap_engine_t *e, gsap_handle_t tl_h, const
 double gsap_timeline_duration(const gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_play(gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_pause(gsap_engine_t *e, gsap_handle_t tl_h);
+void   gsap_timeline_resume(gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_reverse(gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_restart(gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_seek(gsap_engine_t *e, gsap_handle_t tl_h, double time_sec);
@@ -373,5 +388,9 @@ void          gsap_clear_frame_buffers(gsap_engine_t *e);
 /* Compute 2D or 3D matrix for target directly into engine scratch or caller buffer */
 void gsap_target_matrix2d(const gsap_engine_t *e, uint32_t target_id, double out6[6]);
 void gsap_target_matrix3d(const gsap_engine_t *e, uint32_t target_id, double out16[16]);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* GSAP_H */

@@ -274,6 +274,7 @@ GSAP_EXPORT uint32_t wasm_delayed_call(double delay) {
 }
 
 GSAP_EXPORT int    wasm_tween_is_valid(uint32_t h) { return gsap_tween_is_valid(g_engine, h); }
+GSAP_EXPORT int    wasm_tween_is_active(uint32_t h) { return gsap_tween_is_active(g_engine, h); }
 GSAP_EXPORT void   wasm_tween_play(uint32_t h) { gsap_tween_play(g_engine, h); }
 GSAP_EXPORT void   wasm_tween_pause(uint32_t h) { gsap_tween_pause(g_engine, h); }
 GSAP_EXPORT void   wasm_tween_resume(uint32_t h) { gsap_tween_resume(g_engine, h); }
@@ -310,6 +311,7 @@ GSAP_EXPORT double wasm_timeline_duration(uint32_t tl_h) {
 }
 GSAP_EXPORT void   wasm_timeline_play(uint32_t tl_h) { gsap_timeline_play(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_pause(uint32_t tl_h) { gsap_timeline_pause(g_engine, tl_h); }
+GSAP_EXPORT void   wasm_timeline_resume(uint32_t tl_h) { gsap_timeline_resume(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_reverse(uint32_t tl_h) { gsap_timeline_reverse(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_restart(uint32_t tl_h) { gsap_timeline_restart(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_seek(uint32_t tl_h, double t) { gsap_timeline_seek(g_engine, tl_h, t); }

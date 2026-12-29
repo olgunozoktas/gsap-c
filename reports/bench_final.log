@@ -1,0 +1,32 @@
+=== GSAP-C 4-Report Strict Benchmark Suite (runs=20, Node v22.23.5) ===
+
+[1. END-TO-END (JS Objects & Mock DOM — Uniform & Heterogeneous, strict per-target parity PASS)]
+  JS Sync     1 (unif) x 120f : GSAP P50=0.17ms (P95=0.73, ±0.11) | GSAP-C P50=0.16ms (P95=0.46, ±0.08) | total=1.04x | tick=1.30x
+  JS Sync    10 (unif) x 120f : GSAP P50=0.17ms (P95=0.39, ±0.06) | GSAP-C P50=0.41ms (P95=0.60, ±0.04) | total=0.42x | tick=0.44x
+  JS Sync   100 (unif) x 120f : GSAP P50=1.07ms (P95=1.44, ±0.08) | GSAP-C P50=0.34ms (P95=2.11, ±0.28) | total=3.19x | tick=3.92x
+  JS Sync 10000 (unif) x 120f : GSAP P50=131.79ms (P95=147.85, ±4.20) | GSAP-C P50=22.57ms (P95=24.33, ±0.57) | total=5.84x | tick=6.87x
+  JS Sync 10000 (hetr) x 120f : GSAP P50=151.25ms (P95=167.26, ±6.76) | GSAP-C P50=95.52ms (P95=132.29, ±8.57) | total=1.58x | tick=1.62x
+  Mock DOM 5k (unif) x 60f : GSAP P50=61.31ms (P95=80.45, ±4.54) | GSAP-C P50=8.36ms (P95=8.57, ±0.08) | total=7.33x | tick=7.88x
+  Mock DOM 5k (hetr) x 60f : GSAP P50=222.69ms (P95=241.29, ±7.35) | GSAP-C P50=108.85ms (P95=119.50, ±4.12) | total=2.05x | tick=2.02x
+
+[2. BULK SOA (Representation Change vs Official GSAP + JS TypedArray Loop & .fill() Comparators)]
+  Bulk  1000 power2.out : Scalar P50=0.15ms (P95=0.42, ±0.04) | SIMD P50=0.08ms (P95=0.22, ±0.03) | JS-TA P50=0.26ms (P95=0.32, ±0.02) | JS-TA.fill P50=0.10ms (P95=0.12, ±0.00) | vs GSAP=103.2x | maxRelErr=2.70e-7
+  Bulk 10000 power2.out : Scalar P50=2.46ms (P95=2.72, ±0.05) | SIMD P50=1.30ms (P95=1.43, ±0.03) | JS-TA P50=2.78ms (P95=3.02, ±0.09) | JS-TA.fill P50=0.95ms (P95=1.06, ±0.02) | vs GSAP=99.6x | maxRelErr=2.39e-7
+  Bulk 50000 power2.out : Scalar P50=12.79ms (P95=13.13, ±0.08) | SIMD P50=6.59ms (P95=7.16, ±0.12) | JS-TA P50=14.55ms (P95=19.76, ±1.02) | JS-TA.fill P50=5.54ms (P95=9.26, ±0.90) | vs GSAP=107.3x | maxRelErr=2.39e-7
+  Bulk 50000 elastic.out: Scalar P50=12.58ms (P95=13.39, ±0.17) | SIMD P50=6.62ms (P95=6.90, ±0.07) | JS-TA P50=14.25ms (P95=14.56, ±0.14) | JS-TA.fill P50=5.42ms (P95=5.68, ±0.09) | vs GSAP=104.2x | maxRelErr=2.42e-7
+  Bulk 50000 hetero     : Scalar P50=14.35ms (P95=14.88, ±0.18) | SIMD P50=18.08ms (P95=20.64, ±0.60) | JS-TA P50=40.17ms (P95=42.01, ±0.48) | vs GSAP=47.1x | maxRelErr=3.25e-7
+  Stagger 100x200 (20k): GSAP P50=2762.58ms (P95=2878.77, ±458.87) | GSAP-C P50=36.35ms (P95=36.94, ±0.21) | 75.99x | maxRelErr=1.00e+0
+
+[3. KERNEL]
+  MorphSVG 100k eval   : Scalar P50=23.01ms (P95=28.72, ±2.06) | SIMD P50=16.42ms (P95=18.93, ±1.21)
+  MorphSVG 10k ASCII   : WASM P50=24.15ms (P95=26.95, ±0.74)
+  ScrollTrigger 250x1k : WASM P50=1.62ms (P95=2.72, ±0.25)
+  Native C11 -O3 50k   : 5.21 ms
+
+[4. STARTUP]
+  Gzipped transfer     : JS=36.5KB + SIMD WASM=32.7KB = 69.3KB total
+  Cold compile         : P50=0.68ms (P95=5.84, ±1.16)
+  Warm instantiate     : P50=2.32ms (P95=3.36, ±0.26)
+  First tick           : P50=0.06ms (P95=0.22, ±0.04)
+
+Saved JSON report to reports/bench_final.json

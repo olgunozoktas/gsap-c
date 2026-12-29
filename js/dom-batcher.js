@@ -14,14 +14,13 @@ export const WIDTH_MASK     = 1 << 11;
 export const HEIGHT_MASK    = 1 << 12;
 export const COLOR_MASK     = (1 << 13) | (1 << 14) | (1 << 15);
 
-const r4 = (v) => Math.round(v * 1e4) * 1e-4;
+const r4 = (v) => (Number.isFinite(v) ? (Math.abs(v) > 1e12 ? Math.sign(v) * 1e12 : Math.round(v * 1e4) / 1e4) : 0);
 
 export class DOMBatcher {
     constructor(maxTargets) {
         this.maxTargets = maxTargets;
         this.elements = new Array(maxTargets);
         this.styles = new Array(maxTargets);
-        this.use3d = new Uint8Array(maxTargets);
         this.touchedMask = new Uint16Array(maxTargets);
         this.colorProp = new Uint8Array(maxTargets); // 0 = backgroundColor, 1 = color
         this.count = 0;
@@ -30,11 +29,11 @@ export class DOMBatcher {
         this._ch = null;
     }
 
-    register(tid, element, is3d = false) {
+    register(tid, element) {
+        if (!element || tid < 0 || tid >= this.maxTargets) return;
         if (!this.elements[tid]) this.count++;
         this.elements[tid] = element;
-        this.styles[tid] = element ? element.style : undefined;
-        this.use3d[tid] = is3d ? 1 : 0;
+        this.styles[tid] = element.style;
         this.touchedMask[tid] = 0;
         this.colorProp[tid] = 0;
     }
@@ -55,6 +54,12 @@ export class DOMBatcher {
     }
 
     _ensureCache(channels, maxTargets) {
+        if (!channels || !channels.buffer || channels.buffer.byteLength === 0) {
+            this._cachedChannels = null;
+            this._cachedBuf = null;
+            this._ch = null;
+            return null;
+        }
         if (this._cachedChannels === channels && this._cachedBuf === channels.buffer) {
             return this._ch;
         }
@@ -84,10 +89,11 @@ export class DOMBatcher {
     /**
      * Flush all dirty DOM elements in a single write-only pass (zero forced layout reads).
      */
-    flush(channels, maxTargets, dirtyList, dirtyMask, dirtyCount) {
+    flush(channels, maxTargets, dirtyList, dirtyMask, dirtyCount, isDenseMask = false) {
         if (this.count === 0 || dirtyCount === 0) return;
 
         const ch = this._ensureCache(channels, maxTargets);
+        if (!ch) return;
         const chX   = ch[0], chY   = ch[1], chZ   = ch[2];
         const chSX  = ch[3], chSY  = ch[4], chRot = ch[5];
         const chRX  = ch[6], chRY  = ch[7], chSkX = ch[8], chSkY = ch[9];
@@ -101,33 +107,58 @@ export class DOMBatcher {
         const safeMax = Math.min(1000000, Math.max(0, maxTargets | 0));
         const limit = boundedFlushCount(safeCount, safeMax);
 
+        let lastTfKind = -1;
+        let lastX = NaN, lastY = NaN, lastRot = NaN, lastSX = NaN, lastSY = NaN;
+        let lastTfStr = "";
+        let lastOp = NaN, lastOpStr = "";
+
         for (let i = 0; i < limit; i++) {
             const tid = dirtyList[i];
             const style = styles[tid];
             if (!style) continue;
 
-            const mask = dirtyMask[tid];
+            const mask = isDenseMask ? dirtyMask[i] : dirtyMask[tid];
 
             if (mask & TRANSFORM_MASK) {
                 const tfMask = (touched[tid] | mask) & TRANSFORM_MASK;
                 touched[tid] = tfMask;
 
                 if ((tfMask & 0x03C4) === 0) {
-                    // Ultra-fast 2D single-template paths for the 3 hottest combinations
+                    const x = chX[tid], y = chY[tid];
                     if (tfMask === 0x0003 || tfMask === 0x0001 || tfMask === 0x0002) {
-                        style.transform = `translate3d(${r4(chX[tid])}px,${r4(chY[tid])}px,0px)`;
+                        if (lastTfKind !== 1 || x !== lastX || y !== lastY) {
+                            lastTfKind = 1; lastX = x; lastY = y;
+                            lastTfStr = `translate3d(${r4(x)}px,${r4(y)}px,0px)`;
+                        }
+                        style.transform = lastTfStr;
                     } else if ((tfMask & 0x0018) === 0) {
-                        style.transform = `translate3d(${r4(chX[tid])}px,${r4(chY[tid])}px,0px) rotate(${r4(chRot[tid])}deg)`;
+                        const rot = chRot[tid];
+                        if (lastTfKind !== 2 || x !== lastX || y !== lastY || rot !== lastRot) {
+                            lastTfKind = 2; lastX = x; lastY = y; lastRot = rot;
+                            lastTfStr = `translate3d(${r4(x)}px,${r4(y)}px,0px) rotate(${r4(rot)}deg)`;
+                        }
+                        style.transform = lastTfStr;
                     } else if ((tfMask & 0x0020) === 0) {
-                        style.transform = `translate3d(${r4(chX[tid])}px,${r4(chY[tid])}px,0px) scale(${r4(chSX[tid])},${r4(chSY[tid])})`;
+                        const sx = chSX[tid], sy = chSY[tid];
+                        if (lastTfKind !== 3 || x !== lastX || y !== lastY || sx !== lastSX || sy !== lastSY) {
+                            lastTfKind = 3; lastX = x; lastY = y; lastSX = sx; lastSY = sy;
+                            lastTfStr = `translate3d(${r4(x)}px,${r4(y)}px,0px) scale(${r4(sx)},${r4(sy)})`;
+                        }
+                        style.transform = lastTfStr;
                     } else {
-                        style.transform = `translate3d(${r4(chX[tid])}px,${r4(chY[tid])}px,0px) rotate(${r4(chRot[tid])}deg) scale(${r4(chSX[tid])},${r4(chSY[tid])})`;
+                        const rot = chRot[tid], sx = chSX[tid], sy = chSY[tid];
+                        if (lastTfKind !== 4 || x !== lastX || y !== lastY || rot !== lastRot || sx !== lastSX || sy !== lastSY) {
+                            lastTfKind = 4; lastX = x; lastY = y; lastRot = rot; lastSX = sx; lastSY = sy;
+                            lastTfStr = `translate3d(${r4(x)}px,${r4(y)}px,0px) rotate(${r4(rot)}deg) scale(${r4(sx)},${r4(sy)})`;
+                        }
+                        style.transform = lastTfStr;
                     }
                 } else {
+                    // Rz * Ry * Rx order matches gsap_build_matrix3d & Official GSAP
                     let tf = `translate3d(${r4(chX[tid])}px,${r4(chY[tid])}px,${r4(chZ[tid])}px)`;
                     if (tfMask & 0x0020) tf += ` rotate(${r4(chRot[tid])}deg)`;
-                    if (tfMask & 0x0040) tf += ` rotateX(${r4(chRX[tid])}deg)`;
                     if (tfMask & 0x0080) tf += ` rotateY(${r4(chRY[tid])}deg)`;
+                    if (tfMask & 0x0040) tf += ` rotateX(${r4(chRX[tid])}deg)`;
                     if (tfMask & 0x0300) tf += ` skew(${r4(chSkX[tid])}deg,${r4(chSkY[tid])}deg)`;
                     if (tfMask & 0x0018) tf += ` scale(${r4(chSX[tid])},${r4(chSY[tid])})`;
                     style.transform = tf;
@@ -135,13 +166,18 @@ export class DOMBatcher {
             }
 
             if (mask & OPACITY_MASK) {
-                style.opacity = String(r4(chOp[tid]));
+                const op = chOp[tid];
+                if (op !== lastOp) {
+                    lastOp = op;
+                    lastOpStr = String(r4(op));
+                }
+                style.opacity = lastOpStr;
             }
             if (mask & WIDTH_MASK) {
-                style.width = `${r4(chW[tid])}px`;
+                style.width = `${Math.max(0, r4(chW[tid]))}px`;
             }
             if (mask & HEIGHT_MASK) {
-                style.height = `${r4(chH[tid])}px`;
+                style.height = `${Math.max(0, r4(chH[tid]))}px`;
             }
             if (mask & COLOR_MASK) {
                 const rawR = Number.isFinite(chR[tid]) ? Math.round(chR[tid]) : 0;

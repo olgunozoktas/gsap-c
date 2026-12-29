@@ -1,0 +1,21 @@
+=== GSAP-C Supply-Chain Security Gate (Zero Node.js) ===
+[1/5] Zero npm runtime/dev dependencies: OK
+[2/5] Zero external CDN scripts/styles/fonts in docs/: OK
+[3/5] Zero innerHTML / global eval / Function sinks in js/ & docs/: OK
+[4/5] Strict Content-Security-Policy in docs/index.html: OK
+[5/5] Prebuilt zero-runtime WASM binaries present (Scalar & SIMD128): OK
+ALL 5/5 SUPPLY-CHAIN SECURITY CHECKS PASSED (0 Node.js / 0 npm / 0 CDN)!
+Built GitHub Pages site bundle in _site:
+_site:
+total 148K
+-rw-r--r-- 1 antigravity antigravity  45K Dec 28 23:07 app.js
+drwxr-xr-x 2 antigravity antigravity 4.0K Dec 28 23:07 dist
+drwxr-xr-x 2 antigravity antigravity 4.0K Dec 28 23:07 examples
+-rw-r--r-- 1 antigravity antigravity  60K Dec 28 23:07 index.html
+drwxr-xr-x 2 antigravity antigravity 4.0K Dec 28 23:07 js
+-rw-r--r-- 1 antigravity antigravity  28K Dec 28 23:07 styles.css
+
+_site/dist:
+total 168K
+-rw-r--r-- 1 antigravity antigravity 84K Dec 28 23:07 gsap-simd.wasm
+-rw-r--r-- 1 antigravity antigravity 84K Dec 28 23:07 gsap.wasm

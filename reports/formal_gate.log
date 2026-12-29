@@ -1,0 +1,270 @@
+==================================================================
+  GSAP-C Formal Verification, Security & Build Gate (8/8)
+==================================================================
+[1/8] TLA+ / TLC Exhaustive Model Check #1 (specs/tla/GsapEngine.tla)...
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.7E-7
+  based on the actual fingerprints:  val = 6.7E-9
+4926153 states generated, 773844 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 20.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 31 and the 95th percentile is 3).
+Finished in 15s at (2026-12-29 00:13:09)
+[2/8] TLA+ / TLC Exhaustive Model Check #2 (specs/tla/ScrollTrigger.tla)...
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 9.7E-16
+366 states generated, 58 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 6 and the 95th percentile is 5).
+Finished in 00s at (2026-12-29 00:13:10)
+[3/8] TLA+ / TLC Exhaustive Model Check #3 (specs/tla/GsapHost.tla — Native GPUI Host)...
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.8E-7
+  based on the actual fingerprints:  val = 1.0E-8
+5180945 states generated, 749076 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 22.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 11 and the 95th percentile is 3).
+Finished in 14s at (2026-12-29 00:13:25)
+[4/8] AnTT Dependent-Type Kernel Proofs (specs/antt/src/Lib.antt)...
+src/Lib.antt: 51 declaration(s) admitted, 0 rejected, 0 with holes; native code enabled (nat: "native-extensions" in the project file): it answered in the checks of 26 of the kernel item(s) this session admitted
+[5/8] AnTT Polyglot Contract & Toolchain Gate (ALL C11/C23 + JS files)...
+AnTT Polyglot Verify — 18 file(s) | languages: [JavaScript, C] | frameworks: [none]
+
+[AnTT Formal Contract Verification]
+  [PROVED ] (js) clampRgbByte ensures `result <= 255` (/home/antigravity/gsap-c/js/gsap-verified.js:7)
+  [PROVED ] (js) clampRgbByte overflow_guard `(min (c) (255)) <= 9007199254740991 (js_safe_int overflow safety)` (/home/antigravity/gsap-c/js/gsap-verified.js:9)
+  [PROVED ] (js) boundedFlushCount ensures `result <= dirtyCount` (/home/antigravity/gsap-c/js/gsap-verified.js:17)
+  [PROVED ] (js) boundedFlushCount overflow_guard `(min (dirtyCount) (maxBatch)) <= 9007199254740991 (js_safe_int overflow safety)` (/home/antigravity/gsap-c/js/gsap-verified.js:20)
+  [PROVED ] (js) boundedFlushCount ensures `result <= maxBatch` (/home/antigravity/gsap-c/js/gsap-verified.js:18)
+  [PROVED ] (js) clampCapacity ensures `result >= 1` (/home/antigravity/gsap-c/js/gsap-verified.js:28)
+  [PROVED ] (js) clampCapacity overflow_guard `if-expr <= 9007199254740991 (js_safe_int overflow safety)` (/home/antigravity/gsap-c/js/gsap-verified.js:31)
+  [PROVED ] (js) clampCapacity ensures `result <= maxAllowed` (/home/antigravity/gsap-c/js/gsap-verified.js:29)
+  [PROVED ] (js) channelIndex64k ensures `result < 1048576` (/home/antigravity/gsap-c/js/gsap-verified.js:42)
+  [PROVED ] (js) channelIndex64k overflow_guard `(propId * 65536) <= 9007199254740991 (js_safe_int overflow safety)` (/home/antigravity/gsap-c/js/gsap-verified.js:44)
+  [PROVED ] (js) channelIndex64k overflow_guard `((propId * 65536) + targetId) <= 9007199254740991 (js_safe_int overflow safety)` (/home/antigravity/gsap-c/js/gsap-verified.js:44)
+  [PROVED ] (js) boundedCStringLen ensures `result <= 4095` (/home/antigravity/gsap-c/js/gsap-verified.js:52)
+  [PROVED ] (js) boundedCStringLen overflow_guard `(min (len) (4095)) <= 9007199254740991 (js_safe_int overflow safety)` (/home/antigravity/gsap-c/js/gsap-verified.js:54)
+  [PROVED ] (js) boundedEventCount ensures `result <= maxEvents` (/home/antigravity/gsap-c/js/gsap-verified.js:62)
+  [PROVED ] (js) boundedEventCount overflow_guard `(min (evCount) (maxEvents)) <= 9007199254740991 (js_safe_int overflow safety)` (/home/antigravity/gsap-c/js/gsap-verified.js:64)
+  [PROVED ] (c) gsap_v_pack_handle ensures `result >= 1048576` (/home/antigravity/gsap-c/src/gsap_verified.c:16)
+  [PROVED ] (c) gsap_v_pack_handle overflow_guard `(gen * 1048576) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:17)
+  [PROVED ] (c) gsap_v_pack_handle overflow_guard `((gen * 1048576) + slot) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:17)
+  [PROVED ] (c) gsap_v_handle_slot ensures `result <= 1048575` (/home/antigravity/gsap-c/src/gsap_verified.c:22)
+  [PROVED ] (c) gsap_v_handle_slot div_zero_guard `1048576 != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:22)
+  [PROVED ] (c) gsap_v_handle_slot overflow_guard `(handle % 1048576) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:23)
+  [PROVED ] (c) gsap_v_handle_gen ensures `result <= 4095` (/home/antigravity/gsap-c/src/gsap_verified.c:28)
+  [PROVED ] (c) gsap_v_handle_gen div_zero_guard `1048576 != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:28)
+  [PROVED ] (c) gsap_v_handle_gen overflow_guard `(handle / 1048576) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:29)
+  [PROVED ] (c) gsap_v_next_gen ensures `result >= 1 && result <= 4095` (/home/antigravity/gsap-c/src/gsap_verified.c:34)
+  [PROVED ] (c) gsap_v_next_gen overflow_guard `(gen + 1) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:35)
+  [PROVED ] (c) gsap_v_next_gen overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:35)
+  [PROVED ] (c) gsap_v_event_push_count ensures `result <= cap` (/home/antigravity/gsap-c/src/gsap_verified.c:43)
+  [PROVED ] (c) gsap_v_event_push_count overflow_guard `(count + 1) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:44)
+  [PROVED ] (c) gsap_v_event_push_count overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:44)
+  [PROVED ] (c) gsap_v_dirty_push_count ensures `result <= max_targets` (/home/antigravity/gsap-c/src/gsap_verified.c:52)
+  [PROVED ] (c) gsap_v_dirty_push_count overflow_guard `(count + 1) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:53)
+  [PROVED ] (c) gsap_v_dirty_push_count overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:53)
+  [PROVED ] (c) gsap_v_bitset_word ensures `result <= 32767` (/home/antigravity/gsap-c/src/gsap_verified.c:61)
+  [PROVED ] (c) gsap_v_bitset_word div_zero_guard `32 != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:61)
+  [PROVED ] (c) gsap_v_bitset_word overflow_guard `(target_id / 32) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:62)
+  [PROVED ] (c) gsap_v_bitset_bit ensures `result < 32` (/home/antigravity/gsap-c/src/gsap_verified.c:67)
+  [PROVED ] (c) gsap_v_bitset_bit div_zero_guard `32 != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:67)
+  [PROVED ] (c) gsap_v_bitset_bit overflow_guard `(target_id % 32) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:68)
+  [PROVED ] (c) gsap_v_stagger_row ensures `result <= index` (/home/antigravity/gsap-c/src/gsap_verified.c:73)
+  [PROVED ] (c) gsap_v_stagger_row div_zero_guard `cols != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:73)
+  [PROVED ] (c) gsap_v_stagger_row overflow_guard `(index / cols) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:74)
+  [PROVED ] (c) gsap_v_stagger_col ensures `result < cols` (/home/antigravity/gsap-c/src/gsap_verified.c:79)
+  [PROVED ] (c) gsap_v_stagger_col div_zero_guard `cols != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:79)
+  [PROVED ] (c) gsap_v_stagger_col overflow_guard `(index % cols) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:80)
+  [PROVED ] (c) gsap_v_yoyo_is_odd ensures `result <= 1` (/home/antigravity/gsap-c/src/gsap_verified.c:85)
+  [PROVED ] (c) gsap_v_yoyo_is_odd div_zero_guard `2 != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:85)
+  [PROVED ] (c) gsap_v_yoyo_is_odd overflow_guard `(iteration % 2) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:86)
+  [PROVED ] (c) gsap_v_clamp_u32 ensures `result >= lo && result <= hi` (/home/antigravity/gsap-c/src/gsap_verified.c:91)
+  [PROVED ] (c) gsap_v_clamp_u32 overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:92)
+  [PROVED ] (c) gsap_v_track_pool_cap ensures `result <= 4194304` (/home/antigravity/gsap-c/src/gsap_verified.c:103)
+  [PROVED ] (c) gsap_v_track_pool_cap overflow_guard `(max_tweens * 4) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:104)
+  [PROVED ] (c) gsap_v_remaining_slots ensures `result <= cap` (/home/antigravity/gsap-c/src/gsap_verified.c:109)
+  [PROVED ] (c) gsap_v_remaining_slots underflow_guard `used <= cap (subtraction non-underflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:109)
+  [PROVED ] (c) gsap_v_remaining_slots overflow_guard `(cap - used) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:110)
+  [PROVED ] (c) gsap_v_align16 ensures `result >= bytes && result <= 268435456` (/home/antigravity/gsap-c/src/gsap_verified.c:115)
+  [PROVED ] (c) gsap_v_align16 div_zero_guard `16 != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:115)
+  [PROVED ] (c) gsap_v_align16 underflow_guard `(bytes % 16) <= 16 (subtraction non-underflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:115)
+  [PROVED ] (c) gsap_v_align16 overflow_guard `(bytes + (16 - (bytes % 16))) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:116)
+  [PROVED ] (c) gsap_v_align16 overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:116)
+  [PROVED ] (c) gsap_v_align16 overflow_guard `(bytes % 16) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:116)
+  [PROVED ] (c) gsap_v_lut_index ensures `result <= lut_size` (/home/antigravity/gsap-c/src/gsap_verified.c:125)
+  [PROVED ] (c) gsap_v_lut_index overflow_guard `(min (idx) (lut_size)) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:126)
+  [PROVED ] (c) gsap_v_path_seg_index ensures `result < seg_count` (/home/antigravity/gsap-c/src/gsap_verified.c:134)
+  [PROVED ] (c) gsap_v_path_seg_index underflow_guard `1 <= seg_count (subtraction non-underflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:134)
+  [PROVED ] (c) gsap_v_path_seg_index overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:135)
+  [PROVED ] (c) gsap_v_active_last_index ensures `result < active_count` (/home/antigravity/gsap-c/src/gsap_verified.c:143)
+  [PROVED ] (c) gsap_v_active_last_index underflow_guard `1 <= active_count (subtraction non-underflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:143)
+  [PROVED ] (c) gsap_v_active_last_index overflow_guard `(active_count - 1) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:144)
+  [PROVED ] (c) gsap_v_bitset_words_needed ensures `result >= 1 && result <= 32768` (/home/antigravity/gsap-c/src/gsap_verified.c:149)
+  [PROVED ] (c) gsap_v_bitset_words_needed div_zero_guard `32 != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:149)
+  [PROVED ] (c) gsap_v_bitset_words_needed overflow_guard `(max_targets + 31) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:150)
+  [PROVED ] (c) gsap_v_bitset_words_needed overflow_guard `((max_targets + 31) / 32) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:150)
+  [PROVED ] (c) gsap_v_channel_offset_64k ensures `result < 1048576` (/home/antigravity/gsap-c/src/gsap_verified.c:155)
+  [PROVED ] (c) gsap_v_channel_offset_64k overflow_guard `(prop_id * 65536) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:156)
+  [PROVED ] (c) gsap_v_channel_offset_64k overflow_guard `((prop_id * 65536) + target_id) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:156)
+  [PROVED ] (c) gsap_v_morph_target_segs ensures `result >= na && result >= nb && result <= 128` (/home/antigravity/gsap-c/src/gsap_verified.c:161)
+  [PROVED ] (c) gsap_v_morph_target_segs overflow_guard `(max (na) (nb)) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:162)
+  [PROVED ] (c) gsap_v_morph_coord_count ensures `result <= 1024` (/home/antigravity/gsap-c/src/gsap_verified.c:170)
+  [PROVED ] (c) gsap_v_morph_coord_count overflow_guard `(seg_count * 8) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:171)
+  [PROVED ] (c) gsap_v_morph_rot_index ensures `result < seg_count` (/home/antigravity/gsap-c/src/gsap_verified.c:176)
+  [PROVED ] (c) gsap_v_morph_rot_index div_zero_guard `seg_count != 0 (division-by-zero safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:176)
+  [PROVED ] (c) gsap_v_morph_rot_index overflow_guard `(i + offset) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:177)
+  [PROVED ] (c) gsap_v_morph_rot_index overflow_guard `((i + offset) % seg_count) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:177)
+  [PROVED ] (c) gsap_v_scroll_pin_active ensures `result <= 1` (/home/antigravity/gsap-c/src/gsap_verified.c:182)
+  [PROVED ] (c) gsap_v_scroll_pin_active overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:183)
+  [PROVED ] (c) gsap_v_scroll_slot_valid ensures `result <= 1` (/home/antigravity/gsap-c/src/gsap_verified.c:191)
+  [PROVED ] (c) gsap_v_scroll_slot_valid overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:192)
+  [PROVED ] (c) gsap_v_bulk_batch_slot ensures `result <= max_batches` (/home/antigravity/gsap-c/src/gsap_verified.c:200)
+  [PROVED ] (c) gsap_v_bulk_batch_slot overflow_guard `(count + 1) <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:201)
+  [PROVED ] (c) gsap_v_bulk_batch_slot overflow_guard `if-expr <= 4294967295 (u32 overflow safety)` (/home/antigravity/gsap-c/src/gsap_verified.c:201)
+
+[Native Compilers & Checkers]
+  [PASS   ] (js) node --check (8 file(s))
+  [PASS   ] (c) gcc (10 file(s))
+
+Result: PASS (91 proved [34 contracts, 57 guards], 0 refused, 0 skipped, 32 preconditions assumed, 0 toolchain failures, 0 error diagnostics)
+[6/8] Zero-Runtime Scalar + SIMD128 WASM, C11+C23 Native Lib, Host & ASan/UBSan...
+ar rcs dist/libgsap.a dist/obj/*.o
+-rw-r--r-- 1 antigravity antigravity 188K Dec 29 00:13 dist/libgsap.a
+gcc -shared -Wl,-soname,libgsap.so.2 dist/obj/*.o -lm -o dist/libgsap.so
+-rwxr-xr-x 1 antigravity antigravity 162K Dec 29 00:13 dist/libgsap.so
+./tests/test_core
+ALL 198 NATIVE C11 TESTS PASSED!
+gcc -std=c11 -O3 -Wall -Wextra -Werror -Iinclude examples/native_gpui_harness.c dist/libgsap.a -lm -o examples/native_gpui_harness
+./examples/native_gpui_harness
+=== GSAP-C Native C11/C23 GPUI Headless Host Harness ===
+
+--- Native Engine + Headless GPUI Adapter Frame Latency (compositor x,y,opacity) ---
+  1 binding (dense)        | active=    1/    1 | P50=0.0001ms | P95=0.0002ms | P99=0.0004ms | layout=0 | steadyAllocs=0
+  100 bindings (dense)     | active=  100/  100 | P50=0.0063ms | P95=0.0075ms | P99=0.0117ms | layout=0 | steadyAllocs=0
+  1,000 bindings (10%)     | active=  100/ 1000 | P50=0.0072ms | P95=0.0114ms | P99=0.0120ms | layout=0 | steadyAllocs=0
+  1,000 bindings (100%)    | active= 1000/ 1000 | P50=0.0640ms | P95=0.0816ms | P99=0.0927ms | layout=0 | steadyAllocs=0
+
+  [1,000 Active Bindings — 10% Animation Budget Headroom Table]
+     60 Hz (frame=16.67ms, 10% budget=1.667ms) -> P95=0.0816ms (0.49% of frame) | PASS (WITHIN 10% BUDGET)
+    120 Hz (frame= 8.33ms, 10% budget=0.833ms) -> P95=0.0816ms (0.98% of frame) | PASS (WITHIN 10% BUDGET)
+    144 Hz (frame= 6.94ms, 10% budget=0.694ms) -> P95=0.0816ms (1.18% of frame) | PASS (WITHIN 10% BUDGET)
+    240 Hz (frame= 4.17ms, 10% budget=0.417ms) -> P95=0.0816ms (1.96% of frame) | PASS (WITHIN 10% BUDGET)
+
+  10,000 bindings (10%)    | active= 1000/10000 | P50=0.0724ms | P95=0.0940ms | P99=0.1020ms | layout=0 | steadyAllocs=0
+  10,000 bindings (100%)   | active=10000/10000 | P50=0.7245ms | P95=0.7686ms | P99=0.7808ms | layout=0 | steadyAllocs=0
+
+Result: 484 passed, 0 failed
+clang -std=c23 -O3 -Wall -Wextra -Werror -Iinclude src/gsap_verified.c src/gsap_math.c src/gsap_ease.c src/gsap_plugins.c src/gsap_morphsvg.c src/gsap_scrolltrigger.c src/gsap_extended.c src/gsap_core.c src/gsap_host.c examples/native_gpui_harness.c -lm -o examples/native_gpui_harness_c23
+./examples/native_gpui_harness_c23
+=== GSAP-C Native C11/C23 GPUI Headless Host Harness ===
+
+--- Native Engine + Headless GPUI Adapter Frame Latency (compositor x,y,opacity) ---
+  1 binding (dense)        | active=    1/    1 | P50=0.0001ms | P95=0.0001ms | P99=0.0002ms | layout=0 | steadyAllocs=0
+  100 bindings (dense)     | active=  100/  100 | P50=0.0060ms | P95=0.0063ms | P99=0.0068ms | layout=0 | steadyAllocs=0
+  1,000 bindings (10%)     | active=  100/ 1000 | P50=0.0070ms | P95=0.0072ms | P99=0.0117ms | layout=0 | steadyAllocs=0
+  1,000 bindings (100%)    | active= 1000/ 1000 | P50=0.0604ms | P95=0.0744ms | P99=0.1005ms | layout=0 | steadyAllocs=0
+
+  [1,000 Active Bindings — 10% Animation Budget Headroom Table]
+     60 Hz (frame=16.67ms, 10% budget=1.667ms) -> P95=0.0744ms (0.45% of frame) | PASS (WITHIN 10% BUDGET)
+    120 Hz (frame= 8.33ms, 10% budget=0.833ms) -> P95=0.0744ms (0.89% of frame) | PASS (WITHIN 10% BUDGET)
+    144 Hz (frame= 6.94ms, 10% budget=0.694ms) -> P95=0.0744ms (1.07% of frame) | PASS (WITHIN 10% BUDGET)
+    240 Hz (frame= 4.17ms, 10% budget=0.417ms) -> P95=0.0744ms (1.79% of frame) | PASS (WITHIN 10% BUDGET)
+
+  10,000 bindings (10%)    | active= 1000/10000 | P50=0.0691ms | P95=0.0873ms | P99=0.1153ms | layout=0 | steadyAllocs=0
+  10,000 bindings (100%)   | active=10000/10000 | P50=0.6887ms | P95=0.7319ms | P99=0.8666ms | layout=0 | steadyAllocs=0
+
+Result: 484 passed, 0 failed
+rm -f examples/native_gpui_harness_c23
+gcc -std=c11 -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer -Wall -Wextra -Werror -Iinclude src/gsap_verified.c src/gsap_math.c src/gsap_ease.c src/gsap_plugins.c src/gsap_morphsvg.c src/gsap_scrolltrigger.c src/gsap_extended.c src/gsap_core.c tests/test_core.c -lm -o tests/test_core_asan
+./tests/test_core_asan
+ALL 198 NATIVE C11 TESTS PASSED!
+rm -f tests/test_core_asan
+gcc -std=c11 -O1 -g -fsanitize=address,undefined,float-cast-overflow -fno-omit-frame-pointer -Wall -Wextra -Werror -Iinclude src/gsap_verified.c src/gsap_math.c src/gsap_ease.c src/gsap_plugins.c src/gsap_morphsvg.c src/gsap_scrolltrigger.c src/gsap_extended.c src/gsap_core.c src/gsap_host.c examples/native_gpui_harness.c -lm -o examples/native_gpui_harness_asan
+./examples/native_gpui_harness_asan
+=== GSAP-C Native C11/C23 GPUI Headless Host Harness ===
+
+--- Native Engine + Headless GPUI Adapter Frame Latency (compositor x,y,opacity) ---
+  1 binding (dense)        | active=    1/    1 | P50=0.0008ms | P95=0.0011ms | P99=0.0011ms | layout=0 | steadyAllocs=0
+  100 bindings (dense)     | active=  100/  100 | P50=0.0267ms | P95=0.0370ms | P99=0.0518ms | layout=0 | steadyAllocs=0
+  1,000 bindings (10%)     | active=  100/ 1000 | P50=0.0301ms | P95=0.0489ms | P99=0.0830ms | layout=0 | steadyAllocs=0
+  1,000 bindings (100%)    | active= 1000/ 1000 | P50=0.2617ms | P95=0.2970ms | P99=0.3313ms | layout=0 | steadyAllocs=0
+
+  [1,000 Active Bindings — 10% Animation Budget Headroom Table]
+     60 Hz (frame=16.67ms, 10% budget=1.667ms) -> P95=0.2970ms (1.78% of frame) | PASS (WITHIN 10% BUDGET)
+    120 Hz (frame= 8.33ms, 10% budget=0.833ms) -> P95=0.2970ms (3.57% of frame) | PASS (WITHIN 10% BUDGET)
+    144 Hz (frame= 6.94ms, 10% budget=0.694ms) -> P95=0.2970ms (4.28% of frame) | PASS (WITHIN 10% BUDGET)
+    240 Hz (frame= 4.17ms, 10% budget=0.417ms) -> P95=0.2970ms (7.12% of frame) | PASS (WITHIN 10% BUDGET)
+
+  10,000 bindings (10%)    | active= 1000/10000 | P50=0.2974ms | P95=0.3774ms | P99=0.5148ms | layout=0 | steadyAllocs=0
+  10,000 bindings (100%)   | active=10000/10000 | P50=2.7041ms | P95=4.0557ms | P99=5.4497ms | layout=0 | steadyAllocs=0
+
+Result: 484 passed, 0 failed
+rm -f examples/native_gpui_harness_asan
+[7/8] Oracle, Full-Suite WASM Parity, Audit Regressions, Types & 10k Stress...
+=== Benchmark Oracle Regression Suite ===
+
+[1/4] Legacy sum cancellation demonstrated: sum(ref)=1500 === sum(corrupted)=1500 (diff=0!)
+[2/4] Strict oracle caught BOTH errors: failCount=2, firstFailure=target#0 (expected=100, actual=101)
+[3/4] Non-finite NaN rejection verified (caught at target#1)
+[4/4] Reentrant callback trace parity vs Official GSAP 3.15.1 verified (start:A -> repeat:A -> complete:B -> complete:A)
+
+ALL ORACLE REGRESSION TESTS PASSED!
+ALL 698 FULL-SUITE SCALAR + SIMD128 WASM + PARITY + SECURITY TESTS PASSED!
+
+Capabilities & Stress Suite: 17 passed, 0 failed
+=== Running Audit Regression Suite (Reviewers #1-#5 JS/WASM/DOM/Replay/Inspector) ===
+  PASS: R1-C1/R3-C3: Tween & Timeline handle 1-1 callbacks stay isolated + onReverseComplete works
+  PASS: R1-C6: Nested child timeline does not pre-render before parent reaches offset & fires callbacks
+  PASS: R1-C2/R3-C1: Bulk route excludes gsap.set, deduplicates, supports tw.kill() & ctx.revert()
+  PASS: R1-C3/R1-C4/R3-C4: Reentrant JS setter in _syncDirty & nested tick() inside callback
+  PASS: R1-C5/R3-M3: gsap.set({ onComplete }) fires onComplete immediately
+  PASS: R1-H1: Arbitrary JS prop drivers retire on complete, respect delay, and sync on tl.seek
+  PASS: R1-H2: immediateRender:false defers render; tl.from renders immediately by default
+  PASS: R1-H3/R3-H2: quickTo picks up external plain JS mutations
+  PASS: R1-H4: ctx.revert() restores DOM inline styles & arbitrary JS props; ctx.kill() preserves them
+  PASS: R1-H6/R1-H7: tl.call survives tl.restart(); killed tween B does not fire queued callback
+  PASS: R1-H8/R1-H9: overwrite:true spares future timeline children; repeatDelay holds end value
+  PASS: R1-M1/R1-M2/R1-M7: fromTo relative toVars, '>' uses previous child end, tl.resume() preserves reverse
+  PASS: R3-C2/R3-H4/R3-M1: _lastTrackDirty recovery, color vs backgroundColor switch, DOMBatcher guards
+  PASS: R3-M2/R3-H3/R2-#2: Replay string labels & repeatDelay, Inspector frame stack, slow.yoyo endpoint
+  PASS: R1-M5/R1-M6: gsap.utils.random(min,max,true) & multi-target ScrollTrigger scrub + killAll
+ALL 15 AUDIT REGRESSION TESTS PASSED!
+Type declaration & package boundary check PASSED (13 subpath types/APIs verified).
+[8/8] Zero-Node Supply-Chain & Production Docs Build Gate...
+=== GSAP-C Supply-Chain Security Gate (Zero Node.js) ===
+[1/5] Zero npm runtime/dev dependencies: OK
+[2/6] Zero external CDN scripts/styles/fonts in docs/ & examples/: OK
+[3/6] Zero innerHTML / global eval / Function sinks in js/, docs/ & examples/: OK
+[4/6] Strict Content-Security-Policy in docs/index.html: OK
+[5/6] Prebuilt zero-runtime WASM binaries present (Scalar & SIMD128): OK
+[6/6] Production _site/ excludes js/inspector.js, compare-gsap.html, and ref/: OK
+ALL 6/6 SUPPLY-CHAIN SECURITY CHECKS PASSED (0 Node.js / 0 npm / 0 CDN)!
+Built GitHub Pages site bundle in _site (dev inspector & local ref comparator excluded):
+_site:
+total 148K
+-rw-r--r-- 1 antigravity antigravity  45K Dec 29 00:13 app.js
+drwxr-xr-x 2 antigravity antigravity 4.0K Dec 29 00:13 dist
+drwxr-xr-x 2 antigravity antigravity 4.0K Dec 29 00:13 examples
+-rw-r--r-- 1 antigravity antigravity  60K Dec 29 00:13 index.html
+drwxr-xr-x 2 antigravity antigravity 4.0K Dec 29 00:13 js
+-rw-r--r-- 1 antigravity antigravity  28K Dec 29 00:13 styles.css
+
+_site/dist:
+total 180K
+-rw-r--r-- 1 antigravity antigravity 89K Dec 29 00:13 gsap-simd.wasm
+-rw-r--r-- 1 antigravity antigravity 88K Dec 29 00:13 gsap.wasm
+=== GSAP-C Supply-Chain Security Gate (Zero Node.js) ===
+[1/5] Zero npm runtime/dev dependencies: OK
+[2/6] Zero external CDN scripts/styles/fonts in docs/ & examples/: OK
+[3/6] Zero innerHTML / global eval / Function sinks in js/, docs/ & examples/: OK
+[4/6] Strict Content-Security-Policy in docs/index.html: OK
+[5/6] Prebuilt zero-runtime WASM binaries present (Scalar & SIMD128): OK
+[6/6] Production _site/ excludes js/inspector.js, compare-gsap.html, and ref/: OK
+ALL 6/6 SUPPLY-CHAIN SECURITY CHECKS PASSED (0 Node.js / 0 npm / 0 CDN)!
+==================================================================
+  ALL 8/8 FORMAL, SECURITY, BUILD, AND PARITY GATES PASSED!
+==================================================================

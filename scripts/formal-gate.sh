@@ -13,19 +13,22 @@ fi
 ANTT_CORE_BIN="${ANTT_CORE_BIN:-/home/antigravity/tools/antt-x86_64-linux/antt}"
 
 echo "=================================================================="
-echo "  GSAP-C Formal Verification, Security & Build Gate (6/6)"
+echo "  GSAP-C Formal Verification, Security & Build Gate (8/8)"
 echo "=================================================================="
 
-echo "[1/6] TLA+ / TLC Exhaustive Model Check #1 (specs/tla/GsapEngine.tla)..."
+echo "[1/8] TLA+ / TLC Exhaustive Model Check #1 (specs/tla/GsapEngine.tla)..."
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config GsapEngine.cfg GsapEngine.tla | tail -n 8)
 
-echo "[2/6] TLA+ / TLC Exhaustive Model Check #2 (specs/tla/ScrollTrigger.tla)..."
+echo "[2/8] TLA+ / TLC Exhaustive Model Check #2 (specs/tla/ScrollTrigger.tla)..."
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config ScrollTrigger.cfg ScrollTrigger.tla | tail -n 8)
 
-echo "[3/6] AnTT Dependent-Type Kernel Proofs (specs/antt/src/Lib.antt)..."
+echo "[3/8] TLA+ / TLC Exhaustive Model Check #3 (specs/tla/GsapHost.tla — Native GPUI Host)..."
+(cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config GsapHost.cfg GsapHost.tla | tail -n 8)
+
+echo "[4/8] AnTT Dependent-Type Kernel Proofs (specs/antt/src/Lib.antt)..."
 (cd "$ROOT/specs/antt" && "$ANTT_CORE_BIN" check --no-cache src/Lib.antt)
 
-echo "[4/6] AnTT Polyglot v1.5.0 Contract & Toolchain Gate (ALL C11 + JS files)..."
+echo "[5/8] AnTT Polyglot Contract & Toolchain Gate (ALL C11/C23 + JS files)..."
 "$ANTT_BIN" verify --min-obligations 34 \
     "$ROOT/src" \
     "$ROOT/js"
@@ -33,12 +36,15 @@ echo "[4/6] AnTT Polyglot v1.5.0 Contract & Toolchain Gate (ALL C11 + JS files).
     "$ROOT/src" \
     "$ROOT/js" > "$ROOT/dist/antt-polyglot.sarif"
 
-echo "[5/6] Zero-Runtime Scalar + SIMD128 WASM Builds, Native C11 & ASan/UBSan Tests..."
-(cd "$ROOT" && make all && make asan)
+echo "[6/8] Zero-Runtime Scalar + SIMD128 WASM, C11+C23 Native Lib, Host & ASan/UBSan..."
+(cd "$ROOT" && make all && make test-c23 && make asan)
 
-echo "[6/6] Full-Suite Scalar + SIMD128 WASM + Official GSAP 3.15.1 Parity & Security Tests..."
-(cd "$ROOT" && node tests/test_wasm.mjs)
+echo "[7/8] Oracle, Full-Suite WASM Parity, Audit Regressions, Types & 10k Stress..."
+(cd "$ROOT" && node bench/oracle_test.mjs && node tests/test_wasm.mjs && node tests/test_capabilities.mjs && node tests/test_audit_regressions.mjs && node tests/test_types.mjs)
+
+echo "[8/8] Zero-Node Supply-Chain & Production Docs Build Gate..."
+(cd "$ROOT" && make docs && ./scripts/check-supply-chain.sh)
 
 echo "=================================================================="
-echo "  ALL 6/6 FORMAL, SECURITY, BUILD, AND PARITY GATES PASSED!"
+echo "  ALL 8/8 FORMAL, SECURITY, BUILD, AND PARITY GATES PASSED!"
 echo "=================================================================="

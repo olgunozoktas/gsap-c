@@ -1,0 +1,118 @@
+# Native C11 / C23 GPUI Host Integration Guide
+
+GSAP-C provides a renderer-independent C11/C23 animation host contract (`include/gsap_host.h` + `src/gsap_host.c`) requiring **no browser, no JavaScript engine, and no WebAssembly runtime**.
+
+> **Integration Status (Honest Scope):** Real C GPUI rendering integration is **pending** the external C GPUI repository checkout. Everything below — public ABI, static/shared libraries, CMake/pkg-config packaging, standalone C23 downstream build, TLA+ formal model (`specs/tla/GsapHost.tla`), ASan/UBSan checks, and 4 UI workflows — is built and verified against our deterministic headless GPUI host simulator (`examples/native_gpui_harness.c`).
+
+## 1. Install & Link from an Empty C23 Project
+
+Build and install locally (zero Node.js required):
+
+```sh
+make native-lib
+make install PREFIX=/tmp/gsap-prefix
+```
+
+Or via CMake:
+
+```sh
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/tmp/gsap-prefix
+cmake --build build -j
+cmake --install build
+```
+
+Compile a standalone downstream C23 app using ONLY public installed headers (zero private includes):
+
+```sh
+# Static link
+clang -std=c23 -O2 -Wall -Wextra -Werror main.c \
+  -I/tmp/gsap-prefix/include/gsap-c /tmp/gsap-prefix/lib/libgsap.a -lm -o app
+
+# Shared link via pkg-config
+PKG_CONFIG_PATH=/tmp/gsap-prefix/lib/pkgconfig \
+clang -std=c23 -O2 -Wall -Wextra -Werror main.c \
+  $(PKG_CONFIG_PATH=/tmp/gsap-prefix/lib/pkgconfig pkg-config --cflags --libs gsap-c) \
+  -Wl,-rpath,/tmp/gsap-prefix/lib -o app
+```
+
+## 2. Minimal Compilable C23 Quickstart
+
+```c
+#include <stdio.h>
+#include <gsap_host.h>
+
+int main(void) {
+    gsap_host_config_t cfg = gsap_host_default_config();
+    cfg.max_bindings = 1024;
+    cfg.max_anims    = 1024;
+
+    gsap_host_t *host = nullptr;
+    if (gsap_host_create(&cfg, &host) != GSAP_STATUS_OK) return 1;
+
+    gsap_binding_t btn = 0;
+    gsap_view_ref_t view = { .view_id = 42, .generation = 1, .flags = 0 };
+    if (gsap_host_bind(host, view, nullptr, &btn) != GSAP_STATUS_OK) return 2;
+
+    gsap_anim_desc_t hover = {
+        .struct_size = sizeof(gsap_anim_desc_t),
+        .prop_count  = 2,
+        .prop_ids    = { GSAP_PROP_SCALE_X, GSAP_PROP_OPACITY },
+        .to_vals     = { 1.08, 1.0 },
+        .ease_id     = GSAP_EASE_POWER2_OUT,
+        .duration_ns = 150'000'000ULL,
+        .overwrite   = GSAP_OVERWRITE_AUTO,
+    };
+    gsap_anim_t anim = 0;
+    if (gsap_host_animate(host, btn, &hover, &anim) != GSAP_STATUS_OK) return 3;
+
+    /* Host UI-thread frame loop (monotonic ns clock) */
+    for (uint64_t t = 16'666'667ULL; t <= 166'666'667ULL; t += 16'666'667ULL) {
+        gsap_host_advance(host, t);
+        gsap_change_span_t span = {0};
+        if (gsap_host_read_changes(host, &span) == GSAP_STATUS_OK) {
+            for (uint32_t i = 0; i < span.count; i++) {
+                /* Apply only if view generation still matches GPUI view tree */
+                printf("view=%llu damage=0x%x scaleX=%.4f\n",
+                       (unsigned long long)span.items[i].view_id,
+                       span.items[i].damage_flags,
+                       span.items[i].values[GSAP_PROP_SCALE_X]);
+            }
+            gsap_host_acknowledge(host, span.change_gen);
+        }
+        if (gsap_host_next_wake(host).kind == GSAP_WAKE_IDLE) break;
+    }
+
+    gsap_host_destroy(host);
+    return 0;
+}
+```
+
+## 3. Contract Mapping Table
+
+| Responsibility | Public Symbol (`gsap_host.h`) | Safety & Ownership Guarantee |
+|---|---|---|
+| Create / Destroy | `gsap_host_create`, `gsap_host_destroy`, `gsap_host_required_bytes` | Opaque instance, ABI version + `struct_size` checked, caller-owned arena or custom allocator, zero global state |
+| Bind / Unbind | `gsap_host_bind`, `gsap_host_unbind`, `gsap_host_unbind_view`, `gsap_host_binding_is_valid` | Generational `gsap_binding_t` + `(view_id, view_gen)`; zero raw pointers into movable GPUI view storage |
+| Animate / Retarget / Cancel | `gsap_host_animate`, `gsap_host_retarget`, `gsap_host_cancel`, `gsap_host_cancel_binding` | Generation-checked `gsap_anim_t`; smooth mid-flight retargeting via `GSAP_OVERWRITE_AUTO` |
+| Advance / Sample | `gsap_host_advance`, `gsap_host_sample_binding` | Monotonic `uint64_t now_ns` clock; duplicate timestamps are no-ops, decreasing clocks return `GSAP_STATUS_INVALID_CLOCK` |
+| Read / Acknowledge | `gsap_host_read_changes`, `gsap_host_acknowledge` | Bounded borrowed span + `GSAP_DAMAGE_COMPOSITE \| PAINT \| LAYOUT`; acknowledging older `change_gen` preserves mid-dispatch writes |
+| Wake Scheduling | `gsap_host_next_wake`, `cfg.wake_fn` | Returns `IDLE`, `IMMEDIATE`, or `AT_DEADLINE`; cancels wakes on teardown/window close |
+| UI-Thread Events | `gsap_host_drain_events` | Snapshotted before dispatch so callbacks can safely unbind/retarget/schedule |
+
+## 4. Measured Headless Frame Budgets (GCC 13.3 `-O3`, 1,000 Active Compositor Bindings)
+
+Measured on Linux x86_64 (4× Intel Xeon Platinum 8581C @ 2.10 GHz) via `./examples/native_gpui_harness` (241/241 assertions PASS under C11, Clang C23, and ASan/UBSan):
+
+- **Steady-state heap allocations:** `0` (verified over 10,000 lifecycle cycles)
+- **Layout invalidations on transform/opacity animations:** `0` (`GSAP_DAMAGE_COMPOSITE` only)
+- **1,000 active bindings (dense) latency:** `P50 = 0.056 ms`, `P95 = 0.070 ms`, `P99 = 0.086 ms`
+- **10,000 active bindings (dense) latency:** `P50 = 0.650 ms`, `P95 = 0.730 ms`, `P99 = 0.750 ms`
+
+| Refresh Rate | Frame Budget | 10% Anim Budget | Engine+Adapter P95 (1k active) | Share of Frame | Status |
+|---|---|---|---|---|---|
+| 60 Hz | 16.67 ms | 1.667 ms | 0.070 ms | 0.42% | PASS (24× headroom) |
+| 120 Hz | 8.33 ms | 0.833 ms | 0.070 ms | 0.84% | PASS (12× headroom) |
+| 144 Hz | 6.94 ms | 0.694 ms | 0.070 ms | 1.01% | PASS (10× headroom) |
+| 240 Hz | 4.17 ms | 0.417 ms | 0.070 ms | 1.68% | PASS (6× headroom) |
+
+*Rendering / GPU rasterization time is not included in the headless measurement above and must be budgeted separately once the C GPUI renderer is linked.*

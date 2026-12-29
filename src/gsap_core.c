@@ -113,6 +113,11 @@ size_t gsap_engine_required_bytes(
     if (!add_aligned_chunk(&total, (size_t)max_physics, sizeof(uint32_t))) return 0u;
     if (!add_aligned_chunk(&total, (size_t)max_events, sizeof(gsap_event_t))) return 0u;
     if (!add_aligned_chunk(&total, (size_t)max_targets, sizeof(double))) return 0u;
+    uint32_t ec_cap = (max_targets >= 8192u) ? 4096u : ((max_targets >= 2048u) ? 1024u : 0u);
+    if (ec_cap > 0u) {
+        if (!add_aligned_chunk(&total, (size_t)ec_cap, sizeof(uint64_t))) return 0u;
+        if (!add_aligned_chunk(&total, (size_t)ec_cap, sizeof(double))) return 0u;
+    }
     if (!checked_add_sz(total, 64u, &total)) return 0u;
     return total;
 }
@@ -144,8 +149,13 @@ gsap_engine_t *gsap_engine_init(
     size_t req = gsap_engine_required_bytes(max_targets, max_tweens, max_timelines, max_events);
     if (req == 0u || memory_bytes < req) return NULL;
 
+    uintptr_t raw_addr = (uintptr_t)memory;
+    uintptr_t aligned_addr = (raw_addr + 15u) & ~(uintptr_t)15u;
+    size_t pad = (size_t)(aligned_addr - raw_addr);
+    if (pad >= 64u || memory_bytes < req) return NULL;
+
     mem_zero(memory, req);
-    uint8_t *cur = (uint8_t *)memory;
+    uint8_t *cur = (uint8_t *)aligned_addr;
 
     gsap_engine_t *e = (gsap_engine_t *)arena_alloc(&cur, sizeof(gsap_engine_t));
     e->max_targets      = max_targets;
@@ -176,6 +186,10 @@ gsap_engine_t *gsap_engine_init(
     e->free_physics      = (uint32_t *)arena_alloc(&cur, (size_t)e->max_physics * sizeof(uint32_t));
     e->events            = (gsap_event_t *)arena_alloc(&cur, (size_t)max_events * sizeof(gsap_event_t));
     e->stagger_scratch   = (double *)arena_alloc(&cur, (size_t)max_targets * sizeof(double));
+    uint32_t ec_cap      = (max_targets >= 8192u) ? 4096u : ((max_targets >= 2048u) ? 1024u : 0u);
+    e->ease_cache_cap    = ec_cap;
+    e->ease_cache_keys   = ec_cap ? (uint64_t *)arena_alloc(&cur, (size_t)ec_cap * sizeof(uint64_t)) : NULL;
+    e->ease_cache_vals   = ec_cap ? (double *)arena_alloc(&cur, (size_t)ec_cap * sizeof(double)) : NULL;
 
     gsap_engine_reset(e);
     return e;
@@ -598,6 +612,11 @@ static void apply_overwrite(gsap_engine_t *e, uint32_t new_slot, uint32_t tid, u
                 free_tween_slot(e, cur);
             } else if (mode == GSAP_OVERWRITE_AUTO && (e->tweens[cur].prop_mask & new_mask)) {
                 gsap_tween_t *otw = &e->tweens[cur];
+                /* Do not prematurely kill future un-started timeline children */
+                if (otw->timeline_slot != 0u && !(otw->flags & GSAP_TW_FLAG_STARTED_EV)) {
+                    cur = next;
+                    continue;
+                }
                 otw->prop_mask = (uint16_t)(otw->prop_mask & (uint16_t)(~new_mask));
                 uint32_t tidx = otw->track_head;
                 while (tidx != GSAP_NO_SLOT) {
@@ -980,9 +999,10 @@ void gsap_tween_commit(gsap_engine_t *e, gsap_handle_t tween_handle, double posi
         tl_list_link(e, tw->timeline_slot, slot);
     }
 
-    /* Immediate render for `from` / `fromTo` (including delay > 0 when IMMEDIATE_RENDER is set) */
+    /* Immediate render for `from` / `fromTo` unless explicitly suppressed via NO_IMMEDIATE_RENDER */
     int want_imm = ((tw->flags & GSAP_TW_FLAG_IMMEDIATE_RENDER) ||
-                    ((tw->flags & (GSAP_TW_FLAG_FROM | GSAP_TW_FLAG_FROM_TO)) &&
+                    (!(tw->flags & GSAP_TW_FLAG_NO_IMMEDIATE_RENDER) &&
+                     (tw->flags & (GSAP_TW_FLAG_FROM | GSAP_TW_FLAG_FROM_TO)) &&
                      tw->timeline_slot == 0u && tw->start_time <= tl->local_time));
     if (want_imm && !(tw->flags & GSAP_TW_FLAG_DELAYED_CALL)) {
         capture_tween_starts(e, tw);
@@ -996,7 +1016,7 @@ void gsap_tween_commit(gsap_engine_t *e, gsap_handle_t tween_handle, double posi
         capture_tween_starts(e, tw);
         render_tween_at_ratio(e, tw, 1.0, 0.0);
         tw->state = GSAP_STATE_COMPLETED;
-        tw->flags |= GSAP_TW_FLAG_COMPLETED_EV;
+        tw->flags |= GSAP_TW_FLAG_COMPLETED_EV | GSAP_TW_FLAG_OVERWRITE_DONE;
         if (tw->cb_flags & GSAP_CB_COMPLETE) {
             push_event(e, tween_handle, GSAP_EV_COMPLETE);
         }
@@ -1008,6 +1028,7 @@ void gsap_tween_commit(gsap_engine_t *e, gsap_handle_t tween_handle, double posi
         if (tw->overwrite == GSAP_OVERWRITE_ALL ||
             (tw->overwrite == GSAP_OVERWRITE_AUTO && tw->start_time <= tl->local_time)) {
             apply_overwrite(e, slot, tw->target_id, tw->prop_mask, tw->overwrite);
+            tw->flags |= GSAP_TW_FLAG_OVERWRITE_DONE;
         }
     }
 
@@ -1087,6 +1108,7 @@ uint32_t gsap_to_bulk(
         bb->has_stagger = (uint8_t)has_stagger;
         bb->has_kills = 0u;
         bb->prop_mask = pmask;
+        bb->uniform_mask = 0u;
         bb->first_target = first_target;
         bb->count = count;
         bb->active_targets = count;
@@ -1101,16 +1123,26 @@ uint32_t gsap_to_bulk(
         bb->repeat = repeat;
         bb->inited = (base_delay <= 0.0) ? 1u : 0u;
         bb->max_delay = 0.0;
+        bb->prev_raw = -1.0;
 
         for (uint32_t p = 0; p < prop_count; p++) {
             uint32_t pid = prop_ids[p];
             bb->prop_ids[p] = pid;
             bb->to_vals[p] = to_vals[p];
+            bb->uniform_starts[p] = 0.0;
             if (bb->inited) {
                 const double *src = chans + (size_t)pid * (size_t)stride + first_target;
                 double *st_dst = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)count;
+                double s0 = src[0];
+                int is_uni = (s0 == s0) ? 1 : 0;
                 for (uint32_t j = 0; j < count; j++) {
-                    st_dst[j] = src[j];
+                    double sv = src[j];
+                    st_dst[j] = sv;
+                    if (sv != s0) is_uni = 0;
+                }
+                if (is_uni) {
+                    bb->uniform_mask |= (uint16_t)(1u << p);
+                    bb->uniform_starts[p] = s0;
                 }
             }
         }
@@ -1268,6 +1300,15 @@ int gsap_tween_is_valid(const gsap_engine_t *e, gsap_handle_t h) {
     uint32_t gen  = gsap_v_handle_gen(h);
     if (gen == 0u || slot >= e->max_tweens) return 0;
     return (e->tweens[slot].state != GSAP_STATE_FREE && e->tweens[slot].gen == gen) ? 1 : 0;
+}
+
+int gsap_tween_is_active(const gsap_engine_t *e, gsap_handle_t h) {
+    if (!e || h == GSAP_INVALID_HANDLE) return 0;
+    uint32_t slot = gsap_v_handle_slot(h);
+    uint32_t gen  = gsap_v_handle_gen(h);
+    if (gen == 0u || slot >= e->max_tweens) return 0;
+    uint8_t st = e->tweens[slot].state;
+    return ((st == GSAP_STATE_ACTIVE || st == GSAP_STATE_PAUSED) && e->tweens[slot].gen == gen) ? 1 : 0;
 }
 
 void gsap_tween_pause(gsap_engine_t *e, gsap_handle_t h) {
@@ -1462,9 +1503,11 @@ static void eval_timeline_child_tween(gsap_engine_t *e, uint32_t slot, gsap_twee
     const double TINY = 1e-9;
 
     if (raw < 0.0) {
-        /* Rewind previously rendered child cleanly to start (fixes seek/yoyo/reverse/restart!) */
-        if (tw->flags & GSAP_TW_FLAG_RENDERED) {
-            render_tween_at_ratio(e, tw, 0.0, 0.0);
+        /* Rewind previously rendered or fired child cleanly to start (fixes seek/yoyo/reverse/restart!) */
+        if (tw->flags & (GSAP_TW_FLAG_RENDERED | GSAP_TW_FLAG_COMPLETED_EV | GSAP_TW_FLAG_STARTED_EV)) {
+            if ((tw->flags & GSAP_TW_FLAG_RENDERED) && !(tw->flags & GSAP_TW_FLAG_DELAYED_CALL)) {
+                render_tween_at_ratio(e, tw, 0.0, 0.0);
+            }
             tw->local_time = 0.0;
             tw->total_time = 0.0;
             tw->prev_total_time = -1.0;
@@ -1499,7 +1542,10 @@ static void eval_timeline_child_tween(gsap_engine_t *e, uint32_t slot, gsap_twee
     } else if (cycle > 0.0) {
         double iter_f = gsap_floor(raw / cycle);
         double in_cycle = raw - iter_f * cycle;
-        if (in_cycle > dur) {
+        if (rdelay <= 0.0 && in_cycle <= TINY && iter_f > 0.0) {
+            iter_f -= 1.0;
+            in_cycle = dur;
+        } else if (in_cycle > dur) {
             in_cycle = dur;
             in_rdelay = 1;
         }
@@ -1532,9 +1578,14 @@ static void eval_timeline_child_tween(gsap_engine_t *e, uint32_t slot, gsap_twee
     tw->total_time = (rep >= 0 && raw > total_dur) ? total_dur : raw;
     tw->prev_total_time = raw;
 
-    /* Avoid redundant re-renders when clamped past end or idle in repeatDelay */
+    /* Avoid redundant re-renders when clamped past end or already idle in repeatDelay */
+    int prev_in_rdelay = 0;
+    if (in_rdelay && cycle > 0.0 && prev >= 0.0) {
+        double p_ic = prev - gsap_floor(prev / cycle) * cycle;
+        if (p_ic >= dur - TINY) prev_in_rdelay = 1;
+    }
     int already_at_end = (completed && (tw->flags & GSAP_TW_FLAG_COMPLETED_EV) && prev >= total_dur - TINY);
-    if (!already_at_end && !in_rdelay) {
+    if (!already_at_end && !prev_in_rdelay) {
         if (!(tw->flags & GSAP_TW_FLAG_DELAYED_CALL)) {
             render_tween_at_ratio(e, tw, p, local_t);
         }
@@ -1562,35 +1613,77 @@ static void sync_nested_timeline(gsap_engine_t *e, uint32_t child_slot, double p
     if (tl->state == GSAP_STATE_FREE || tl->state == GSAP_STATE_PAUSED) return;
 
     double raw = (parent_local_time - tl->start_time) * tl->time_scale;
-    double dur = tl->duration;
-    if (raw < 0.0) raw = 0.0;
+    /* Do NOT initialize or render nested timeline children before start_time! */
+    if (raw < 0.0) {
+        if (tl->flags & GSAP_TW_FLAG_STARTED_EV) {
+            tl->raw_time = 0.0;
+            tl->local_time = 0.0;
+            render_timeline_children(e, child_slot, 0.0, depth + 1u);
+        }
+        return;
+    }
 
+    if (!(tl->flags & GSAP_TW_FLAG_STARTED_EV)) {
+        tl->flags |= GSAP_TW_FLAG_STARTED_EV;
+        if (tl->cb_flags & GSAP_CB_START) {
+            push_event(e, gsap_v_pack_handle(child_slot, tl->gen), GSAP_EV_START | GSAP_EV_TL_BIT);
+        }
+    }
+
+    double dur = tl->duration;
     if (dur <= 0.0) {
         tl->raw_time = 0.0;
         tl->local_time = 0.0;
         render_timeline_children(e, child_slot, 0.0, depth + 1u);
+        if (!(tl->flags & GSAP_TW_FLAG_COMPLETED_EV)) {
+            tl->flags |= GSAP_TW_FLAG_COMPLETED_EV;
+            if (tl->cb_flags & GSAP_CB_COMPLETE) {
+                push_event(e, gsap_v_pack_handle(child_slot, tl->gen), GSAP_EV_COMPLETE | GSAP_EV_TL_BIT);
+            }
+        }
         return;
     }
 
+    const double TINY = 1e-9;
     double rep_d = (tl->repeat < 0) ? 0.0 : (double)tl->repeat;
     double cycle = dur + tl->repeat_delay;
     double total_dur = (tl->repeat < 0) ? 1e18 : (dur * (rep_d + 1.0) + tl->repeat_delay * rep_d);
-    if (tl->repeat >= 0 && raw > total_dur) raw = total_dur;
+    int completed = (tl->repeat >= 0 && raw >= total_dur - TINY) ? 1 : 0;
+    if (completed) raw = total_dur;
     tl->raw_time = raw;
 
     double iter_f = (cycle > 0.0) ? gsap_floor(raw / cycle) : 0.0;
     double in_cycle = raw - iter_f * cycle;
-    if (tl->repeat >= 0 && raw >= total_dur) {
+    if (completed) {
         iter_f = (double)tl->repeat;
         in_cycle = dur;
     }
     if (in_cycle > dur) in_cycle = dur;
-    uint32_t iter_parity = (uint32_t)gsap_fmod(iter_f, 2.0);
-    int yoyo_flip = ((tl->flags & GSAP_TW_FLAG_YOYO) && gsap_v_yoyo_is_odd(iter_parity));
+    uint32_t iter_u = (iter_f < 4294967295.0) ? (uint32_t)iter_f : (uint32_t)gsap_fmod(iter_f, 2.0);
+    if (!completed && iter_u != tl->iteration) {
+        tl->iteration = iter_u;
+        if (tl->cb_flags & GSAP_CB_REPEAT) {
+            push_event(e, gsap_v_pack_handle(child_slot, tl->gen), GSAP_EV_REPEAT | GSAP_EV_TL_BIT);
+        }
+    }
+    int yoyo_flip = ((tl->flags & GSAP_TW_FLAG_YOYO) && gsap_v_yoyo_is_odd(iter_u & 1u));
     int rev_flip  = (tl->flags & GSAP_TW_FLAG_REVERSED) ? 1 : 0;
     tl->local_time = (yoyo_flip ^ rev_flip) ? (dur - in_cycle) : in_cycle;
 
     render_timeline_children(e, child_slot, tl->local_time, depth + 1u);
+    if (tl->cb_flags & GSAP_CB_UPDATE) {
+        push_event(e, gsap_v_pack_handle(child_slot, tl->gen), GSAP_EV_UPDATE | GSAP_EV_TL_BIT);
+    }
+    if (completed) {
+        if (!(tl->flags & GSAP_TW_FLAG_COMPLETED_EV)) {
+            tl->flags |= GSAP_TW_FLAG_COMPLETED_EV;
+            if (tl->cb_flags & GSAP_CB_COMPLETE) {
+                push_event(e, gsap_v_pack_handle(child_slot, tl->gen), GSAP_EV_COMPLETE | GSAP_EV_TL_BIT);
+            }
+        }
+    } else {
+        tl->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
+    }
 }
 
 static void render_timeline_children(gsap_engine_t *e, uint32_t tl_slot, double tl_time, uint32_t depth) {
@@ -1707,6 +1800,12 @@ void gsap_timeline_pause(gsap_engine_t *e, gsap_handle_t tl_h) {
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
     if (!tl) return;
     tl->state = GSAP_STATE_PAUSED;
+}
+
+void gsap_timeline_resume(gsap_engine_t *e, gsap_handle_t tl_h) {
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
+    if (!tl) return;
+    tl->state = GSAP_STATE_ACTIVE;
 }
 
 void gsap_timeline_reverse(gsap_engine_t *e, gsap_handle_t tl_h) {
@@ -1878,7 +1977,7 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
         if (!(tl->flags & GSAP_TW_FLAG_STARTED_EV)) {
             tl->flags |= GSAP_TW_FLAG_STARTED_EV;
             if (tl->cb_flags & GSAP_CB_START) {
-                push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_START);
+                push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_START | GSAP_EV_TL_BIT);
             }
         }
 
@@ -1891,12 +1990,12 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
             tl->local_time = 0.0;
             render_timeline_children(e, i, 0.0, 0u);
             if (tl->cb_flags & GSAP_CB_UPDATE) {
-                push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_UPDATE);
+                push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_UPDATE | GSAP_EV_TL_BIT);
             }
             if (dir < 0.0) {
                 tl->state = GSAP_STATE_COMPLETED;
-                if (tl->cb_flags & GSAP_CB_COMPLETE) {
-                    push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_COMPLETE);
+                if (tl->cb_flags & GSAP_CB_REVERSE_COMPLETE) {
+                    push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_REVERSE_COMPLETE | GSAP_EV_TL_BIT);
                 }
             }
         } else if (tl->repeat >= 0 && tl->raw_time >= total_dur) {
@@ -1908,13 +2007,13 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
             render_timeline_children(e, i, tl->local_time, 0u);
             /* GSAP emits onUpdate before onComplete on the final tick */
             if (tl->cb_flags & GSAP_CB_UPDATE) {
-                push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_UPDATE);
+                push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_UPDATE | GSAP_EV_TL_BIT);
             }
             tl->state = GSAP_STATE_COMPLETED;
             if (!(tl->flags & GSAP_TW_FLAG_COMPLETED_EV)) {
                 tl->flags |= GSAP_TW_FLAG_COMPLETED_EV;
                 if (tl->cb_flags & GSAP_CB_COMPLETE) {
-                    push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_COMPLETE);
+                    push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_COMPLETE | GSAP_EV_TL_BIT);
                 }
             }
         } else {
@@ -1925,14 +2024,14 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
             if (iter_u != tl->iteration) {
                 tl->iteration = iter_u;
                 if (tl->cb_flags & GSAP_CB_REPEAT) {
-                    push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_REPEAT);
+                    push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_REPEAT | GSAP_EV_TL_BIT);
                 }
             }
             int yoyo_flip = ((tl->flags & GSAP_TW_FLAG_YOYO) && gsap_v_yoyo_is_odd(iter_u & 1u));
             tl->local_time = yoyo_flip ? (dur - in_cycle) : in_cycle;
             render_timeline_children(e, i, tl->local_time, 0u);
             if (tl->cb_flags & GSAP_CB_UPDATE) {
-                push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_UPDATE);
+                push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_UPDATE | GSAP_EV_TL_BIT);
             }
         }
     }
@@ -1962,11 +2061,22 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
         /* Lazy start capture if delayed */
         if (!bb->inited) {
             bb->inited = 1u;
+            bb->uniform_mask = 0u;
             for (uint32_t p = 0; p < bb->prop_count; p++) {
                 uint32_t pid = bb->prop_ids[p];
                 const double *src = chans + (size_t)pid * (size_t)stride + first;
                 double *st_dst = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)cnt;
-                for (uint32_t j = 0; j < cnt; j++) st_dst[j] = src[j];
+                double s0 = src[0];
+                int is_uni = (s0 == s0) ? 1 : 0;
+                for (uint32_t j = 0; j < cnt; j++) {
+                    double sv = src[j];
+                    st_dst[j] = sv;
+                    if (sv != s0) is_uni = 0;
+                }
+                if (is_uni) {
+                    bb->uniform_mask |= (uint16_t)(1u << p);
+                    bb->uniform_starts[p] = s0;
+                }
             }
         }
 
@@ -1978,7 +2088,7 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
         const uint16_t *km = bb->has_kills ? (e->bulk_kill_masks + bb->kill_offset) : NULL;
 
         if (!bb->has_stagger) {
-            /* Uniform-progress SIMD128 path: d[j] = s[j] * inv_r + tv * r (NO bulk_changes!) */
+            /* Uniform-progress SIMD128 path: exact uniform-start zero-read + 4x-unrolled tiled heterogeneous */
             double p_norm = 1.0;
             if (dur <= 0.0 || (rep >= 0 && raw >= total_dur - TINY)) {
                 uint32_t fiter = (rep >= 0) ? ((uint32_t)rep & 1u) : 0u;
@@ -1996,36 +2106,83 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
             double inv_r = 1.0 - ratio;
             uint16_t dmask = bb->prop_mask;
 
-            for (uint32_t p = 0; p < bb->prop_count; p++) {
-                uint32_t pid = bb->prop_ids[p];
-                double tv_r = bb->to_vals[p] * ratio;
-                const double *s_ptr = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)cnt;
-                double *d_ptr = chans + (size_t)pid * (size_t)stride + first;
-
-                if (!km) {
+            if (!km) {
+                /* 1. Uniform-start channels: ZERO bulk_starts reads (50% less DRAM bandwidth!) */
+                uint32_t hetero_count = 0u;
+                uint32_t hetero_p[GSAP_PROP_COUNT];
+                for (uint32_t p = 0; p < bb->prop_count; p++) {
+                    if (bb->uniform_mask & (1u << p)) {
+                        uint32_t pid = bb->prop_ids[p];
+                        double val = bb->uniform_starts[p] * inv_r + bb->to_vals[p] * ratio;
+                        double *d_ptr = chans + (size_t)pid * (size_t)stride + first;
 #ifdef __wasm_simd128__
-                    v128_t vinv = wasm_f64x2_splat(inv_r);
-                    v128_t vto  = wasm_f64x2_splat(tv_r);
-                    uint32_t j = 0;
-                    for (; j + 3u < cnt; j += 4u) {
-                        v128_t s0 = wasm_v128_load(s_ptr + j);
-                        v128_t s1 = wasm_v128_load(s_ptr + j + 2u);
-                        wasm_v128_store(d_ptr + j,      wasm_f64x2_add(wasm_f64x2_mul(s0, vinv), vto));
-                        wasm_v128_store(d_ptr + j + 2u, wasm_f64x2_add(wasm_f64x2_mul(s1, vinv), vto));
-                    }
-                    for (; j + 1u < cnt; j += 2u) {
-                        v128_t s0 = wasm_v128_load(s_ptr + j);
-                        wasm_v128_store(d_ptr + j, wasm_f64x2_add(wasm_f64x2_mul(s0, vinv), vto));
-                    }
-                    for (; j < cnt; j++) {
-                        d_ptr[j] = s_ptr[j] * inv_r + tv_r;
-                    }
+                        v128_t vv = wasm_f64x2_splat(val);
+                        uint32_t j = 0;
+                        for (; j + 7u < cnt; j += 8u) {
+                            wasm_v128_store(d_ptr + j,      vv);
+                            wasm_v128_store(d_ptr + j + 2u, vv);
+                            wasm_v128_store(d_ptr + j + 4u, vv);
+                            wasm_v128_store(d_ptr + j + 6u, vv);
+                        }
+                        for (; j + 1u < cnt; j += 2u) {
+                            wasm_v128_store(d_ptr + j, vv);
+                        }
+                        for (; j < cnt; j++) d_ptr[j] = val;
 #else
-                    for (uint32_t j = 0; j < cnt; j++) {
-                        d_ptr[j] = s_ptr[j] * inv_r + tv_r;
-                    }
+                        uint32_t j = 0;
+                        for (; j + 3u < cnt; j += 4u) {
+                            d_ptr[j] = val; d_ptr[j + 1u] = val;
+                            d_ptr[j + 2u] = val; d_ptr[j + 3u] = val;
+                        }
+                        for (; j < cnt; j++) d_ptr[j] = val;
 #endif
-                } else {
+                    } else {
+                        hetero_p[hetero_count++] = p;
+                    }
+                }
+
+                /* 2. Heterogeneous-start channels: L1-tiled 4x-unrolled SIMD128 (8 doubles/iter) */
+                if (hetero_count > 0u) {
+                    const uint32_t TILE = 512u;
+                    for (uint32_t base = 0; base < cnt; base += TILE) {
+                        uint32_t tlen = (cnt - base < TILE) ? (cnt - base) : TILE;
+                        for (uint32_t hi = 0; hi < hetero_count; hi++) {
+                            uint32_t p = hetero_p[hi];
+                            uint32_t pid = bb->prop_ids[p];
+                            double tv_r = bb->to_vals[p] * ratio;
+                            const double *s_ptr = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)cnt + base;
+                            double *d_ptr = chans + (size_t)pid * (size_t)stride + first + base;
+#ifdef __wasm_simd128__
+                            v128_t vinv = wasm_f64x2_splat(inv_r);
+                            v128_t vto  = wasm_f64x2_splat(tv_r);
+                            uint32_t j = 0;
+                            for (; j + 7u < tlen; j += 8u) {
+                                v128_t s0 = wasm_v128_load(s_ptr + j);
+                                v128_t s1 = wasm_v128_load(s_ptr + j + 2u);
+                                v128_t s2 = wasm_v128_load(s_ptr + j + 4u);
+                                v128_t s3 = wasm_v128_load(s_ptr + j + 6u);
+                                wasm_v128_store(d_ptr + j,      wasm_f64x2_add(wasm_f64x2_mul(s0, vinv), vto));
+                                wasm_v128_store(d_ptr + j + 2u, wasm_f64x2_add(wasm_f64x2_mul(s1, vinv), vto));
+                                wasm_v128_store(d_ptr + j + 4u, wasm_f64x2_add(wasm_f64x2_mul(s2, vinv), vto));
+                                wasm_v128_store(d_ptr + j + 6u, wasm_f64x2_add(wasm_f64x2_mul(s3, vinv), vto));
+                            }
+                            for (; j + 1u < tlen; j += 2u) {
+                                v128_t s0 = wasm_v128_load(s_ptr + j);
+                                wasm_v128_store(d_ptr + j, wasm_f64x2_add(wasm_f64x2_mul(s0, vinv), vto));
+                            }
+                            for (; j < tlen; j++) d_ptr[j] = s_ptr[j] * inv_r + tv_r;
+#else
+                            for (uint32_t j = 0; j < tlen; j++) d_ptr[j] = s_ptr[j] * inv_r + tv_r;
+#endif
+                        }
+                    }
+                }
+            } else {
+                for (uint32_t p = 0; p < bb->prop_count; p++) {
+                    uint32_t pid = bb->prop_ids[p];
+                    double tv_r = bb->to_vals[p] * ratio;
+                    const double *s_ptr = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)cnt;
+                    double *d_ptr = chans + (size_t)pid * (size_t)stride + first;
                     uint16_t pbit = (uint16_t)(1u << pid);
                     for (uint32_t j = 0; j < cnt; j++) {
                         if (km[j] & pbit) d_ptr[j] = s_ptr[j] * inv_r + tv_r;
@@ -2043,11 +2200,36 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
                 }
             }
         } else {
-            /* Staggered Bulk SoA Tiled SIMD128 path (256-target L1-resident ratio tile!) */
+            /* Staggered Bulk SoA Tiled SIMD128 path + finished-target skip + strict-aliasing-clean ease cache */
             const double *delays = e->bulk_starts + bb->delay_offset;
-            double ratio_tile[256] __attribute__((aligned(16)));
-            double inv_tile[256]   __attribute__((aligned(16)));
+            GSAP_ALIGN16 double ratio_tile[256];
+            GSAP_ALIGN16 double inv_tile[256];
             uint8_t act_tile[256];
+
+            /* Exact IEEE-754 bit-keyed ease cache (0 approximation, zero strict-aliasing UB!). */
+            uint64_t stack_keys[256];
+            double   stack_vals[256];
+            uint32_t ec_sz = 256u;
+            uint32_t ec_shift = 56u;
+            uint64_t *ec_keys = stack_keys;
+            double   *ec_vals = stack_vals;
+            if (e->ease_cache_keys && e->ease_cache_vals && e->ease_cache_cap >= 4096u) {
+                ec_sz = 4096u; ec_shift = 52u;
+                ec_keys = e->ease_cache_keys;
+                ec_vals = e->ease_cache_vals;
+            } else if (e->ease_cache_keys && e->ease_cache_vals && e->ease_cache_cap >= 1024u) {
+                ec_sz = 1024u; ec_shift = 54u;
+                ec_keys = e->ease_cache_keys;
+                ec_vals = e->ease_cache_vals;
+            }
+            const uint32_t ec_mask = ec_sz - 1u;
+            for (uint32_t c = 0; c < ec_sz; c++) ec_keys[c] = UINT64_MAX;
+            /* Exclude custom eases AND built-in yoyo/wiggle/squash eases where ease(1.0) != 1.0 */
+            const int can_endpoint_fast = (bb->ease_id < GSAP_EASE_CUSTOM_BASE &&
+                                           bb->ease_id != GSAP_EASE_SLOW_YOYO &&
+                                           bb->ease_id != GSAP_EASE_CUSTOM_WIGGLE &&
+                                           bb->ease_id != GSAP_EASE_CUSTOM_BOUNCE_SQUASH) ? 1 : 0;
+            const double prev_raw = bb->prev_raw;
 
             int all_done = (rep >= 0 && raw >= bb->max_delay + total_dur - TINY) ? 1 : 0;
             uint16_t dmask = bb->prop_mask;
@@ -2058,7 +2240,8 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
                 uint32_t all_in_tile = 1u;
 
                 for (uint32_t t = 0; t < tlen; t++) {
-                    double r_j = raw - delays[base + t];
+                    double d_j = delays[base + t];
+                    double r_j = raw - d_j;
                     if (r_j < 0.0) {
                         act_tile[t] = 0u;
                         all_in_tile = 0u;
@@ -2066,12 +2249,20 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
                         inv_tile[t] = 1.0;
                         continue;
                     }
-                    any_in_tile = 1u;
-                    act_tile[t] = 1u;
                     double p_norm;
+                    int is_end = 0;
                     if (dur <= 0.0 || (rep >= 0 && r_j >= total_dur - TINY)) {
+                        /* Skip target ONLY if it had already started AND finished on an earlier frame */
+                        double prev_rj = prev_raw - d_j;
+                        if (rep >= 0 && prev_raw >= 0.0 && prev_rj >= 0.0 &&
+                            (dur <= 0.0 || prev_rj >= total_dur - TINY)) {
+                            act_tile[t] = 0u;
+                            all_in_tile = 0u;
+                            continue;
+                        }
                         uint32_t fiter = (rep >= 0) ? ((uint32_t)rep & 1u) : 0u;
                         p_norm = (bb->yoyo && gsap_v_yoyo_is_odd(fiter)) ? 0.0 : 1.0;
+                        is_end = 1;
                     } else {
                         double iter_f = gsap_floor(r_j / dur);
                         double lt = r_j - iter_f * dur;
@@ -2079,7 +2270,25 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
                         uint32_t odd = (uint32_t)gsap_fmod(iter_f, 2.0);
                         if (bb->yoyo && gsap_v_yoyo_is_odd(odd)) p_norm = 1.0 - p_norm;
                     }
-                    double rat = gsap_ease_eval(&e->eases, bb->ease_id, p_norm, bb->ease_p1, bb->ease_p2);
+                    any_in_tile = 1u;
+                    act_tile[t] = 1u;
+
+                    double rat;
+                    if (is_end && can_endpoint_fast) {
+                        rat = p_norm;
+                    } else {
+                        union { double d; uint64_t u; } conv;
+                        conv.d = p_norm;
+                        uint64_t bits = conv.u;
+                        uint32_t slot = (uint32_t)((bits * 0x9E3779B97F4A7C15ULL) >> ec_shift) & ec_mask;
+                        if (ec_keys[slot] == bits) {
+                            rat = ec_vals[slot];
+                        } else {
+                            rat = gsap_ease_eval(&e->eases, bb->ease_id, p_norm, bb->ease_p1, bb->ease_p2);
+                            ec_keys[slot] = bits;
+                            ec_vals[slot] = rat;
+                        }
+                    }
                     ratio_tile[t] = rat;
                     inv_tile[t] = 1.0 - rat;
                 }
@@ -2089,32 +2298,63 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
                 for (uint32_t p = 0; p < bb->prop_count; p++) {
                     uint32_t pid = bb->prop_ids[p];
                     double tv = bb->to_vals[p];
-                    const double *s_ptr = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)cnt + base;
                     double *d_ptr = chans + (size_t)pid * (size_t)stride + first + base;
+                    int is_uni = (bb->uniform_mask & (1u << p)) ? 1 : 0;
 
                     if (all_in_tile && !km) {
+                        if (is_uni) {
+                            double s0 = bb->uniform_starts[p];
 #ifdef __wasm_simd128__
-                        v128_t vtv = wasm_f64x2_splat(tv);
-                        uint32_t t = 0;
-                        for (; t + 1u < tlen; t += 2u) {
-                            v128_t vs = wasm_v128_load(s_ptr + t);
-                            v128_t vi = wasm_v128_load(inv_tile + t);
-                            v128_t vr = wasm_v128_load(ratio_tile + t);
-                            wasm_v128_store(d_ptr + t, wasm_f64x2_add(wasm_f64x2_mul(vs, vi), wasm_f64x2_mul(vtv, vr)));
-                        }
-                        for (; t < tlen; t++) {
-                            d_ptr[t] = s_ptr[t] * inv_tile[t] + tv * ratio_tile[t];
-                        }
+                            v128_t vs0 = wasm_f64x2_splat(s0);
+                            v128_t vtv = wasm_f64x2_splat(tv);
+                            uint32_t t = 0;
+                            for (; t + 3u < tlen; t += 4u) {
+                                v128_t vi0 = wasm_v128_load(inv_tile + t);
+                                v128_t vr0 = wasm_v128_load(ratio_tile + t);
+                                v128_t vi1 = wasm_v128_load(inv_tile + t + 2u);
+                                v128_t vr1 = wasm_v128_load(ratio_tile + t + 2u);
+                                wasm_v128_store(d_ptr + t,      wasm_f64x2_add(wasm_f64x2_mul(vs0, vi0), wasm_f64x2_mul(vtv, vr0)));
+                                wasm_v128_store(d_ptr + t + 2u, wasm_f64x2_add(wasm_f64x2_mul(vs0, vi1), wasm_f64x2_mul(vtv, vr1)));
+                            }
+                            for (; t + 1u < tlen; t += 2u) {
+                                v128_t vi0 = wasm_v128_load(inv_tile + t);
+                                v128_t vr0 = wasm_v128_load(ratio_tile + t);
+                                wasm_v128_store(d_ptr + t, wasm_f64x2_add(wasm_f64x2_mul(vs0, vi0), wasm_f64x2_mul(vtv, vr0)));
+                            }
+                            for (; t < tlen; t++) d_ptr[t] = s0 * inv_tile[t] + tv * ratio_tile[t];
 #else
-                        for (uint32_t t = 0; t < tlen; t++) {
-                            d_ptr[t] = s_ptr[t] * inv_tile[t] + tv * ratio_tile[t];
-                        }
+                            for (uint32_t t = 0; t < tlen; t++) d_ptr[t] = s0 * inv_tile[t] + tv * ratio_tile[t];
 #endif
+                        } else {
+                            const double *s_ptr = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)cnt + base;
+#ifdef __wasm_simd128__
+                            v128_t vtv = wasm_f64x2_splat(tv);
+                            uint32_t t = 0;
+                            for (; t + 1u < tlen; t += 2u) {
+                                v128_t vs = wasm_v128_load(s_ptr + t);
+                                v128_t vi = wasm_v128_load(inv_tile + t);
+                                v128_t vr = wasm_v128_load(ratio_tile + t);
+                                wasm_v128_store(d_ptr + t, wasm_f64x2_add(wasm_f64x2_mul(vs, vi), wasm_f64x2_mul(vtv, vr)));
+                            }
+                            for (; t < tlen; t++) d_ptr[t] = s_ptr[t] * inv_tile[t] + tv * ratio_tile[t];
+#else
+                            for (uint32_t t = 0; t < tlen; t++) d_ptr[t] = s_ptr[t] * inv_tile[t] + tv * ratio_tile[t];
+#endif
+                        }
                     } else if (!km) {
-                        for (uint32_t t = 0; t < tlen; t++) {
-                            if (act_tile[t]) d_ptr[t] = s_ptr[t] * inv_tile[t] + tv * ratio_tile[t];
+                        if (is_uni) {
+                            double s0 = bb->uniform_starts[p];
+                            for (uint32_t t = 0; t < tlen; t++) {
+                                if (act_tile[t]) d_ptr[t] = s0 * inv_tile[t] + tv * ratio_tile[t];
+                            }
+                        } else {
+                            const double *s_ptr = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)cnt + base;
+                            for (uint32_t t = 0; t < tlen; t++) {
+                                if (act_tile[t]) d_ptr[t] = s_ptr[t] * inv_tile[t] + tv * ratio_tile[t];
+                            }
                         }
                     } else {
+                        const double *s_ptr = e->bulk_starts + bb->data_offset + (size_t)p * (size_t)cnt + base;
                         uint16_t pbit = (uint16_t)(1u << pid);
                         for (uint32_t t = 0; t < tlen; t++) {
                             if (act_tile[t] && (km[base + t] & pbit)) {
@@ -2139,6 +2379,7 @@ static void step_bulk_batches(gsap_engine_t *e, double root_time) {
             }
             done = all_done;
         }
+        bb->prev_raw = raw;
 
         if (done) {
             bb->active = 0u;
@@ -2210,8 +2451,9 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
 
         /* First frame active: apply deferred overwrite (O(1) swap-safe!) + capture start values */
         if (!(tw->flags & GSAP_TW_FLAG_INITED)) {
-            if (tw->overwrite != GSAP_OVERWRITE_NONE) {
+            if (tw->overwrite != GSAP_OVERWRITE_NONE && !(tw->flags & GSAP_TW_FLAG_OVERWRITE_DONE)) {
                 apply_overwrite(e, slot, tw->target_id, tw->prop_mask, tw->overwrite);
+                tw->flags |= GSAP_TW_FLAG_OVERWRITE_DONE;
             }
             capture_tween_starts(e, tw);
         }
@@ -2302,7 +2544,10 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
         } else if (cycle > 0.0) {
             double iter_f = gsap_floor(raw / cycle);
             double in_cycle = raw - iter_f * cycle;
-            if (in_cycle > dur) {
+            if (rdelay <= 0.0 && in_cycle <= TINY && iter_f > 0.0) {
+                iter_f -= 1.0;
+                in_cycle = dur;
+            } else if (in_cycle > dur) {
                 in_cycle = dur;
                 in_rdelay = 1;
             }
@@ -2349,7 +2594,11 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
             tw->state = GSAP_STATE_COMPLETED;
             if (!(tw->flags & GSAP_TW_FLAG_COMPLETED_EV)) {
                 tw->flags |= GSAP_TW_FLAG_COMPLETED_EV;
-                if (tw->cb_flags & GSAP_CB_COMPLETE) {
+                if (is_rev) {
+                    if (tw->cb_flags & GSAP_CB_REVERSE_COMPLETE) {
+                        push_event(e, gsap_v_pack_handle(slot, tw->gen), GSAP_EV_REVERSE_COMPLETE);
+                    }
+                } else if (tw->cb_flags & GSAP_CB_COMPLETE) {
                     uint32_t ev = (tw->flags & GSAP_TW_FLAG_DELAYED_CALL) ? GSAP_EV_CALL : GSAP_EV_COMPLETE;
                     push_event(e, gsap_v_pack_handle(slot, tw->gen), ev);
                 }

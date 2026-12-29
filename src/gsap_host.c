@@ -1,0 +1,901 @@
+/*
+ * GSAP-C Native UI / GPUI Host Integration Implementation (C11 & C23 Compatible)
+ *
+ * Renderer-independent adapter backed directly by gsap_core.c + gsap_verified.c.
+ * Zero browser, JS, or WASM dependencies. Zero steady-state heap allocations.
+ * Hardened against all 5-reviewer adversarial audit findings:
+ *   - O(1) pending_pos swap-removal on unbind/ack (zero pending_list/changes overflow)
+ *   - Per-slot pending_write_gen selective acknowledge (clears applied slots, preserves mid-dispatch writes)
+ *   - Engine-time-anchored deadlines + smart idle-sleep advance (zero AT_DEADLINE/pause/clamp desync)
+ *   - gsap_tween_is_active() cleanup + engine->event_dropped propagation (zero IdleWhenNoLiveAnims leaks)
+ *   - Reentrancy-guarded drain_events + live-binding check per event
+ *   - 16-byte aligned arena layout & finite-value validation on all public entry points
+ */
+
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <stddef.h>
+#include "../include/gsap_host.h"
+#include "../include/gsap.h"
+#include "../include/gsap_verified.h"
+#include "../include/gsap_math.h"
+
+#define GSAP_HOST_DEFAULT_MAX_DT_NS 100000000ULL /* 100 ms */
+#define GSAP_HOST_PENDING_NONE      0xFFFFFFFFu
+
+typedef struct {
+    uint8_t  live;
+    uint8_t  _pad0;
+    uint16_t gen;        /* 1..4095 via gsap_v_next_gen */
+    uint32_t target_id;  /* 1-to-1 engine target slot */
+    uint64_t view_id;
+    uint32_t view_gen;
+    uint32_t flags;
+} host_binding_slot_t;
+
+typedef struct {
+    uint8_t        live;
+    uint8_t        delayed;
+    uint16_t       user_cb_flags;
+    gsap_handle_t  tween_h;
+    gsap_binding_t binding;
+    uint64_t       view_id;
+    uint32_t       view_gen;
+    uint64_t       user_tag;
+    uint64_t       start_engine_ns; /* monotonic engine_time_ns when delay finishes */
+    uint64_t       end_engine_ns;
+    int32_t        repeat;
+} host_anim_meta_t;
+
+struct gsap_host_s {
+    gsap_host_config_t   cfg;
+    gsap_engine_t       *engine;
+    void                *owned_buf;
+    size_t               owned_bytes;
+    bool                 uses_caller_arena;
+
+    /* Binding table (1-to-1 with target slots, generational handles) */
+    host_binding_slot_t *bindings;
+    uint32_t            *free_bindings;
+    uint32_t             free_binding_top;
+    uint32_t             live_bindings;
+
+    /* Animation metadata table indexed by tween slot */
+    host_anim_meta_t    *anim_meta;
+    uint32_t             max_anims;
+
+    /* Borrowed change span & O(1) swap-removable dirty state with per-slot write_gen */
+    gsap_host_change_t  *changes;
+    uint32_t             change_count;
+    uint16_t            *pending_masks;
+    uint32_t            *pending_list;
+    uint32_t            *pending_pos;        /* slot -> index in pending_list or GSAP_HOST_PENDING_NONE */
+    uint64_t            *pending_write_gen;  /* slot -> change_gen at last dirty write */
+    uint32_t             pending_count;
+    uint64_t             change_gen;
+    uint64_t             acked_gen;
+
+    /* Reentrancy-safe event snapshot buffer */
+    gsap_host_event_t   *ev_queue;
+    gsap_host_event_t   *ev_snap;
+    uint32_t             ev_count;
+    uint32_t             ev_dropped;
+    uint32_t             prev_engine_dropped;
+    uint32_t             max_events;
+    bool                 draining;
+
+    /* Monotonic host & engine clock state */
+    bool                 clock_initialized;
+    bool                 paused;
+    uint64_t             last_clock_ns;
+    uint64_t             engine_time_ns;
+    uint64_t             total_frames;
+    gsap_wake_t          last_wake;
+};
+
+static inline uint64_t sat_add_u64(uint64_t a, uint64_t b) {
+    return (UINT64_MAX - a < b) ? UINT64_MAX : (a + b);
+}
+
+static inline size_t align16(size_t n) {
+    return (n + 15u) & ~(size_t)15u;
+}
+
+static inline int checked_mul_sz(size_t a, size_t b, size_t *out) {
+    if (a != 0u && b > SIZE_MAX / a) return 0;
+    *out = a * b;
+    return 1;
+}
+
+static inline int checked_add_sz(size_t a, size_t b, size_t *out) {
+    if (a > SIZE_MAX - b) return 0;
+    *out = a + b;
+    return 1;
+}
+
+static inline int add_chunk(size_t *total, size_t count, size_t elem_sz) {
+    size_t prod = 0;
+    if (!checked_mul_sz(count, elem_sz, &prod)) return 0;
+    if (prod > SIZE_MAX - 15u) return 0;
+    return checked_add_sz(*total, align16(prod), total);
+}
+
+static inline gsap_binding_t pack_binding(uint32_t slot, uint16_t gen) {
+    return gsap_v_pack_handle(slot, gen);
+}
+
+static host_binding_slot_t *resolve_binding(gsap_host_t *host, gsap_binding_t h) {
+    if (!host || h == GSAP_INVALID_HANDLE) return NULL;
+    uint32_t slot = gsap_v_handle_slot(h);
+    uint32_t gen  = gsap_v_handle_gen(h);
+    if (gen == 0u || slot >= host->cfg.max_bindings) return NULL;
+    host_binding_slot_t *b = &host->bindings[slot];
+    if (!b->live || b->gen != gen) return NULL;
+    return b;
+}
+
+static const host_binding_slot_t *resolve_binding_const(const gsap_host_t *host, gsap_binding_t h) {
+    if (!host || h == GSAP_INVALID_HANDLE) return NULL;
+    uint32_t slot = gsap_v_handle_slot(h);
+    uint32_t gen  = gsap_v_handle_gen(h);
+    if (gen == 0u || slot >= host->cfg.max_bindings) return NULL;
+    const host_binding_slot_t *b = &host->bindings[slot];
+    if (!b->live || b->gen != gen) return NULL;
+    return b;
+}
+
+static inline uint16_t classify_damage(uint16_t mask) {
+    uint16_t dmg = GSAP_DAMAGE_NONE;
+    if (mask & 0x07FFu) dmg |= GSAP_DAMAGE_COMPOSITE; /* x,y,z,scale,rot,skew,opacity */
+    if (mask & 0x1800u) dmg |= GSAP_DAMAGE_LAYOUT;    /* width, height */
+    if (mask & 0xE000u) dmg |= GSAP_DAMAGE_PAINT;     /* colorR, colorG, colorB */
+    return dmg;
+}
+
+static void remove_pending_dirty(gsap_host_t *host, uint32_t slot) {
+    if (slot >= host->cfg.max_bindings) return;
+    host->pending_masks[slot] = 0u;
+    host->pending_write_gen[slot] = 0u;
+    uint32_t pos = host->pending_pos[slot];
+    if (pos != GSAP_HOST_PENDING_NONE && pos < host->pending_count) {
+        uint32_t last_idx = --host->pending_count;
+        if (pos != last_idx) {
+            uint32_t moved = host->pending_list[last_idx];
+            host->pending_list[pos] = moved;
+            host->pending_pos[moved] = pos;
+        }
+        host->pending_pos[slot] = GSAP_HOST_PENDING_NONE;
+    }
+}
+
+static void record_pending_dirty(gsap_host_t *host, uint32_t slot, uint16_t mask) {
+    if (!mask || slot >= host->cfg.max_bindings) return;
+    if (host->pending_pos[slot] == GSAP_HOST_PENDING_NONE) {
+        if (host->pending_count >= host->cfg.max_bindings) return;
+        uint32_t pos = host->pending_count++;
+        host->pending_list[pos] = slot;
+        host->pending_pos[slot] = pos;
+    }
+    host->pending_masks[slot] |= mask;
+    host->change_gen++;
+    host->pending_write_gen[slot] = host->change_gen;
+}
+
+static void push_host_event(gsap_host_t *host, const gsap_host_event_t *ev) {
+    if (host->ev_count < host->max_events) {
+        host->ev_queue[host->ev_count++] = *ev;
+    } else {
+        host->ev_dropped++;
+    }
+}
+
+static void sweep_inactive_anims(gsap_host_t *host) {
+    for (uint32_t i = 0; i < host->max_anims; i++) {
+        host_anim_meta_t *m = &host->anim_meta[i];
+        if (!m->live) continue;
+        if (!gsap_tween_is_active(host->engine, m->tween_h) || !gsap_host_binding_is_valid(host, m->binding)) {
+            if (gsap_tween_is_valid(host->engine, m->tween_h)) {
+                gsap_tween_kill(host->engine, m->tween_h);
+            }
+            m->live = 0u;
+            m->delayed = 0u;
+        } else if (m->delayed && host->engine_time_ns >= m->start_engine_ns) {
+            m->delayed = 0u;
+        }
+    }
+}
+
+static void maybe_notify_wake(gsap_host_t *host) {
+    gsap_wake_t w = gsap_host_next_wake(host);
+    if (w.kind != host->last_wake.kind || w.deadline_ns != host->last_wake.deadline_ns) {
+        host->last_wake = w;
+        if (host->cfg.wake_fn) {
+            host->cfg.wake_fn(host->cfg.wake_ctx, w);
+        }
+    }
+}
+
+static void normalize_cfg(const gsap_host_config_t *in, gsap_host_config_t *out) {
+    *out = *in;
+    if (out->max_bindings == 0u) out->max_bindings = 1024u;
+    if (out->max_anims == 0u)    out->max_anims = 2048u;
+    if (out->max_timelines < 2u) out->max_timelines = 16u;
+    if (out->max_events == 0u)   out->max_events = 512u;
+    if (out->max_dt_ns == 0u)    out->max_dt_ns = GSAP_HOST_DEFAULT_MAX_DT_NS;
+}
+
+gsap_host_config_t gsap_host_default_config(void) {
+    gsap_host_config_t c;
+    memset(&c, 0, sizeof(c));
+    c.struct_size   = (uint32_t)sizeof(gsap_host_config_t);
+    c.abi_version   = GSAP_HOST_ABI_VERSION;
+    c.max_bindings  = 1024u;
+    c.max_anims     = 2048u;
+    c.max_timelines = 16u;
+    c.max_events    = 512u;
+    c.max_dt_ns     = GSAP_HOST_DEFAULT_MAX_DT_NS;
+    c.reduced_motion = GSAP_REDUCED_MOTION_NONE;
+    return c;
+}
+
+size_t gsap_host_required_bytes(const gsap_host_config_t *cfg_in) {
+    if (!cfg_in) return 0u;
+    gsap_host_config_t cfg;
+    normalize_cfg(cfg_in, &cfg);
+    if (cfg.max_bindings > 1048575u || cfg.max_anims > 1048575u ||
+        cfg.max_timelines > 65536u || cfg.max_events > 65536u) {
+        return 0u;
+    }
+
+    size_t eng_bytes = gsap_engine_required_bytes(
+        cfg.max_bindings, cfg.max_anims, cfg.max_timelines, cfg.max_events
+    );
+    if (eng_bytes == 0u) return 0u;
+
+    size_t total = 16u; /* 16-byte alignment slack for caller_arena / malloc */
+    if (!add_chunk(&total, 1u, sizeof(gsap_host_t))) return 0u;
+    if (!add_chunk(&total, 1u, eng_bytes)) return 0u;
+    if (!add_chunk(&total, cfg.max_bindings, sizeof(host_binding_slot_t))) return 0u;
+    if (!add_chunk(&total, cfg.max_bindings, sizeof(uint32_t))) return 0u; /* free_bindings */
+    if (!add_chunk(&total, cfg.max_anims,    sizeof(host_anim_meta_t))) return 0u;
+    if (!add_chunk(&total, cfg.max_bindings, sizeof(gsap_host_change_t))) return 0u;
+    if (!add_chunk(&total, cfg.max_bindings, sizeof(uint16_t))) return 0u; /* pending_masks */
+    if (!add_chunk(&total, cfg.max_bindings, sizeof(uint32_t))) return 0u; /* pending_list */
+    if (!add_chunk(&total, cfg.max_bindings, sizeof(uint32_t))) return 0u; /* pending_pos */
+    if (!add_chunk(&total, cfg.max_bindings, sizeof(uint64_t))) return 0u; /* pending_write_gen */
+    if (!add_chunk(&total, cfg.max_events,   sizeof(gsap_host_event_t))) return 0u; /* ev_queue */
+    if (!add_chunk(&total, cfg.max_events,   sizeof(gsap_host_event_t))) return 0u; /* ev_snap */
+    return total;
+}
+
+static void *carve(uint8_t **cur, size_t bytes) {
+    void *p = (void *)(*cur);
+    *cur += align16(bytes);
+    return p;
+}
+
+gsap_status_t gsap_host_create(const gsap_host_config_t *cfg_in, gsap_host_t **out_host) {
+    if (!cfg_in || !out_host) return GSAP_STATUS_INVALID_ARG;
+    *out_host = NULL;
+    if (cfg_in->struct_size != sizeof(gsap_host_config_t) ||
+        cfg_in->abi_version != GSAP_HOST_ABI_VERSION) {
+        return GSAP_STATUS_ABI_MISMATCH;
+    }
+
+    gsap_host_config_t cfg;
+    normalize_cfg(cfg_in, &cfg);
+    size_t req = gsap_host_required_bytes(&cfg);
+    if (req == 0u) return GSAP_STATUS_CAPACITY_EXCEEDED;
+
+    void *raw = NULL;
+    bool caller_arena = false;
+    if (cfg.caller_arena != NULL) {
+        if (cfg.caller_arena_bytes < req) return GSAP_STATUS_CAPACITY_EXCEEDED;
+        raw = cfg.caller_arena;
+        caller_arena = true;
+    } else if (cfg.alloc_fn != NULL) {
+        raw = cfg.alloc_fn(cfg.alloc_ctx, req, 16u);
+        if (!raw) return GSAP_STATUS_OUT_OF_MEMORY;
+    } else {
+        raw = malloc(req);
+        if (!raw) return GSAP_STATUS_OUT_OF_MEMORY;
+    }
+
+    memset(raw, 0, req);
+    uintptr_t raw_addr = (uintptr_t)raw;
+    uintptr_t aligned_addr = (raw_addr + 15u) & ~(uintptr_t)15u;
+    uint8_t *cur = (uint8_t *)aligned_addr;
+
+    gsap_host_t *host = (gsap_host_t *)carve(&cur, sizeof(gsap_host_t));
+    host->cfg = cfg;
+    host->owned_buf = raw;
+    host->owned_bytes = req;
+    host->uses_caller_arena = caller_arena;
+    host->max_anims = cfg.max_anims;
+    host->max_events = cfg.max_events;
+
+    size_t eng_bytes = gsap_engine_required_bytes(
+        cfg.max_bindings, cfg.max_anims, cfg.max_timelines, cfg.max_events
+    );
+    void *eng_mem = carve(&cur, eng_bytes);
+    host->engine = gsap_engine_init(
+        eng_mem, eng_bytes, cfg.max_bindings, cfg.max_anims, cfg.max_timelines, cfg.max_events
+    );
+    if (!host->engine) {
+        if (!caller_arena) {
+            if (cfg.free_fn) cfg.free_fn(cfg.alloc_ctx, raw, req);
+            else free(raw);
+        }
+        return GSAP_STATUS_OUT_OF_MEMORY;
+    }
+
+    /* Pre-create 1-to-1 engine target slots matching binding slots [0..max_bindings) */
+    uint32_t first = gsap_targets_create_bulk(host->engine, cfg.max_bindings);
+    if (first != 0u) {
+        if (!caller_arena) {
+            if (cfg.free_fn) cfg.free_fn(cfg.alloc_ctx, raw, req);
+            else free(raw);
+        }
+        return GSAP_STATUS_CAPACITY_EXCEEDED;
+    }
+
+    host->bindings          = (host_binding_slot_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(host_binding_slot_t));
+    host->free_bindings     = (uint32_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint32_t));
+    host->anim_meta         = (host_anim_meta_t *)carve(&cur, (size_t)cfg.max_anims * sizeof(host_anim_meta_t));
+    host->changes           = (gsap_host_change_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(gsap_host_change_t));
+    host->pending_masks     = (uint16_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint16_t));
+    host->pending_list      = (uint32_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint32_t));
+    host->pending_pos       = (uint32_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint32_t));
+    host->pending_write_gen = (uint64_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint64_t));
+    host->ev_queue          = (gsap_host_event_t *)carve(&cur, (size_t)cfg.max_events * sizeof(gsap_host_event_t));
+    host->ev_snap           = (gsap_host_event_t *)carve(&cur, (size_t)cfg.max_events * sizeof(gsap_host_event_t));
+
+    host->free_binding_top = cfg.max_bindings;
+    for (uint32_t i = 0; i < cfg.max_bindings; i++) {
+        host->bindings[i].live = 0u;
+        host->bindings[i].gen = 1u;
+        host->bindings[i].target_id = i;
+        host->pending_pos[i] = GSAP_HOST_PENDING_NONE;
+        host->free_bindings[i] = cfg.max_bindings - 1u - i;
+    }
+
+    host->last_wake.kind = GSAP_WAKE_IDLE;
+    host->last_wake.deadline_ns = 0u;
+
+    *out_host = host;
+    return GSAP_STATUS_OK;
+}
+
+void gsap_host_destroy(gsap_host_t *host) {
+    if (!host) return;
+    if (host->last_wake.kind != GSAP_WAKE_IDLE) {
+        host->last_wake.kind = GSAP_WAKE_IDLE;
+        host->last_wake.deadline_ns = 0u;
+        if (host->cfg.wake_fn) host->cfg.wake_fn(host->cfg.wake_ctx, host->last_wake);
+    }
+    void *buf = host->owned_buf;
+    size_t sz = host->owned_bytes;
+    gsap_free_fn ffn = host->cfg.free_fn;
+    void *fctx = host->cfg.alloc_ctx;
+    bool caller = host->uses_caller_arena;
+    memset(host, 0, sizeof(*host));
+    if (!caller && buf) {
+        if (ffn) ffn(fctx, buf, sz);
+        else free(buf);
+    }
+}
+
+void gsap_host_set_reduced_motion(gsap_host_t *host, uint32_t policy) {
+    if (!host) return;
+    host->cfg.reduced_motion = policy;
+}
+
+void gsap_host_set_paused(gsap_host_t *host, bool paused) {
+    if (!host) return;
+    host->paused = paused;
+    maybe_notify_wake(host);
+}
+
+gsap_status_t gsap_host_bind(
+    gsap_host_t *host,
+    gsap_view_ref_t view,
+    const double initial_values[GSAP_PROP_COUNT],
+    gsap_binding_t *out_binding
+) {
+    if (!host || !out_binding) return GSAP_STATUS_INVALID_ARG;
+    *out_binding = GSAP_INVALID_HANDLE;
+    if (host->free_binding_top == 0u) return GSAP_STATUS_CAPACITY_EXCEEDED;
+
+    uint32_t slot = host->free_bindings[--host->free_binding_top];
+    host_binding_slot_t *b = &host->bindings[slot];
+    b->live = 1u;
+    b->view_id = view.view_id;
+    b->view_gen = view.generation;
+    b->flags = view.flags;
+    host->live_bindings++;
+
+    /* Initialize channels cleanly (never leak prior occupant's value even if initial_values has NaN/Inf!) */
+    for (uint32_t p = 0; p < GSAP_PROP_COUNT; p++) {
+        double def_v = (p == GSAP_PROP_SCALE_X || p == GSAP_PROP_SCALE_Y || p == GSAP_PROP_OPACITY) ? 1.0 : 0.0;
+        double v = (initial_values && gsap_is_finite(initial_values[p])) ? initial_values[p] : def_v;
+        gsap_target_set(host->engine, slot, p, v);
+    }
+    remove_pending_dirty(host, slot);
+    gsap_clear_frame_buffers(host->engine);
+
+    *out_binding = pack_binding(slot, b->gen);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_unbind(gsap_host_t *host, gsap_binding_t binding) {
+    host_binding_slot_t *b = resolve_binding(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+
+    uint32_t slot = b->target_id;
+    gsap_kill_tweens_of(host->engine, slot, 0xFFFFu);
+
+    for (uint32_t i = 0; i < host->max_anims; i++) {
+        if (host->anim_meta[i].live && host->anim_meta[i].binding == binding) {
+            host->anim_meta[i].live = 0u;
+            host->anim_meta[i].delayed = 0u;
+        }
+    }
+
+    b->live = 0u;
+    b->gen = (uint16_t)gsap_v_next_gen(b->gen);
+    remove_pending_dirty(host, slot);
+    host->free_bindings[host->free_binding_top++] = slot;
+    if (host->live_bindings > 0u) host->live_bindings--;
+
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+uint32_t gsap_host_unbind_view(gsap_host_t *host, uint64_t view_id, uint32_t generation) {
+    if (!host) return 0u;
+    uint32_t removed = 0u;
+    for (uint32_t i = 0; i < host->cfg.max_bindings; i++) {
+        host_binding_slot_t *b = &host->bindings[i];
+        if (b->live && b->view_id == view_id && b->view_gen == generation) {
+            if (gsap_host_unbind(host, pack_binding(i, b->gen)) == GSAP_STATUS_OK) {
+                removed++;
+            }
+        }
+    }
+    return removed;
+}
+
+bool gsap_host_binding_is_valid(const gsap_host_t *host, gsap_binding_t binding) {
+    return resolve_binding_const(host, binding) != NULL;
+}
+
+gsap_status_t gsap_host_set_prop(gsap_host_t *host, gsap_binding_t binding, uint32_t prop_id, double value) {
+    host_binding_slot_t *b = resolve_binding(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+    if (prop_id >= GSAP_PROP_COUNT || !gsap_is_finite(value)) return GSAP_STATUS_INVALID_ARG;
+    gsap_target_set(host->engine, b->target_id, prop_id, value);
+    record_pending_dirty(host, b->target_id, (uint16_t)(1u << prop_id));
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_get_prop(const gsap_host_t *host, gsap_binding_t binding, uint32_t prop_id, double *out_value) {
+    const host_binding_slot_t *b = resolve_binding_const(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+    if (!out_value || prop_id >= GSAP_PROP_COUNT) return GSAP_STATUS_INVALID_ARG;
+    *out_value = gsap_target_get(host->engine, b->target_id, prop_id);
+    return GSAP_STATUS_OK;
+}
+
+static gsap_status_t schedule_anim(
+    gsap_host_t *host,
+    gsap_binding_t binding,
+    const gsap_anim_desc_t *desc,
+    uint32_t overwrite_override,
+    gsap_anim_t *out_anim
+) {
+    if (!host || !desc) return GSAP_STATUS_INVALID_ARG;
+    if (out_anim) *out_anim = GSAP_INVALID_HANDLE;
+    if (desc->struct_size != sizeof(gsap_anim_desc_t)) return GSAP_STATUS_ABI_MISMATCH;
+    if (desc->prop_count == 0u || desc->prop_count > GSAP_PROP_COUNT) return GSAP_STATUS_INVALID_ARG;
+
+    host_binding_slot_t *b = resolve_binding(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+
+    /* Validate all property IDs & finite numbers BEFORE mutating engine state */
+    for (uint32_t i = 0; i < desc->prop_count; i++) {
+        if (desc->prop_ids[i] >= GSAP_PROP_COUNT) return GSAP_STATUS_INVALID_ARG;
+        if (!gsap_is_finite(desc->to_vals[i])) return GSAP_STATUS_INVALID_ARG;
+        if (desc->has_from && !gsap_is_finite(desc->from_vals[i])) return GSAP_STATUS_INVALID_ARG;
+    }
+
+    uint64_t dur_ns = desc->duration_ns;
+    uint64_t delay_ns = desc->delay_ns;
+    if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY) {
+        dur_ns = 0u;
+        delay_ns = 0u;
+    } else if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_SHORTEN_10X) {
+        dur_ns = (dur_ns > 0u) ? ((dur_ns >= 10u) ? (dur_ns / 10u) : 1u) : 0u;
+        delay_ns /= 10u;
+    }
+
+    double dur_sec = (double)dur_ns * 1e-9;
+    double delay_sec = (double)delay_ns * 1e-9;
+    uint32_t mode_flags = desc->has_from ? (GSAP_TW_FLAG_FROM_TO | GSAP_TW_FLAG_IMMEDIATE_RENDER) : 0u;
+
+    gsap_handle_t h = gsap_tween_begin(
+        host->engine,
+        b->target_id,
+        GSAP_INVALID_HANDLE,
+        dur_sec,
+        delay_sec,
+        desc->ease_id,
+        desc->ease_p1,
+        desc->ease_p2,
+        desc->repeat,
+        0.0,
+        desc->yoyo,
+        overwrite_override,
+        desc->cb_flags | GSAP_CB_COMPLETE,
+        mode_flags
+    );
+    if (h == GSAP_INVALID_HANDLE) return GSAP_STATUS_CAPACITY_EXCEEDED;
+
+    uint16_t mask = 0u;
+    for (uint32_t i = 0; i < desc->prop_count; i++) {
+        uint32_t pid = desc->prop_ids[i];
+        double fv = desc->has_from ? desc->from_vals[i] : gsap_target_get(host->engine, b->target_id, pid);
+        if (!gsap_tween_add_prop(host->engine, h, pid, fv, desc->to_vals[i])) {
+            gsap_tween_kill(host->engine, h);
+            return GSAP_STATUS_CAPACITY_EXCEEDED;
+        }
+        mask |= (uint16_t)(1u << pid);
+    }
+
+    gsap_tween_commit(host->engine, h, 0.0, 0);
+
+    /* Sweep any anim_meta slots overwritten by gsap_tween_commit */
+    if (overwrite_override != GSAP_OVERWRITE_NONE) {
+        sweep_inactive_anims(host);
+    }
+
+    if (dur_ns == 0u && delay_ns == 0u) {
+        /* Apply immediately for reduced-motion / zero-duration animations */
+        int odd_yoyo = (desc->yoyo && desc->repeat > 0 && ((uint32_t)desc->repeat & 1u)) ? 1 : 0;
+        for (uint32_t i = 0; i < desc->prop_count; i++) {
+            double final_v = (odd_yoyo && desc->has_from) ? desc->from_vals[i] : desc->to_vals[i];
+            gsap_target_set(host->engine, b->target_id, desc->prop_ids[i], final_v);
+        }
+        gsap_tween_kill(host->engine, h);
+        record_pending_dirty(host, b->target_id, mask);
+        if (desc->cb_flags & GSAP_CB_START) {
+            gsap_host_event_t ev = { GSAP_INVALID_HANDLE, binding, b->view_id, b->view_gen, GSAP_EV_START, desc->user_tag };
+            push_host_event(host, &ev);
+        }
+        if (desc->cb_flags & GSAP_CB_COMPLETE) {
+            gsap_host_event_t ev = { GSAP_INVALID_HANDLE, binding, b->view_id, b->view_gen, GSAP_EV_COMPLETE, desc->user_tag };
+            push_host_event(host, &ev);
+        }
+        if (out_anim) *out_anim = GSAP_INVALID_HANDLE;
+    } else {
+        uint32_t slot = gsap_v_handle_slot(h);
+        if (slot < host->max_anims) {
+            host_anim_meta_t *m = &host->anim_meta[slot];
+            m->live = 1u;
+            m->delayed = (delay_ns > 0u) ? 1u : 0u;
+            m->user_cb_flags = (uint16_t)(desc->cb_flags & 0xFFFFu);
+            m->tween_h = h;
+            m->binding = binding;
+            m->view_id = b->view_id;
+            m->view_gen = b->view_gen;
+            m->user_tag = desc->user_tag;
+            m->start_engine_ns = sat_add_u64(host->engine_time_ns, delay_ns);
+            m->end_engine_ns = sat_add_u64(m->start_engine_ns, dur_ns);
+            m->repeat = desc->repeat;
+        }
+        if (desc->has_from) {
+            record_pending_dirty(host, b->target_id, mask);
+        }
+        if (out_anim) *out_anim = h;
+    }
+
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_animate(
+    gsap_host_t *host,
+    gsap_binding_t binding,
+    const gsap_anim_desc_t *desc,
+    gsap_anim_t *out_anim
+) {
+    if (!desc) return GSAP_STATUS_INVALID_ARG;
+    return schedule_anim(host, binding, desc, desc->overwrite, out_anim);
+}
+
+gsap_status_t gsap_host_retarget(
+    gsap_host_t *host,
+    gsap_binding_t binding,
+    const gsap_anim_desc_t *desc,
+    gsap_anim_t *out_anim
+) {
+    return schedule_anim(host, binding, desc, GSAP_OVERWRITE_AUTO, out_anim);
+}
+
+gsap_status_t gsap_host_cancel(gsap_host_t *host, gsap_anim_t anim) {
+    if (!host || anim == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (!gsap_tween_is_active(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
+    uint32_t slot = gsap_v_handle_slot(anim);
+    gsap_tween_kill(host->engine, anim);
+    if (slot < host->max_anims && host->anim_meta[slot].tween_h == anim) {
+        host->anim_meta[slot].live = 0u;
+        host->anim_meta[slot].delayed = 0u;
+    }
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_cancel_binding(gsap_host_t *host, gsap_binding_t binding, uint16_t prop_mask) {
+    host_binding_slot_t *b = resolve_binding(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+    gsap_kill_tweens_of(host->engine, b->target_id, prop_mask);
+    sweep_inactive_anims(host);
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
+    if (!host) return GSAP_STATUS_INVALID_ARG;
+
+    if (!host->clock_initialized) {
+        host->clock_initialized = true;
+        sweep_inactive_anims(host);
+        bool any_live = false;
+        for (uint32_t i = 0; i < host->max_anims; i++) {
+            if (host->anim_meta[i].live) { any_live = true; break; }
+        }
+        /* Establish epoch if no animations are queued OR if timestamp looks like a real wall/monotonic epoch (> 10s) */
+        if (!any_live || now_ns > 10000000000ULL) {
+            host->last_clock_ns = now_ns;
+            maybe_notify_wake(host);
+            return GSAP_STATUS_OK;
+        }
+    }
+
+    if (now_ns < host->last_clock_ns) {
+        return GSAP_STATUS_INVALID_CLOCK;
+    }
+    uint64_t delta_ns = now_ns - host->last_clock_ns;
+    host->last_clock_ns = now_ns;
+    if (host->paused || delta_ns == 0u) {
+        maybe_notify_wake(host);
+        return GSAP_STATUS_OK;
+    }
+
+    /* Smart clamp: if all live animations are delayed (host slept until AT_DEADLINE),
+     * allow the idle sleep portion to advance cleanly and clamp ONLY active time past the deadline! */
+    uint64_t effective_ns = delta_ns;
+    if (effective_ns > host->cfg.max_dt_ns) {
+        bool has_immediate = false;
+        uint64_t earliest_rem = UINT64_MAX;
+        for (uint32_t i = 0; i < host->max_anims; i++) {
+            const host_anim_meta_t *m = &host->anim_meta[i];
+            if (!m->live || !gsap_tween_is_active(host->engine, m->tween_h)) continue;
+            if (!m->delayed || m->start_engine_ns <= host->engine_time_ns) {
+                has_immediate = true;
+                break;
+            }
+            uint64_t rem = m->start_engine_ns - host->engine_time_ns;
+            if (rem < earliest_rem) earliest_rem = rem;
+        }
+        if (has_immediate) {
+            effective_ns = host->cfg.max_dt_ns;
+        } else if (earliest_rem != UINT64_MAX) {
+            if (delta_ns > earliest_rem) {
+                uint64_t active_tail = delta_ns - earliest_rem;
+                if (active_tail > host->cfg.max_dt_ns) active_tail = host->cfg.max_dt_ns;
+                effective_ns = sat_add_u64(earliest_rem, active_tail);
+            }
+        }
+    }
+
+    host->engine_time_ns = sat_add_u64(host->engine_time_ns, effective_ns);
+    double dt = (double)effective_ns * 1e-9;
+    uint32_t dirty_n = gsap_tick(host->engine, dt);
+    host->total_frames++;
+
+    /* Propagate any engine-level event queue drops into host->ev_dropped */
+    if (host->engine->event_dropped > host->prev_engine_dropped) {
+        host->ev_dropped += (host->engine->event_dropped - host->prev_engine_dropped);
+        host->prev_engine_dropped = host->engine->event_dropped;
+    }
+
+    if (dirty_n > 0u) {
+        const uint32_t *dl = gsap_dirty_list_ptr(host->engine);
+        const uint16_t *dm = gsap_dirty_mask_ptr(host->engine);
+        for (uint32_t i = 0; i < dirty_n; i++) {
+            uint32_t slot = dl[i];
+            if (slot < host->cfg.max_bindings && host->bindings[slot].live) {
+                record_pending_dirty(host, slot, dm[slot]);
+            }
+        }
+    }
+
+    uint32_t ev_n = gsap_event_count(host->engine);
+    const gsap_event_t *evs = gsap_events_ptr(host->engine);
+    for (uint32_t i = 0; i < ev_n; i++) {
+        uint32_t h = evs[i].handle;
+        uint32_t etype = evs[i].type & GSAP_EV_TYPE_MASK;
+        if (evs[i].type & GSAP_EV_TL_BIT) continue;
+        uint32_t slot = gsap_v_handle_slot(h);
+        if (slot >= host->max_anims) continue;
+        host_anim_meta_t *m = &host->anim_meta[slot];
+        if (!m->live || m->tween_h != h) continue;
+        if (!gsap_host_binding_is_valid(host, m->binding)) {
+            m->live = 0u;
+            continue;
+        }
+        if (etype == GSAP_EV_START) m->delayed = 0u;
+
+        bool want = false;
+        if (etype == GSAP_EV_START    && (m->user_cb_flags & GSAP_CB_START))    want = true;
+        if (etype == GSAP_EV_UPDATE   && (m->user_cb_flags & GSAP_CB_UPDATE))   want = true;
+        if (etype == GSAP_EV_REPEAT   && (m->user_cb_flags & GSAP_CB_REPEAT))   want = true;
+        if (etype == GSAP_EV_COMPLETE && (m->user_cb_flags & GSAP_CB_COMPLETE)) want = true;
+        if (want) {
+            gsap_host_event_t hev;
+            hev.anim = h;
+            hev.binding = m->binding;
+            hev.view_id = m->view_id;
+            hev.view_gen = m->view_gen;
+            hev.event_type = etype;
+            hev.user_tag = m->user_tag;
+            push_host_event(host, &hev);
+        }
+        if (etype == GSAP_EV_COMPLETE) {
+            m->live = 0u;
+            m->delayed = 0u;
+            gsap_tween_kill(host->engine, h);
+        }
+    }
+
+    /* Sweep ANY completed/killed tweens regardless of whether engine->events overflowed! */
+    sweep_inactive_anims(host);
+
+    gsap_clear_frame_buffers(host->engine);
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_sample_binding(
+    const gsap_host_t *host,
+    gsap_binding_t binding,
+    double out_values[GSAP_PROP_COUNT]
+) {
+    const host_binding_slot_t *b = resolve_binding_const(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+    if (!out_values) return GSAP_STATUS_INVALID_ARG;
+    for (uint32_t p = 0; p < GSAP_PROP_COUNT; p++) {
+        out_values[p] = gsap_target_get(host->engine, b->target_id, p);
+    }
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_read_changes(gsap_host_t *host, gsap_change_span_t *out_span) {
+    if (!host || !out_span) return GSAP_STATUS_INVALID_ARG;
+    uint32_t out_n = 0u;
+    uint32_t limit = host->pending_count;
+    if (limit > host->cfg.max_bindings) limit = host->cfg.max_bindings;
+    for (uint32_t i = 0; i < limit && out_n < host->cfg.max_bindings; i++) {
+        uint32_t slot = host->pending_list[i];
+        if (slot >= host->cfg.max_bindings) continue;
+        uint16_t mask = host->pending_masks[slot];
+        if (!mask || !host->bindings[slot].live) continue;
+        host_binding_slot_t *b = &host->bindings[slot];
+        gsap_host_change_t *c = &host->changes[out_n++];
+        c->view_id = b->view_id;
+        c->view_gen = b->view_gen;
+        c->binding = pack_binding(slot, b->gen);
+        c->prop_mask = mask;
+        c->damage_flags = classify_damage(mask);
+        for (uint32_t p = 0; p < GSAP_PROP_COUNT; p++) {
+            c->values[p] = (mask & (1u << p)) ? gsap_target_get(host->engine, slot, p) : 0.0;
+        }
+    }
+    host->change_count = out_n;
+    out_span->items = host->changes;
+    out_span->count = out_n;
+    out_span->_pad = 0u;
+    out_span->change_gen = host->change_gen;
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_acknowledge(gsap_host_t *host, uint64_t change_gen) {
+    if (!host) return GSAP_STATUS_INVALID_ARG;
+    if (change_gen > host->change_gen) return GSAP_STATUS_INVALID_ARG;
+    if (change_gen > host->acked_gen) host->acked_gen = change_gen;
+
+    /* Selectively clear ONLY slots whose last write_gen <= change_gen;
+     * preserve any slot written AFTER change_gen (mid-dispatch writes) without re-emitting applied slots! */
+    uint32_t i = 0u;
+    while (i < host->pending_count) {
+        uint32_t slot = host->pending_list[i];
+        if (host->pending_write_gen[slot] <= change_gen) {
+            remove_pending_dirty(host, slot);
+        } else {
+            i++;
+        }
+    }
+    return GSAP_STATUS_OK;
+}
+
+gsap_wake_t gsap_host_next_wake(const gsap_host_t *host) {
+    gsap_wake_t w;
+    w.kind = GSAP_WAKE_IDLE;
+    w._pad = 0u;
+    w.deadline_ns = 0u;
+    if (!host || host->paused) return w;
+
+    bool has_delayed = false;
+    uint64_t earliest_rem = UINT64_MAX;
+    for (uint32_t i = 0; i < host->max_anims; i++) {
+        const host_anim_meta_t *m = &host->anim_meta[i];
+        if (!m->live) continue;
+        if (!gsap_tween_is_active(host->engine, m->tween_h)) continue;
+        if (!m->delayed || m->start_engine_ns <= host->engine_time_ns) {
+            w.kind = GSAP_WAKE_IMMEDIATE;
+            w.deadline_ns = host->last_clock_ns;
+            return w;
+        }
+        has_delayed = true;
+        uint64_t rem = m->start_engine_ns - host->engine_time_ns;
+        if (rem < earliest_rem) earliest_rem = rem;
+    }
+
+    if (has_delayed) {
+        w.kind = GSAP_WAKE_AT_DEADLINE;
+        w.deadline_ns = sat_add_u64(host->last_clock_ns, earliest_rem);
+    }
+    return w;
+}
+
+uint32_t gsap_host_drain_events(gsap_host_t *host, gsap_host_event_fn fn, void *user_ctx) {
+    if (!host || host->draining || host->ev_count == 0u) return 0u;
+    host->draining = true;
+    uint32_t n = host->ev_count;
+    memcpy(host->ev_snap, host->ev_queue, (size_t)n * sizeof(gsap_host_event_t));
+    host->ev_count = 0u;
+    uint32_t delivered = 0u;
+    if (fn) {
+        for (uint32_t i = 0; i < n; i++) {
+            /* Do NOT deliver queued events to a binding already unbound by an earlier callback */
+            if (!gsap_host_binding_is_valid(host, host->ev_snap[i].binding)) continue;
+            fn(user_ctx, &host->ev_snap[i]);
+            delivered++;
+        }
+    } else {
+        delivered = n;
+    }
+    host->draining = false;
+    return delivered;
+}
+
+void gsap_host_get_stats(const gsap_host_t *host, gsap_host_stats_t *out_stats) {
+    if (!host || !out_stats) return;
+    uint32_t active = 0u, delayed = 0u;
+    for (uint32_t i = 0; i < host->max_anims; i++) {
+        const host_anim_meta_t *m = &host->anim_meta[i];
+        if (!m->live || !gsap_tween_is_active(host->engine, m->tween_h)) continue;
+        if (m->delayed && m->start_engine_ns > host->engine_time_ns) delayed++;
+        else active++;
+    }
+    out_stats->live_bindings = host->live_bindings;
+    out_stats->active_anims = active;
+    out_stats->delayed_anims = delayed;
+    out_stats->pending_changes = host->pending_count;
+    out_stats->pending_events = host->ev_count;
+    out_stats->dropped_events = host->ev_dropped;
+    out_stats->total_frames = host->total_frames;
+    out_stats->last_clock_ns = host->last_clock_ns;
+    out_stats->arena_bytes = host->owned_bytes;
+}

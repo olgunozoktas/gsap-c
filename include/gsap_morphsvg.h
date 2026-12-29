@@ -7,15 +7,19 @@
 #define GSAP_MORPH_MAX_SEGS    128
 #define GSAP_MORPH_MAX_COORDS  (GSAP_MORPH_MAX_SEGS * 8)
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     uint8_t  used;
     uint8_t  closed;
     uint32_t seg_count;
     uint64_t move_mask[2]; /* bit i == 1 if segment i begins a new subpath */
     /* Flat [x0,y0, x1,y1, x2,y2, x3,y3] per segment (16-byte aligned for SIMD128!) */
-    double   start_coords[GSAP_MORPH_MAX_COORDS] __attribute__((aligned(16)));
-    double   diff_coords[GSAP_MORPH_MAX_COORDS]  __attribute__((aligned(16)));
-    double   out_coords[GSAP_MORPH_MAX_COORDS]   __attribute__((aligned(16)));
+    GSAP_ALIGN16 double start_coords[GSAP_MORPH_MAX_COORDS];
+    GSAP_ALIGN16 double diff_coords[GSAP_MORPH_MAX_COORDS];
+    GSAP_ALIGN16 double out_coords[GSAP_MORPH_MAX_COORDS];
 } gsap_morph_pair_t;
 
 typedef struct {
@@ -69,5 +73,9 @@ uint32_t gsap_morph_to_svg(
 const double *gsap_morph_out_ptr(const gsap_morph_registry_t *reg, uint32_t morph_id);
 uint32_t      gsap_morph_seg_count(const gsap_morph_registry_t *reg, uint32_t morph_id);
 uint8_t       gsap_morph_is_closed(const gsap_morph_registry_t *reg, uint32_t morph_id);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* GSAP_MORPHSVG_H */

@@ -3,12 +3,14 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { createRequire } from "node:module";
 import { createFullGsap } from "../js/all.js";
+import { verifyChannelParity, extractObjectChannel, assertOracle } from "./oracle.mjs";
 
 const require = createRequire(import.meta.url);
 const { gsap: officialGsap } = require("../ref/gsap/dist/gsap.js");
 
 officialGsap.ticker.lagSmoothing(0);
 officialGsap.ticker.sleep();
+officialGsap.globalTimeline.pause();
 
 const scalarBytes = fs.readFileSync(path.resolve("dist/gsap.wasm"));
 const simdBytes   = fs.readFileSync(path.resolve("dist/gsap-simd.wasm"));
@@ -17,27 +19,15 @@ const simdMod     = new WebAssembly.Module(simdBytes);
 
 const ms = (v) => `${v.toFixed(2).padStart(8)} ms`;
 const sp = (a, b) => (a / b >= 1 ? `${(a / b).toFixed(2)}x faster` : `${(b / a).toFixed(2)}x slower`);
-
-function sumObjs(arr) {
-    let s = 0;
-    for (let i = 0; i < arr.length; i++) {
-        s += arr[i].x + arr[i].y + (arr[i].rotation || 0) + (arr[i].scaleX || 0);
-    }
-    return s;
-}
-
-function sumGroup(grp, N) {
-    let s = 0;
-    const x = grp.x, y = grp.y, r = grp.rotation, sx = grp.scaleX;
-    for (let i = 0; i < N; i++) s += x[i] + y[i] + r[i] + sx[i];
-    return s;
-}
+let benchSink = 0;
 
 async function benchBulk(N, frames, easeName, quiet = false) {
     const dt = 1 / 60;
     const midF = frames >> 1;
+    const atol = easeName === "elastic.out" ? 1e-4 : 1e-6;
+    const rtol = easeName === "elastic.out" ? 1e-5 : 1e-6;
 
-    // 1. Official GSAP 3.15.1
+    // 1. Official GSAP 3.15.1 (timed separately from oracle scans)
     officialGsap.globalTimeline.clear();
     const jsObjs = Array.from({ length: N }, () => ({ x: 0, y: 0, rotation: 0, scaleX: 1 }));
     const t0J = performance.now();
@@ -46,30 +36,22 @@ async function benchBulk(N, frames, easeName, quiet = false) {
         duration: frames / 60, ease: easeName,
     });
     const jCreate = performance.now() - t0J;
-    let jMid = 0;
     const t1J = performance.now();
-    for (let f = 1; f <= frames; f++) {
-        tw.totalTime(f * dt);
-        if (f === midF) jMid = sumObjs(jsObjs);
-    }
+    for (let f = 1; f <= frames; f++) tw.totalTime(f * dt);
     const jTick = performance.now() - t1J;
-    const jEnd = sumObjs(jsObjs);
+    benchSink += jsObjs[N - 1].x;
     tw.kill();
 
-    // 2. GSAP-C Scalar WASM (shared compiled WebAssembly.Module)
+    // 2. GSAP-C Scalar WASM
     const gScalar = await createFullGsap(scalarMod, { maxTargets: N + 16, maxTweens: N + 16 });
     const grpS = gScalar.createTargetGroup(N);
     const t0S = performance.now();
     grpS.to({ x: 800, y: 600, rotation: 360, scaleX: 2, duration: frames / 60, ease: easeName });
     const sCreate = performance.now() - t0S;
-    let sMid = 0;
     const t1S = performance.now();
-    for (let f = 1; f <= frames; f++) {
-        gScalar.tick(dt, { syncObjects: false, syncDOM: false });
-        if (f === midF) sMid = sumGroup(grpS, N);
-    }
+    for (let f = 1; f <= frames; f++) gScalar.tick(dt, { syncObjects: false, syncDOM: false });
     const sTick = performance.now() - t1S;
-    const sEnd = sumGroup(grpS, N);
+    benchSink += grpS.x[N - 1];
 
     // 3. GSAP-C SIMD128 WASM
     const gSimd = await createFullGsap(simdMod, { maxTargets: N + 16, maxTweens: N + 16 });
@@ -77,23 +59,47 @@ async function benchBulk(N, frames, easeName, quiet = false) {
     const t0V = performance.now();
     grpV.to({ x: 800, y: 600, rotation: 360, scaleX: 2, duration: frames / 60, ease: easeName });
     const vCreate = performance.now() - t0V;
-    let vMid = 0;
     const t1V = performance.now();
-    for (let f = 1; f <= frames; f++) {
-        gSimd.tick(dt, { syncObjects: false, syncDOM: false });
-        if (f === midF) vMid = sumGroup(grpV, N);
-    }
+    for (let f = 1; f <= frames; f++) gSimd.tick(dt, { syncObjects: false, syncDOM: false });
     const vTick = performance.now() - t1V;
-    const vEnd = sumGroup(grpV, N);
+    benchSink += grpV.x[N - 1];
 
     if (!quiet) {
-        const midErr = Math.abs(jMid - vMid) / Math.max(1, Math.abs(jMid));
-        const endErr = Math.abs(jEnd - vEnd) / Math.max(1, Math.abs(jEnd));
-        console.log(`[Bulk SoA ${N.toLocaleString()} targets x ${frames}f | ease=${easeName}]`);
+        // Strict per-target, per-channel end-frame parity (outside timed loops)
+        let maxAbs = 0, maxRel = 0;
+        for (const p of ["x", "y", "rotation", "scaleX"]) {
+            const refCh = extractObjectChannel(jsObjs, p);
+            for (const [tag, g] of [["scalar", grpS], ["simd", grpV]]) {
+                const r = assertOracle(verifyChannelParity(refCh, g[p], {
+                    label: `benchBulk-${N}-${easeName}-${tag}`, channel: p, frame: frames, time: frames * dt, atol, rtol,
+                }));
+                if (r.maxAbsErr > maxAbs) maxAbs = r.maxAbsErr;
+                if (r.maxRelErr > maxRel) maxRel = r.maxRelErr;
+            }
+        }
+        // Separate mid-frame verification
+        officialGsap.globalTimeline.clear();
+        const midRef = Array.from({ length: N }, () => ({ x: 0, y: 0, rotation: 0, scaleX: 1 }));
+        const twM = officialGsap.to(midRef, { x: 800, y: 600, rotation: 360, scaleX: 2, duration: frames / 60, ease: easeName });
+        twM.totalTime(midF * dt);
+        gSimd.reset();
+        const grpM = gSimd.createTargetGroup(N);
+        grpM.to({ x: 800, y: 600, rotation: 360, scaleX: 2, duration: frames / 60, ease: easeName });
+        for (let f = 1; f <= midF; f++) gSimd.tick(dt, { syncObjects: false, syncDOM: false });
+        let midRel = 0;
+        for (const p of ["x", "y", "rotation", "scaleX"]) {
+            const r = assertOracle(verifyChannelParity(extractObjectChannel(midRef, p), grpM[p], {
+                label: `benchBulk-mid-${N}-${easeName}`, channel: p, frame: midF, time: midF * dt, atol, rtol,
+            }));
+            if (r.maxRelErr > midRel) midRel = r.maxRelErr;
+        }
+        twM.kill();
+
+        console.log(`[Bulk SoA ${N.toLocaleString()} targets x ${frames}f | ease=${easeName}] (representation change vs JS objects)`);
         console.log(`  Official GSAP 3.15.1 : create=${ms(jCreate)} | tick=${ms(jTick)} | total=${ms(jCreate + jTick)} (${(jTick / frames).toFixed(3)} ms/f)`);
         console.log(`  GSAP-C Scalar WASM   : create=${ms(sCreate)} | tick=${ms(sTick)} | total=${ms(sCreate + sTick)} (${(sTick / frames).toFixed(3)} ms/f)  --> TICK ${sp(jTick, sTick)}, TOTAL ${sp(jCreate + jTick, sCreate + sTick)}`);
         console.log(`  GSAP-C SIMD128 WASM  : create=${ms(vCreate)} | tick=${ms(vTick)} | total=${ms(vCreate + vTick)} (${(vTick / frames).toFixed(3)} ms/f)  --> TICK ${sp(jTick, vTick)}, TOTAL ${sp(jCreate + jTick, vCreate + vTick)}`);
-        console.log(`  Full-Array Parity    : midRelErr=${midErr.toExponential(2)} | endRelErr=${endErr.toExponential(2)} (all ${N.toLocaleString()} targets verified)\n`);
+        console.log(`  Strict Oracle Parity : midMaxRel=${midRel.toExponential(2)} | endMaxRel=${maxRel.toExponential(2)} | endMaxAbs=${maxAbs.toExponential(2)} (all ${N.toLocaleString()}x4 channels PASS)\n`);
     }
 }
 
@@ -107,7 +113,7 @@ async function benchJsObjectSync(N, frames, easeName) {
     const t1J = performance.now();
     for (let f = 1; f <= frames; f++) tw.totalTime(f * dt);
     const jTick = performance.now() - t1J;
-    const jSum = sumObjs(jsA);
+    benchSink += jsA[N - 1].x;
     tw.kill();
 
     const gSimd = await createFullGsap(simdMod, { maxTargets: N + 16, maxTweens: N + 16 });
@@ -118,12 +124,20 @@ async function benchJsObjectSync(N, frames, easeName) {
     const t1V = performance.now();
     for (let f = 1; f <= frames; f++) gSimd.tick(dt, { syncObjects: true, syncDOM: false });
     const vTick = performance.now() - t1V;
-    const vSum = sumObjs(jsB);
+    benchSink += jsB[N - 1].x;
+
+    let maxRel = 0;
+    for (const p of ["x", "y", "rotation", "scaleX"]) {
+        const r = assertOracle(verifyChannelParity(extractObjectChannel(jsA, p), extractObjectChannel(jsB, p), {
+            label: `benchJsSync-${N}-${easeName}`, channel: p, frame: frames, time: frames * dt, atol: 1e-5, rtol: 1e-5,
+        }));
+        if (r.maxRelErr > maxRel) maxRel = r.maxRelErr;
+    }
 
     console.log(`[Drop-In JS Object Sync gsap.to(arr) (${N.toLocaleString()} plain JS objs x ${frames}f | ${easeName})]`);
     console.log(`  Official GSAP 3.15.1 : create=${ms(jCreate)} | tick=${ms(jTick)} | total=${ms(jCreate + jTick)}`);
     console.log(`  GSAP-C SIMD128+Sync  : create=${ms(vCreate)} | tick=${ms(vTick)} | total=${ms(vCreate + vTick)}  --> TOTAL ${sp(jCreate + jTick, vCreate + vTick)} (TICK ${sp(jTick, vTick)})`);
-    console.log(`  Full-Array Parity    : relErr=${(Math.abs(jSum - vSum) / Math.max(1, Math.abs(jSum))).toExponential(2)}\n`);
+    console.log(`  Strict Oracle Parity : maxRelErr=${maxRel.toExponential(2)} (all ${N.toLocaleString()}x4 channels PASS)\n`);
 }
 
 async function benchMockDOM(N, frames) {
@@ -169,6 +183,7 @@ async function benchMockDOM(N, frames) {
 }
 
 async function benchGridStagger(rows, cols, frames) {
+    const { verifyChannelParity, extractObjectChannel, assertOracle } = await import("./oracle.mjs");
     const N = rows * cols, dt = 1 / 60;
     const midF = frames >> 1;
     officialGsap.globalTimeline.clear();
@@ -179,14 +194,8 @@ async function benchGridStagger(rows, cols, frames) {
         stagger: { amount: 1.0, from: "center", grid: [rows, cols] },
     });
     const jCreate = performance.now() - t0J;
-    let jMid = 0;
     const t1J = performance.now();
-    for (let f = 1; f <= frames; f++) {
-        tw.totalTime(f * dt);
-        if (f === midF) {
-            for (let i = 0; i < N; i++) jMid += jsObjs[i].x + jsObjs[i].y + jsObjs[i].opacity;
-        }
-    }
+    for (let f = 1; f <= frames; f++) tw.totalTime(f * dt);
     const jTick = performance.now() - t1J;
     tw.kill();
 
@@ -198,23 +207,44 @@ async function benchGridStagger(rows, cols, frames) {
         stagger: { amount: 1.0, from: "center", grid: [rows, cols] },
     });
     const vCreate = performance.now() - t0V;
-    let vMid = 0;
     const t1V = performance.now();
-    for (let f = 1; f <= frames; f++) {
-        gSimd.tick(dt, { syncObjects: false, syncDOM: false });
-        if (f === midF) {
-            for (let i = 0; i < N; i++) vMid += grp.x[i] + grp.y[i] + grp.opacity[i];
-        }
-    }
+    for (let f = 1; f <= frames; f++) gSimd.tick(dt, { syncObjects: false, syncDOM: false });
     const vTick = performance.now() - t1V;
+
+    // Separate per-target mid-frame parity check (outside timed loops)
+    officialGsap.globalTimeline.clear();
+    const refMid = Array.from({ length: N }, () => ({ x: 0, y: 0, opacity: 1 }));
+    const twM = officialGsap.to(refMid, {
+        x: 500, y: 300, opacity: 0.1, duration: 1.0, ease: "elastic.out",
+        stagger: { amount: 1.0, from: "center", grid: [rows, cols] },
+    });
+    gSimd.reset();
+    const grpM = gSimd.createTargetGroup(N);
+    grpM.to({
+        x: 500, y: 300, opacity: 0.1, duration: 1.0, ease: "elastic.out",
+        stagger: { amount: 1.0, from: "center", grid: [rows, cols] },
+    });
+    for (let f = 1; f <= midF; f++) {
+        twM.totalTime(f * dt);
+        gSimd.tick(dt, { syncObjects: false, syncDOM: false });
+    }
+    let maxRel = 0;
+    for (const p of ["x", "y", "opacity"]) {
+        const res = assertOracle(verifyChannelParity(extractObjectChannel(refMid, p, p === "opacity" ? 1 : 0), grpM[p], {
+            label: `stagger-${rows}x${cols}`, channel: p, frame: midF, time: midF * dt, atol: 1e-4, rtol: 1e-5,
+        }));
+        if (res.maxRelErr > maxRel) maxRel = res.maxRelErr;
+    }
+    twM.kill();
 
     console.log(`[2D Grid Stagger ${rows}x${cols} (${N.toLocaleString()} targets) x ${frames}f | elastic.out | from:"center"]`);
     console.log(`  Official GSAP 3.15.1 : create=${ms(jCreate)} | tick=${ms(jTick)} | total=${ms(jCreate + jTick)}`);
     console.log(`  GSAP-C SIMD128 Stg   : create=${ms(vCreate)} | tick=${ms(vTick)} | total=${ms(vCreate + vTick)}  --> TOTAL ${sp(jCreate + jTick, vCreate + vTick)} (TICK ${sp(jTick, vTick)})`);
-    console.log(`  Mid-Frame Checksum   : GSAP=${jMid.toFixed(1)} | GSAP-C=${vMid.toFixed(1)} (relErr=${(Math.abs(jMid - vMid) / Math.max(1, Math.abs(jMid))).toExponential(2)})\n`);
+    console.log(`  Per-Target Mid-Frame : PASS (all ${N.toLocaleString()} targets x 3ch, maxRelErr=${maxRel.toExponential(2)})\n`);
 }
 
 async function benchPhysics2D(N, frames) {
+    const { verifyChannelParity, extractObjectChannel, assertOracle } = await import("./oracle.mjs");
     const dt = 1 / 60;
     const rad = -60 * (Math.PI / 180);
     const vx = Math.cos(rad) * 300, vy = Math.sin(rad) * 300;
@@ -235,8 +265,6 @@ async function benchPhysics2D(N, frames) {
         }
     }
     const jTick = performance.now() - t1J;
-    let jSum = 0;
-    for (let i = 0; i < N; i++) jSum += jsObjs[i].x + jsObjs[i].y;
 
     const gSimd = await createFullGsap(simdMod, { maxTargets: N + 16, maxTweens: N + 16 });
     const grp = gSimd.createTargetGroup(N);
@@ -251,13 +279,19 @@ async function benchPhysics2D(N, frames) {
     const t1W = performance.now();
     for (let f = 1; f <= frames; f++) gSimd.tick(dt, { syncObjects: false, syncDOM: false });
     const wTick = performance.now() - t1W;
-    let wSum = 0;
-    for (let i = 0; i < N; i++) wSum += grp.x[i] + grp.y[i];
+
+    const rx = assertOracle(verifyChannelParity(extractObjectChannel(jsObjs, "x"), grp.x, {
+        label: "physics2d-x", channel: "x", frame: frames, time: frames * dt, atol: 1e-4, rtol: 1e-5,
+    }));
+    const ry = assertOracle(verifyChannelParity(extractObjectChannel(jsObjs, "y"), grp.y, {
+        label: "physics2d-y", channel: "y", frame: frames, time: frames * dt, atol: 1e-4, rtol: 1e-5,
+    }));
+    const maxRel = Math.max(rx.maxRelErr, ry.maxRelErr);
 
     console.log(`[Physics2D Plugin (${attached.toLocaleString()}/${N.toLocaleString()} particles x ${frames}f | gravity+30Hz friction)]`);
     console.log(`  JS Hand-Tuned Loop   : tick=${ms(jTick)} (${(jTick / frames).toFixed(3)} ms/f)`);
     console.log(`  GSAP-C SIMD128 WASM  : create=${ms(wCreate)} | tick=${ms(wTick)} (${(wTick / frames).toFixed(3)} ms/f)`);
-    console.log(`  All-Particle Parity  : relErr=${(Math.abs(jSum - wSum) / Math.max(1, Math.abs(jSum))).toExponential(2)} (end[N-1]=(${grp.x[N - 1].toFixed(1)},${grp.y[N - 1].toFixed(1)}))\n`);
+    console.log(`  Per-Particle Parity  : PASS (all ${N.toLocaleString()} particles x 2ch, maxRelErr=${maxRel.toExponential(2)}, end[N-1]=(${grp.x[N - 1].toFixed(1)},${grp.y[N - 1].toFixed(1)}))\n`);
 }
 
 async function benchMorphSVG(evalIters, strIters) {

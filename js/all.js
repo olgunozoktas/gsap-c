@@ -72,13 +72,16 @@ export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
             const n = +val;
             if (!Number.isFinite(n)) return;
             gsap._ensureViews();
+            gsap._ensureTrackDirty(1);
             gsap._w.wasm_target_set(tid, pid, n);
             if (isObj) target[prop] = n;
             gsap._syncDirty(true, true, true);
         };
     };
 
-    // gsap.context(fn, scope) — tracks ALL animations, snapshots target values, runs cleanup functions!
+    const DOM_STYLE_KEYS = ["transform", "opacity", "width", "height", "color", "backgroundColor"];
+
+    // gsap.context(fn, scope) — tracks ALL animations, snapshots target values & DOM inline styles, runs cleanup functions!
     gsap.context = (fn, scope) => {
         const created = [];
         const cleanups = [];
@@ -88,13 +91,48 @@ export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
             if (!Array.isArray(list)) return;
             for (const t of list) {
                 if (!t || typeof t !== "object" || snapshots.has(t)) continue;
-                const snap = Object.create(null);
-                for (const k of SNAPSHOT_PROPS) {
-                    if (typeof t[k] === "number") snap[k] = t[k];
+                const isDom = typeof t.nodeType === "number" && t.style !== undefined;
+                if (isDom) {
+                    const styles = Object.create(null);
+                    for (const sk of DOM_STYLE_KEYS) {
+                        styles[sk] = t.style[sk] ?? "";
+                    }
+                    const tid = gsap._targetMap.get(t);
+                    const wasmVals = Object.create(null);
+                    if (tid !== undefined) {
+                        gsap._ensureViews();
+                        for (const k of SNAPSHOT_PROPS) {
+                            wasmVals[k] = gsap._ch[PROP[k]][tid];
+                        }
+                    }
+                    snapshots.set(t, { isDom: true, styles, wasmVals });
+                } else {
+                    const snap = Object.create(null);
+                    for (const k of Object.keys(t)) {
+                        if (typeof t[k] === "number" && Number.isFinite(t[k])) {
+                            snap[k] = t[k];
+                        }
+                    }
+                    for (const k of SNAPSHOT_PROPS) {
+                        if (!(k in snap) && typeof t[k] === "number" && Number.isFinite(t[k])) {
+                            snap[k] = t[k];
+                        }
+                    }
+                    snapshots.set(t, { isDom: false, props: snap });
                 }
-                const tid = gsap._targetMap.get(t);
-                snapshots.set(t, { tid, props: snap });
             }
+        };
+
+        const killOnly = () => {
+            for (const h of created) {
+                if (h && typeof h.kill === "function") h.kill();
+                if (h && h.scrollTrigger && typeof h.scrollTrigger.kill === "function") h.scrollTrigger.kill();
+            }
+            created.length = 0;
+            for (const fnClean of cleanups) {
+                try { fnClean(); } catch { /* ignore user cleanup errors */ }
+            }
+            cleanups.length = 0;
         };
 
         const ctx = {
@@ -133,27 +171,39 @@ export async function createFullGsap(wasmBytesOrModuleOrUrl, config = {}) {
                     gsap._activeContext = prev;
                 }
             },
+            kill() {
+                killOnly();
+                snapshots.clear();
+            },
             revert() {
-                for (const h of created) {
-                    if (h && typeof h.kill === "function") h.kill();
-                    if (h && h.scrollTrigger && typeof h.scrollTrigger.kill === "function") h.scrollTrigger.kill();
-                }
-                created.length = 0;
-                for (const fnClean of cleanups) {
-                    try { fnClean(); } catch { /* ignore user cleanup errors */ }
-                }
-                cleanups.length = 0;
-                // Restore snapshotted target properties
+                killOnly();
+                gsap._ensureViews();
+                gsap._ensureTrackDirty(1);
+                // Restore snapshotted target properties & DOM inline styles
                 for (const [target, info] of snapshots.entries()) {
                     const tid = gsap._targetMap.get(target);
-                    for (const k of Object.keys(info.props)) {
-                        target[k] = info.props[k];
-                        if (tid !== undefined && Object.hasOwn(PROP, k)) {
-                            gsap._w.wasm_target_set(tid, PROP[k], info.props[k]);
+                    if (info.isDom) {
+                        if (tid !== undefined) {
+                            for (const k of Object.keys(info.wasmVals)) {
+                                gsap._w.wasm_target_set(tid, PROP[k], info.wasmVals[k]);
+                            }
+                            if (gsap._domBatcher && tid < gsap._domBatcher.touchedMask.length) {
+                                gsap._domBatcher.touchedMask[tid] = 0;
+                            }
+                        }
+                        for (const sk of DOM_STYLE_KEYS) {
+                            target.style[sk] = info.styles[sk];
+                        }
+                    } else {
+                        for (const k of Object.keys(info.props)) {
+                            target[k] = info.props[k];
+                            if (tid !== undefined && Object.hasOwn(PROP, k)) {
+                                gsap._w.wasm_target_set(tid, PROP[k], info.props[k]);
+                            }
                         }
                     }
                 }
-                gsap._syncDirty(true, true, true);
+                gsap._w.wasm_clear_frame_buffers();
                 snapshots.clear();
             },
         };

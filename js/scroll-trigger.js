@@ -113,6 +113,8 @@ export class ScrollTriggerManager {
             pinEl,
             startPx,
             endPx,
+            scrubEnabled: scrub >= 0,
+            acts,
             wasPinned: false,
             prevOrigPos: "",
             prevOrigTop: "",
@@ -204,6 +206,34 @@ export class ScrollTriggerManager {
 
             const emask = w.wasm_scrolltrigger_event_mask(id);
             const cfg = entry.config;
+            if (cfg.animation && Array.isArray(cfg.animation._handles) && cfg.animation._handles.length > 1) {
+                const hs = cfg.animation._handles;
+                if (entry.scrubEnabled) {
+                    const prog = w.wasm_scrolltrigger_progress(id);
+                    for (let k = 0; k < hs.length - 1; k++) {
+                        w.wasm_tween_progress(hs[k], prog);
+                    }
+                    this._gsap._syncDirty(true, true, true);
+                } else if (emask) {
+                    const applyAct = (act) => {
+                        for (let k = 0; k < hs.length - 1; k++) {
+                            const h = hs[k];
+                            if (act === 1) w.wasm_tween_play(h);
+                            else if (act === 2) w.wasm_tween_pause(h);
+                            else if (act === 3) w.wasm_tween_resume(h);
+                            else if (act === 4) { w.wasm_tween_progress(h, 0); w.wasm_tween_pause(h); }
+                            else if (act === 5) w.wasm_tween_restart(h);
+                            else if (act === 6) { w.wasm_tween_progress(h, 1); w.wasm_tween_pause(h); }
+                            else if (act === 7) w.wasm_tween_reverse(h);
+                        }
+                    };
+                    if (emask & 1) applyAct(entry.acts[0]);
+                    if (emask & 2) applyAct(entry.acts[1]);
+                    if (emask & 4) applyAct(entry.acts[2]);
+                    if (emask & 8) applyAct(entry.acts[3]);
+                    this._gsap._syncDirty(true, true, true);
+                }
+            }
             if (emask & 1 && cfg.onEnter) cfg.onEnter(handle);
             if (emask & 2 && cfg.onLeave) cfg.onLeave(handle);
             if (emask & 4 && cfg.onEnterBack) cfg.onEnterBack(handle);
@@ -214,5 +244,15 @@ export class ScrollTriggerManager {
             }
         }
         return fired;
+    }
+
+    getAll() {
+        return Array.from(this._entries.values(), (entry) => entry.handle);
+    }
+
+    killAll() {
+        for (const entry of Array.from(this._entries.values())) {
+            entry.handle.kill();
+        }
     }
 }

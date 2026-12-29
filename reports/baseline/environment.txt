@@ -1,0 +1,12 @@
+Date: 2026-12-28T23:06:29Z
+HEAD: f234a8d2daaf633b45c752640926923e0777d1fb
+Status: 1 dirty files
+OS: Linux devbox 6.18.65 #1-DevBox SMP PREEMPT_DYNAMIC @1795419406 x86_64 x86_64 x86_64 GNU/Linux
+CPU: CPU(s):                                  4 Model name:                              INTEL(R) XEON(R) PLATINUM 8581C CPU @ 2.10GHz Thread(s) per core:                      1 Core(s) per socket:                      4 NUMA node0 CPU(s):                       0-3 
+GCC: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+Clang: Ubuntu clang version 18.1.3 (1ubuntu1)
+Node: v22.23.5
+Ref GSAP pkg: gsap@3.15.1
+Artifact SHA256:
+ce52360b556eaafc40795e8dcb5c215894850ba7f1da4d2e1d263fc9d7014d91  dist/gsap.wasm
+27aef05c0cb7e52a8253e95b64c82a7b1c65c20e15ad87fa5c5367dab4129b6b  dist/gsap-simd.wasm

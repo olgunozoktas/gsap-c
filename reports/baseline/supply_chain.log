@@ -1,0 +1,7 @@
+=== GSAP-C Supply-Chain Security Gate (Zero Node.js) ===
+[1/5] Zero npm runtime/dev dependencies: OK
+[2/5] Zero external CDN scripts/styles/fonts in docs/: OK
+[3/5] Zero innerHTML / global eval / Function sinks in js/ & docs/: OK
+[4/5] Strict Content-Security-Policy in docs/index.html: OK
+[5/5] Prebuilt zero-runtime WASM binaries present (Scalar & SIMD128): OK
+ALL 5/5 SUPPLY-CHAIN SECURITY CHECKS PASSED (0 Node.js / 0 npm / 0 CDN)!
