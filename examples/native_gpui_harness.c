@@ -736,6 +736,53 @@ static void test_adversarial_contracts(void) {
 
         gsap_host_destroy(yh);
     }
+
+    /* N. Per-animation host controls: pause_anim, resume_anim, set_anim_timescale, get_anim_progress + wake IDLE */
+    {
+        gsap_host_config_t cfg = gsap_host_default_config();
+        cfg.max_bindings = 16; cfg.max_anims = 16;
+        gsap_host_t *ph = NULL;
+        CHECK(gsap_host_create(&cfg, &ph) == GSAP_STATUS_OK, "per-anim: create");
+        gsap_binding_t b = 0;
+        CHECK(gsap_host_bind(ph, (gsap_view_ref_t){991, 1, 0}, NULL, &b) == GSAP_STATUS_OK, "per-anim: bind");
+
+        gsap_anim_desc_t d = make_desc_1(GSAP_PROP_X, 200.0, 400, GSAP_EASE_NONE);
+        gsap_anim_t a = 0;
+        CHECK(gsap_host_animate(ph, b, &d, &a) == GSAP_STATUS_OK, "per-anim: animate");
+        gsap_host_advance(ph, 100 * NS_PER_MS);
+        double prog = -1.0;
+        CHECK(gsap_host_get_anim_progress(ph, a, &prog) == GSAP_STATUS_OK, "per-anim: get_anim_progress");
+        CHECK_NEAR(prog, 0.25, 1e-6, "per-anim: progress == 0.25 at 100ms/400ms");
+
+        /* Pause individual animation -> host wake must go IDLE and value must freeze */
+        CHECK(gsap_host_pause_anim(ph, a) == GSAP_STATUS_OK, "per-anim: pause_anim");
+        gsap_wake_t w_paused = gsap_host_next_wake(ph);
+        CHECK(w_paused.kind == GSAP_WAKE_IDLE, "per-anim: wake IDLE when only anim is paused");
+        gsap_host_advance(ph, 200 * NS_PER_MS);
+        double vx = 0.0;
+        CHECK(gsap_host_get_prop(ph, b, GSAP_PROP_X, &vx) == GSAP_STATUS_OK, "per-anim: get_prop paused");
+        CHECK_NEAR(vx, 50.0, 1e-6, "per-anim: paused anim stays at x=50");
+
+        /* Resume at 2x speed -> 100ms advances 200ms of progress -> progress = 0.75, x = 150 */
+        CHECK(gsap_host_set_anim_timescale(ph, a, 2.0) == GSAP_STATUS_OK, "per-anim: set_anim_timescale 2x");
+        CHECK(gsap_host_resume_anim(ph, a) == GSAP_STATUS_OK, "per-anim: resume_anim");
+        gsap_wake_t w_resumed = gsap_host_next_wake(ph);
+        CHECK(w_resumed.kind == GSAP_WAKE_IMMEDIATE, "per-anim: wake IMMEDIATE after resume");
+        gsap_host_advance(ph, 300 * NS_PER_MS);
+        CHECK(gsap_host_get_anim_progress(ph, a, &prog) == GSAP_STATUS_OK, "per-anim: progress after 2x");
+        CHECK_NEAR(prog, 0.75, 1e-6, "per-anim: progress == 0.75 after 100ms @ 2x");
+        CHECK(gsap_host_get_prop(ph, b, GSAP_PROP_X, &vx) == GSAP_STATUS_OK && fabs(vx - 150.0) < 1e-6, "per-anim: x == 150 after 2x");
+
+        /* Invalid args & stale handle rejection */
+        CHECK(gsap_host_set_anim_timescale(ph, a, 0.0) == GSAP_STATUS_INVALID_ARG, "per-anim: reject zero timescale");
+        CHECK(gsap_host_set_anim_timescale(ph, a, -1.0) == GSAP_STATUS_INVALID_ARG, "per-anim: reject negative timescale");
+        CHECK(gsap_host_cancel(ph, a) == GSAP_STATUS_OK, "per-anim: cancel");
+        CHECK(gsap_host_pause_anim(ph, a) == GSAP_STATUS_STALE_HANDLE, "per-anim: stale pause rejected");
+        CHECK(gsap_host_resume_anim(ph, a) == GSAP_STATUS_STALE_HANDLE, "per-anim: stale resume rejected");
+        CHECK(gsap_host_get_anim_progress(ph, a, &prog) == GSAP_STATUS_STALE_HANDLE, "per-anim: stale progress rejected");
+
+        gsap_host_destroy(ph);
+    }
 }
 
 /* ============================================================================

@@ -745,6 +745,38 @@ gsap_status_t gsap_host_cancel_binding(gsap_host_t *host, gsap_binding_t binding
     return GSAP_STATUS_OK;
 }
 
+gsap_status_t gsap_host_pause_anim(gsap_host_t *host, gsap_anim_t anim) {
+    if (!host || anim == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
+    gsap_tween_pause(host->engine, anim);
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_resume_anim(gsap_host_t *host, gsap_anim_t anim) {
+    if (!host || anim == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
+    gsap_tween_resume(host->engine, anim);
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_set_anim_timescale(gsap_host_t *host, gsap_anim_t anim, double time_scale) {
+    if (!host || anim == GSAP_INVALID_HANDLE || !gsap_is_finite(time_scale) || time_scale <= 0.0) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
+    gsap_tween_set_timescale(host->engine, anim, time_scale);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_get_anim_progress(const gsap_host_t *host, gsap_anim_t anim, double *out_progress) {
+    if (!host || anim == GSAP_INVALID_HANDLE || !out_progress) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
+    *out_progress = gsap_tween_get_progress(host->engine, anim);
+    return GSAP_STATUS_OK;
+}
+
 gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
     if (!host) return GSAP_STATUS_INVALID_ARG;
 
@@ -1051,6 +1083,7 @@ gsap_wake_t gsap_host_next_wake(const gsap_host_t *host) {
         const host_anim_meta_t *m = &host->anim_meta[slot];
         if (!m->live) continue;
         if (!host_tween_is_active_fast(host->engine, m->tween_h)) continue;
+        if (host->engine->tweens[slot].state == GSAP_STATE_PAUSED) continue;
         if (!m->delayed || m->start_engine_ns <= host->engine_time_ns) {
             w.kind = GSAP_WAKE_IMMEDIATE;
             w.deadline_ns = host->last_clock_ns;

@@ -1210,4 +1210,71 @@ test("21. v2.9 Tween & Timeline state getters/setters (paused/reversed/time/tota
     assert.equal(master.isActive(), false);
 });
 
+// 22. v2.10 Promise-awaitable .then() (Tween/Timeline/Spring), eventCallback(), tl.getTweensOf() & iteration()
+await (async () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. Awaitable TweenHandle (bulk SIMD fast path — zero initial callbacks!)
+    const box = { x: 0 };
+    const twBulk = g.to(box, { x: 120, duration: 0.5, ease: "none" });
+    let bulkResolved = null;
+    const pBulk = twBulk.then((res) => { bulkResolved = res; return res; });
+    g.tick(0.25);
+    await Promise.resolve();
+    assert.equal(bulkResolved, null, "Bulk tween must not resolve before completion");
+    g.tick(0.3);
+    const resBulk = await pBulk;
+    assert.equal(resBulk, twBulk, "await gsap.to() resolves with the TweenHandle itself (zero recursion)");
+    assert.ok(Math.abs(box.x - 120) < 1e-2);
+
+    // 2. Dynamic eventCallback("onComplete", fn, params) on a tween created WITHOUT onComplete
+    const box2 = { x: 0 };
+    let dynHits = 0;
+    let dynTag = "";
+    const tw2 = g.to(box2, { x: 80, duration: 0.4, ease: "none" });
+    assert.equal(tw2.eventCallback("onComplete"), null);
+    tw2.eventCallback("onComplete", (tag) => { dynHits++; dynTag = tag; }, ["done-tag"]);
+    assert.equal(typeof tw2.eventCallback("onComplete"), "function");
+    g.tick(0.5);
+    assert.equal(dynHits, 1, "Dynamic eventCallback('onComplete') must fire exactly once");
+    assert.equal(dynTag, "done-tag");
+
+    // 3. Awaitable TimelineHandle + tl.eventCallback("onComplete") + tl.getTweensOf(target, nested) + iteration()
+    const hero = { x: 0 }, badge = { y: 0 };
+    const subTl = g.timeline();
+    subTl.to(badge, { y: 60, duration: 0.3, ease: "none" }, 0);
+    subTl.to(hero, { x: 200, duration: 0.3, ease: "none" }, 0.1);
+
+    const tl = g.timeline();
+    tl.to(hero, { x: 100, duration: 0.4, ease: "none" }, 0);
+    tl.add(subTl, 0.4);
+
+    assert.equal(tl.getTweensOf(hero, false).length, 1, "getTweensOf(hero, false) returns only direct child");
+    assert.equal(tl.getTweensOf(hero, true).length, 2, "getTweensOf(hero, true) includes nested timeline tween");
+    assert.equal(tl.getTweensOf(badge, true).length, 1);
+    assert.equal(tl.iteration(), 1);
+
+    let tlDynDone = 0;
+    tl.eventCallback("onComplete", () => { tlDynDone++; });
+    const pTl = tl.then((r) => r);
+    g.tick(0.4);
+    assert.equal(tlDynDone, 0);
+    g.tick(0.6);
+    const resTl = await pTl;
+    assert.equal(resTl, tl, "await tl resolves with TimelineHandle itself");
+    assert.equal(tlDynDone, 1, "tl.eventCallback('onComplete') fires exactly once");
+
+    // 4. Awaitable SpringHandle (`await gsap.springTo(...)`)
+    const puck = { x: 0 };
+    const sp = g.springTo(puck, { x: 150 }, { stiffness: 300, damping: 24, mass: 1 });
+    const pSp = sp.then((r) => r);
+    for (let i = 0; i < 60; i++) g.tick(1 / 30);
+    const resSp = await pSp;
+    assert.equal(resSp, sp, "await gsap.springTo() resolves with SpringHandle");
+    assert.ok(Math.abs(puck.x - 150) < 1, `spring settled near 150, got ${puck.x}`);
+
+    passed++;
+    console.log("  PASS: 22. v2.10 Promise-awaitable .then() (Tween/Timeline/Spring), eventCallback(), tl.getTweensOf() & iteration()");
+})();
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

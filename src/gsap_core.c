@@ -2684,28 +2684,41 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
             !(tw->flags & (GSAP_TW_FLAG_HAS_SNAP | GSAP_TW_FLAG_DELAYED_CALL)) &&
             !(tw->cb_flags & GSAP_CB_UPDATE) &&
             (rep == 0 || (dur > 0.0 && raw < dur - TINY))) {
-            double p;
+            double ratio;
             int done = 0;
             if (dur <= 0.0 || raw >= dur - TINY) {
-                p = 1.0;
                 tw->local_time = dur;
                 tw->total_time = dur;
                 done = 1;
-            } else {
-                p = (raw == last_raw && dur == last_dur) ? last_p : (raw / dur);
-            }
-            double ratio;
-            if (p == last_p && tw->ease_id == last_ease && tw->ease_p1 == last_ep1 && tw->ease_p2 == last_ep2) {
+                if (1.0 == last_p && tw->ease_id == last_ease && tw->ease_p1 == last_ep1 && tw->ease_p2 == last_ep2) {
+                    ratio = last_ratio;
+                } else {
+                    ratio = gsap_ease_eval(&e->eases, tw->ease_id, 1.0, tw->ease_p1, tw->ease_p2);
+                    last_raw = -1.0;
+                    last_dur = dur;
+                    last_p = 1.0;
+                    last_ease = tw->ease_id;
+                    last_ep1 = tw->ease_p1;
+                    last_ep2 = tw->ease_p2;
+                    last_ratio = ratio;
+                }
+            } else if (raw == last_raw && dur == last_dur &&
+                       tw->ease_id == last_ease && tw->ease_p1 == last_ep1 && tw->ease_p2 == last_ep2) {
                 ratio = last_ratio;
             } else {
-                ratio = gsap_ease_eval(&e->eases, tw->ease_id, p, tw->ease_p1, tw->ease_p2);
-                last_raw = done ? -1.0 : raw;
-                last_dur = dur;
-                last_p = p;
-                last_ease = tw->ease_id;
-                last_ep1 = tw->ease_p1;
-                last_ep2 = tw->ease_p2;
-                last_ratio = ratio;
+                double p = (raw == last_raw && dur == last_dur) ? last_p : (raw / dur);
+                if (p == last_p && tw->ease_id == last_ease && tw->ease_p1 == last_ep1 && tw->ease_p2 == last_ep2) {
+                    ratio = last_ratio;
+                } else {
+                    ratio = gsap_ease_eval(&e->eases, tw->ease_id, p, tw->ease_p1, tw->ease_p2);
+                    last_raw = raw;
+                    last_dur = dur;
+                    last_p = p;
+                    last_ease = tw->ease_id;
+                    last_ep1 = tw->ease_p1;
+                    last_ep2 = tw->ease_p2;
+                    last_ratio = ratio;
+                }
             }
             uint32_t tid = tw->target_id;
             if (tid < stride) {
@@ -2742,14 +2755,16 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                     }
                 }
                 if (dmask && track_dirty) {
-                    dirty_mask[tid] |= dmask;
                     uint32_t w = tid >> 5u;
                     uint32_t b = 1u << (tid & 31u);
                     if ((dirty_bits[w] & b) == 0u) {
                         dirty_bits[w] |= b;
+                        dirty_mask[tid] = dmask;
                         if (dc < stride) {
                             dirty_list[dc++] = tid;
                         }
+                    } else {
+                        dirty_mask[tid] |= dmask;
                     }
                 }
                 if (!(tw->flags & GSAP_TW_FLAG_RENDERED)) {

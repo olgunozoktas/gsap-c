@@ -393,6 +393,7 @@ class TweenHandle {
     play() {
         this._paused = false;
         this._reversed = false;
+        if (this.then === null) delete this.then;
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_play(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_play(h);
@@ -408,6 +409,7 @@ class TweenHandle {
     reverse() {
         this._paused = false;
         this._reversed = true;
+        if (this.then === null) delete this.then;
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_reverse(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_reverse(h);
@@ -424,6 +426,7 @@ class TweenHandle {
     restart() {
         this._paused = false;
         this._reversed = false;
+        if (this.then === null) delete this.then;
         this._gsap._ensureTrackDirty(1);
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_restart(this._bulkHandle);
@@ -498,6 +501,83 @@ class TweenHandle {
         if (p === undefined) return this.progress();
         return this.progress(p);
     }
+    iteration(val) {
+        const cycle = this._dur + this._repeatDelay;
+        if (val === undefined) {
+            if (cycle <= 0) return 1;
+            return Math.max(1, Math.floor(this.totalTime() / cycle) + 1);
+        }
+        const n = Math.max(1, Math.floor(Number(val) || 1));
+        return this.seek(Math.min(this.totalDuration(), (n - 1) * cycle));
+    }
+    eventCallback(type, callback, params = []) {
+        const VALID = type === "onStart" || type === "onUpdate" || type === "onRepeat" ||
+                      type === "onComplete" || type === "onReverseComplete";
+        if (!VALID) return callback === undefined ? null : this;
+        const map = this._gsap._callbacks;
+        if (callback === undefined) {
+            if (type === "onComplete" && this._dynOnComplete) return this._dynOnComplete;
+            const entry = this._h ? map.get(this._h) : null;
+            return (entry && entry[type]) || null;
+        }
+        const wrapped = (typeof callback === "function")
+            ? (params && params.length > 0 ? () => callback(...params) : callback)
+            : null;
+        const existingEntry = this._h ? map.get(this._h) : null;
+        const hasArmedNativeComplete = !!(existingEntry && typeof existingEntry.onComplete === "function");
+        if (type === "onComplete" && !hasArmedNativeComplete) {
+            this._dynOnComplete = wrapped;
+            if (wrapped) {
+                if (this._killed || (!this._paused && !this.isActive())) {
+                    const fn = this._dynOnComplete;
+                    this._dynOnComplete = null;
+                    fn();
+                } else {
+                    this._gsap._awaiters.add(this);
+                }
+            }
+            return this;
+        }
+        if (this._h) {
+            let entry = existingEntry;
+            if (!entry && wrapped) {
+                entry = {};
+                map.set(this._h, entry);
+            }
+            if (entry) {
+                if (wrapped) entry[type] = wrapped;
+                else delete entry[type];
+            }
+        }
+        return this;
+    }
+    _resolvePromise() {
+        const dyn = this._dynOnComplete;
+        this._dynOnComplete = null;
+        if (dyn && !this._killed) {
+            dyn();
+        }
+        if (!this._resolve) return;
+        const r = this._resolve;
+        this._resolve = null;
+        this._promise = null;
+        this.then = null; // Prevent infinite JS Promise unwrapping across microtasks (restored on restart/play/reverse)
+        r(this);
+    }
+    then(onFulfilled, onRejected) {
+        if (!this._promise) {
+            this._promise = new Promise((resolve) => {
+                this._resolve = resolve;
+            });
+        }
+        const p = this._promise;
+        if (this._killed || (!this._paused && !this.isActive())) {
+            this._resolvePromise();
+        } else {
+            this._gsap._awaiters.add(this);
+        }
+        return p.then(onFulfilled, onRejected);
+    }
     timeScale(ts) {
         const w = this._gsap._w;
         if (ts === undefined) {
@@ -512,6 +592,8 @@ class TweenHandle {
     kill() {
         this._killed = true;
         this._gsap._unregisterId(this);
+        this._gsap._awaiters.delete(this);
+        this._resolvePromise();
         const w = this._gsap._w;
         if (this._bulkHandle) {
             w.wasm_bulk_kill(this._bulkHandle);
@@ -922,6 +1004,7 @@ class TimelineHandle {
     play() {
         this._paused = false;
         this._reversed = false;
+        if (this.then === null) delete this.then;
         this._gsap._w.wasm_timeline_play(this._h);
         return this;
     }
@@ -942,6 +1025,7 @@ class TimelineHandle {
     reverse() {
         this._paused = false;
         this._reversed = true;
+        if (this.then === null) delete this.then;
         this._gsap._w.wasm_timeline_reverse(this._h);
         return this;
     }
@@ -956,6 +1040,7 @@ class TimelineHandle {
     restart() {
         this._paused = false;
         this._reversed = false;
+        if (this.then === null) delete this.then;
         this._gsap._ensureTrackDirty(1);
         this._gsap._w.wasm_timeline_restart(this._h);
         this._gsap._syncDirty(true, true, true);
@@ -985,9 +1070,118 @@ class TimelineHandle {
         this._gsap._w.wasm_timeline_set_timescale(this._h, ts);
         return this;
     }
+    iteration(val) {
+        const cycle = this.duration() + this._repeatDelay;
+        if (val === undefined) {
+            if (cycle <= 0) return 1;
+            return Math.max(1, Math.floor(this.totalTime() / cycle) + 1);
+        }
+        const n = Math.max(1, Math.floor(Number(val) || 1));
+        return this.seek(Math.min(this.totalDuration(), (n - 1) * cycle));
+    }
+    getTweensOf(target, nested = true) {
+        let targets;
+        if (typeof target === "string" && typeof document !== "undefined") {
+            targets = Array.from(document.querySelectorAll(target));
+        } else if (Array.isArray(target)) {
+            targets = target;
+        } else if (target !== null && target !== undefined) {
+            targets = [target];
+        } else {
+            return [];
+        }
+        const set = new Set(targets);
+        const out = [];
+        const walk = (tl) => {
+            for (let i = 0; i < tl._children.length; i++) {
+                const ch = tl._children[i];
+                if (!ch) continue;
+                if (ch instanceof TimelineHandle) {
+                    if (nested) walk(ch);
+                } else if (ch._targets) {
+                    for (let j = 0; j < ch._targets.length; j++) {
+                        if (set.has(ch._targets[j])) {
+                            out.push(ch);
+                            break;
+                        }
+                    }
+                }
+            }
+        };
+        walk(this);
+        return out;
+    }
+    eventCallback(type, callback, params = []) {
+        const VALID = type === "onStart" || type === "onUpdate" || type === "onRepeat" ||
+                      type === "onComplete" || type === "onReverseComplete";
+        if (!VALID) return callback === undefined ? null : this;
+        const map = this._gsap._tlCallbacks;
+        if (callback === undefined) {
+            if (type === "onComplete" && this._dynOnComplete) return this._dynOnComplete;
+            const entry = map.get(this._h);
+            return (entry && entry[type]) || null;
+        }
+        const wrapped = (typeof callback === "function")
+            ? (params && params.length > 0 ? () => callback(...params) : callback)
+            : null;
+        const existingEntry = map.get(this._h);
+        const hasArmedNativeComplete = !!(existingEntry && typeof existingEntry.onComplete === "function");
+        if (type === "onComplete" && !hasArmedNativeComplete) {
+            this._dynOnComplete = wrapped;
+            if (wrapped) {
+                if (this._killed || (!this._paused && !this.isActive())) {
+                    const fn = this._dynOnComplete;
+                    this._dynOnComplete = null;
+                    fn();
+                } else {
+                    this._gsap._awaiters.add(this);
+                }
+            }
+            return this;
+        }
+        let entry = existingEntry;
+        if (!entry && wrapped) {
+            entry = {};
+            map.set(this._h, entry);
+        }
+        if (entry) {
+            if (wrapped) entry[type] = wrapped;
+            else delete entry[type];
+        }
+        return this;
+    }
+    _resolvePromise() {
+        const dyn = this._dynOnComplete;
+        this._dynOnComplete = null;
+        if (dyn && !this._killed) {
+            dyn();
+        }
+        if (!this._resolve) return;
+        const r = this._resolve;
+        this._resolve = null;
+        this._promise = null;
+        this.then = null;
+        r(this);
+    }
+    then(onFulfilled, onRejected) {
+        if (!this._promise) {
+            this._promise = new Promise((resolve) => {
+                this._resolve = resolve;
+            });
+        }
+        const p = this._promise;
+        if (this._killed || (!this._paused && !this.isActive())) {
+            this._resolvePromise();
+        } else {
+            this._gsap._awaiters.add(this);
+        }
+        return p.then(onFulfilled, onRejected);
+    }
     kill() {
         this._killed = true;
         this._gsap._unregisterId(this);
+        this._gsap._awaiters.delete(this);
+        this._resolvePromise();
         this._gsap._w.wasm_timeline_kill(this._h);
         this._gsap._tlCallbacks.delete(this._h);
         return this;
@@ -1122,6 +1316,7 @@ export class GsapWasm {
         this._globalTimeScale = 1;
         this._defaults = Object.create(null);
         this._byId = new Map();
+        this._awaiters = new Set();
 
         const self = this;
         this.ticker = {
@@ -2091,10 +2286,45 @@ export class GsapWasm {
             }
         }
 
+        const self = this;
         const handle = {
             tracks: created,
+            _killed: false,
+            _paused: false,
+            _promise: null,
+            _resolve: null,
+            isActive() {
+                if (this._killed) return false;
+                for (let i = 0; i < created.length; i++) {
+                    if (!created[i].done) return true;
+                }
+                return false;
+            },
+            _resolvePromise() {
+                if (!this._resolve) return;
+                const r = this._resolve;
+                this._resolve = null;
+                this._promise = null;
+                this.then = null;
+                r(this);
+            },
+            then(onFulfilled, onRejected) {
+                if (!this._promise) {
+                    this._promise = new Promise((resolve) => { this._resolve = resolve; });
+                }
+                const p = this._promise;
+                if (this._killed || !this.isActive()) {
+                    this._resolvePromise();
+                } else {
+                    self._awaiters.add(this);
+                }
+                return p.then(onFulfilled, onRejected);
+            },
             kill() {
+                this._killed = true;
                 for (let i = 0; i < created.length; i++) created[i].done = true;
+                self._awaiters.delete(this);
+                this._resolvePromise();
             },
             progress() {
                 if (created.length === 0) return 1;
@@ -2766,6 +2996,20 @@ export class GsapWasm {
         if (snap.count > 0) this._dispatchEventRange(snap.evs, snap.count, 0);
     }
 
+    _flushAwaiters() {
+        if (this._awaiters.size === 0) return;
+        for (const anim of Array.from(this._awaiters)) {
+            if (!anim) {
+                this._awaiters.delete(anim);
+                continue;
+            }
+            if (anim._killed || (!anim._paused && !anim.isActive())) {
+                this._awaiters.delete(anim);
+                anim._resolvePromise();
+            }
+        }
+    }
+
     _tickPostWithCallbacks(dt, dirtyCount, needDirty, syncObjects, syncDOM) {
         const snap = this._snapshotEvents();
         if (snap.count > 0) {
@@ -2785,6 +3029,9 @@ export class GsapWasm {
         }
         if (snap.count > 0) {
             this._dispatchEventRange(snap.evs, snap.count, 2);
+        }
+        if (this._awaiters.size > 0) {
+            this._flushAwaiters();
         }
     }
 
@@ -2823,6 +3070,9 @@ export class GsapWasm {
             if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0) {
                 this.scrollTrigger.updateContainerAnimations(dt);
             }
+            if (this._awaiters.size > 0) {
+                this._flushAwaiters();
+            }
             return dirtyCount;
         }
         this._tickPostWithCallbacks(dt, dirtyCount, needDirty, syncObjects, syncDOM);
@@ -2855,6 +3105,15 @@ export class GsapWasm {
         this._globalTimeScale = 1;
         this._defaults = Object.create(null);
         this._byId.clear();
+        if (this._awaiters.size > 0) {
+            for (const anim of Array.from(this._awaiters)) {
+                this._awaiters.delete(anim);
+                if (anim) {
+                    anim._killed = true;
+                    anim._resolvePromise();
+                }
+            }
+        }
     }
 
     get activeCount() {

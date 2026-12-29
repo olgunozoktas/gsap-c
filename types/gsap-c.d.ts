@@ -136,6 +136,14 @@ export interface TweenHandle {
     progress(value: number): this;
     totalProgress(): number;
     totalProgress(value: number): this;
+    iteration(): number;
+    iteration(value: number): this;
+    eventCallback(type: "onStart" | "onUpdate" | "onRepeat" | "onComplete" | "onReverseComplete"): ((...args: unknown[]) => void) | null;
+    eventCallback(type: "onStart" | "onUpdate" | "onRepeat" | "onComplete" | "onReverseComplete", callback: ((...args: unknown[]) => void) | null, params?: unknown[]): this;
+    then<TResult1 = TweenHandle, TResult2 = never>(
+        onfulfilled?: ((value: TweenHandle) => TResult1 | PromiseLike<TResult1>) | null,
+        onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
+    ): Promise<TResult1 | TResult2>;
     timeScale(): number;
     timeScale(value: number): this;
     kill(): this;
@@ -159,6 +167,7 @@ export interface TimelineHandle {
     add(child: TimelineHandle | TweenHandle | string | (() => void), position?: number | string): this;
     call(fn: (...args: unknown[]) => void, params?: unknown[], position?: number | string): this;
     getById(id: string): TweenHandle | TimelineHandle | undefined;
+    getTweensOf(target: unknown, nested?: boolean): TweenHandle[];
     time(): number;
     time(value: number): this;
     totalTime(): number;
@@ -185,6 +194,14 @@ export interface TimelineHandle {
     progress(value: number): this;
     totalProgress(): number;
     totalProgress(value: number): this;
+    iteration(): number;
+    iteration(value: number): this;
+    eventCallback(type: "onStart" | "onUpdate" | "onRepeat" | "onComplete" | "onReverseComplete"): ((...args: unknown[]) => void) | null;
+    eventCallback(type: "onStart" | "onUpdate" | "onRepeat" | "onComplete" | "onReverseComplete", callback: ((...args: unknown[]) => void) | null, params?: unknown[]): this;
+    then<TResult1 = TimelineHandle, TResult2 = never>(
+        onfulfilled?: ((value: TimelineHandle) => TResult1 | PromiseLike<TResult1>) | null,
+        onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
+    ): Promise<TResult1 | TResult2>;
     duration(): number;
     totalDuration(): number;
     delay(): number;

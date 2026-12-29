@@ -119,10 +119,28 @@ Extended the 100% read-only, 2-cache-line `inline_sc` `gsap_tick` fast path to A
   - Added **Test 21** in `tests/test_full_parity.mjs` (**21/21 PASS**) and **Demo 28** (`#tween-timeline-state`: live nested Timeline State Inspector & `tl.getById()` demo) in `docs/index.html` + `docs/app.js` (28 live demos total).
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v2.10.0 • 0.39% @ 240 Hz GPUI Host + Per-Animation Host Controls + Promise-Awaitable `.then()` & Dynamic `eventCallback()`
+
+Reached **sub-0.4% of a 240 Hz frame (`0.0160 ms` P50 / `0.0163 ms` P95 @ 1k dense)** and **`0.0015 ms` @ 100 active bindings** by fusing the `(raw, dur, ease_id, ep1, ep2)` cache check into a single hot branch and eliminating redundant `dirty_mask[tid]` read-modify-write loads on first-touch targets in `src/gsap_core.c`, added 4 additive ABI-compatible per-animation controls to the Native C11/C23 GPUI Host (`include/gsap_host.h`, `src/gsap_host.c`), and made every `TweenHandle`, `TimelineHandle`, and `SpringHandle` natively Promise-awaitable (`await gsap.to(...)`, `await tl`, `await gsap.springTo(...)`) alongside dynamic `eventCallback()`, `tl.getTweensOf(target, nested)`, and `.iteration()`:
+- **Native C11/C23 Core & GPUI Host (`include/gsap_host.h`, `src/gsap_host.c`, `src/gsap_core.c`, `examples/native_gpui_harness.c`)**:
+  - Added `gsap_host_pause_anim`, `gsap_host_resume_anim`, `gsap_host_set_anim_timescale`, and `gsap_host_get_anim_progress` (all generation-checked, finite-validated, and wake-aware: `gsap_host_next_wake` skips individually `GSAP_STATE_PAUSED` tweens so the host cleanly sleeps `GSAP_WAKE_IDLE` when all live animations are paused!).
+  - Added **Section N** in `examples/native_gpui_harness.c` (**535/535** PASS across GCC C11, Clang C23, and ASan/UBSan).
+  - **Before (v2.2) → v2.9 → After (v2.10) (`make test-host` GCC C11, `make test-c23` Clang C23, `make asan`, Linux, 0 layout, 0 steady-state allocs, 535/535 passed)**:
+    - `100 bindings (100% dense)`: P50 `0.0042` → `0.0017` → **`0.0015 ms`** (`−64%` vs v2.2!)
+    - `1,000 bindings (10% sparse, 100 active)`: P50 `0.0050` → `0.0017` → **`0.0015 ms`** (P95 **`0.0016 ms`** — **3.3× faster!**)
+    - `1,000 bindings (100% dense)`: P50 `0.0444` → `0.0175` → **`0.0160 ms`**, P95 `0.0622` → `0.0203` → **`0.0163 ms`** (**`0.39%` of a 240 Hz frame — 3.8× faster P95 vs v2.2!**)
+    - `10,000 bindings (10% sparse, 1,000 active)`: P50 `0.0475` → **`0.0161 ms`** (**2.95× faster!**), P95 `0.0755` → **`0.0190 ms`** (**3.97× faster!**)
+    - `ASan + UBSan 10,000 dense`: **`0.845 ms`** P50 (sub-1 ms even under ASan+UBSan!)
+- **Promise-Awaitable `.then()`, `eventCallback()`, `tl.getTweensOf()`, `iteration()` & Demo 29 (`js/gsap-wasm.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.*`)**:
+  - Made `TweenHandle`, `TimelineHandle`, and `SpringHandle` standard GSAP 3.x thenables (`await gsap.to(...)`, `await tl`, `await gsap.springTo(...)`) with zero hot-tick overhead when unawaited (`_awaiters.size === 0`) and microtask-safe instance `this.then = null` resolution (restored automatically on `play()`/`reverse()`/`restart()`).
+  - Added dynamic `eventCallback(type, callback, params)` (working even on zero-callback bulk SIMD128 tweens & timelines!), `TimelineHandle.getTweensOf(target, nested)`, and `iteration(val)`.
+  - Added **Test 22** in `tests/test_full_parity.mjs` (**22/22 PASS**) and **Demo 29** (`#async-await-eventcallback`: live 3-step `async/await` WASM Tween -> Analytical Spring -> Return sequence + `tl.getTweensOf()`) in `docs/index.html` + `docs/app.js` (29 live demos total).
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v2.10.0 / v3.0.0 Candidate**:
-  - Native C11/C23 `gsap_host.h` v2.10: Add `gsap_host_pause_anim` / `gsap_host_resume_anim` / `gsap_host_set_timescale` per-animation controls + explore 2×-unrolled contiguous-target fast path in `gsap_tick` & `gsap_host_read_changes` (pushing 10k dense below `0.28 ms` P50!).
-  - JS/WASM: Add `TweenHandle.iteration(val)` / `TimelineHandle.iteration(val)` + `TweenHandle.then()` (Promise-awaitable tweens & timelines — matching GSAP 3.x `await gsap.to(...)` / `await tl`!) + `TimelineHandle.getTweensOf(target, nested)` + `gsap.registerPlugin()` no-op compatibility helper (so codebases calling `gsap.registerPlugin(ScrollTrigger, Flip, Draggable)` work drop-in without removing a single line!).
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.9.0).
+- **v3.0.0 Candidate**:
+  - Native C11/C23 `gsap_host.h`: Add `gsap_host_seek_anim(host, anim, progress)` + `gsap_host_reverse_anim(host, anim)` + batch `gsap_host_animate_batch` for zero-loop-overhead 1,000+ view choreography.
+  - JS/WASM: Add `TweenHandle.vars` & `TimelineHandle.vars` introspection property, `TweenHandle.ratio` getter, `TimelineHandle.getLabelsArray()` / `getNestedLabelTime()`, and `gsap.utils.toArray` / `gsap.quickSetter` unit suffix parameter (`gsap.quickSetter(el, "x", "px")`).
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.10.0) to pick up `0.39% @ 240 Hz` frames and per-animation `pause_anim`/`resume_anim`/`set_anim_timescale`/`get_anim_progress`.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

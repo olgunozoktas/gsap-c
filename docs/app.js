@@ -1658,6 +1658,60 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 29: Promise-Awaitable Tweens/Springs (.then), eventCallback & tl.getTweensOf() (v2.10)
+  // --------------------------------------------------------------------------
+  const d29Puck = document.getElementById("d29-puck");
+  const d29Stat = document.getElementById("d29-stat");
+  const d29Log = document.getElementById("d29-log");
+  if (d29Puck) {
+    let d29Running = false;
+    const bRun = document.getElementById("d29-run");
+    const bQuery = document.getElementById("d29-query");
+    const setD29Log = (msg) => {
+      if (d29Log) d29Log.textContent = msg;
+    };
+    if (bRun) {
+      bRun.addEventListener("click", async () => {
+        if (d29Running) return;
+        d29Running = true;
+        bRun.disabled = true;
+        try {
+          if (d29Stat) d29Stat.textContent = "Step 1/3: await gsap.to(puck, { x: 180 })";
+          setD29Log("1. awaiting gsap.to(...)...");
+          const t1 = gsap.to(d29Puck, { x: 180, rotation: 90, duration: 0.45, ease: "power2.out" });
+          t1.eventCallback("onComplete", () => setD29Log("1. eventCallback('onComplete') fired!"));
+          await t1;
+
+          if (d29Stat) d29Stat.textContent = "Step 2/3: await gsap.springTo(puck, { x: 320, scale: 1.25 })";
+          setD29Log("2. awaiting gsap.springTo(...)...");
+          await gsap.springTo(d29Puck, { x: 320, scale: 1.25, rotation: 360 }, { stiffness: 260, damping: 16 });
+
+          if (d29Stat) d29Stat.textContent = "Step 3/3: await gsap.to(puck, { x: 0, scale: 1 })";
+          setD29Log("3. awaiting return gsap.to(...)...");
+          await gsap.to(d29Puck, { x: 0, scale: 1, rotation: 0, duration: 0.4, ease: "power3.inOut" });
+
+          if (d29Stat) d29Stat.textContent = "All 3 awaits resolved cleanly via WASM!";
+          setD29Log("Sequence complete: 3/3 Promises resolved + eventCallback fired!");
+        } finally {
+          d29Running = false;
+          bRun.disabled = false;
+        }
+      });
+    }
+    if (bQuery) {
+      bQuery.addEventListener("click", () => {
+        const sub = gsap.timeline().to(d29Puck, { y: 0, duration: 0.2 }, 0);
+        const master = gsap.timeline({ paused: true }).to(d29Puck, { x: 0, duration: 0.2 }, 0).add(sub, 0.2);
+        const direct = master.getTweensOf(d29Puck, false).length;
+        const nested = master.getTweensOf(d29Puck, true).length;
+        master.kill();
+        if (d29Stat) d29Stat.textContent = `tl.getTweensOf(puck): direct=${direct}, nested=${nested}`;
+        setD29Log(`Queried nested timeline -> direct=${direct}, nested=${nested} (killed cleanly)`);
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();
