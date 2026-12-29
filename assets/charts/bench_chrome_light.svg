@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="356" viewBox="0 0 880 356" role="img" aria-label="GSAP-C v2.0.0 Real Headless Chrome 1,000 DOM Benchmark">
+  <title>GSAP-C v2.0.0 Real Headless Chrome 1,000 DOM Benchmark</title>
+  <rect x="0.5" y="0.5" width="879" height="355" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="24" y="32" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="16" font-weight="700" fill="#1f2328">Real Headless Google Chrome — 1,000 Visible DOM Elements (Lower ms is Better)</text>
+  <text x="24" y="51" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11.5" fill="#59636e">COOP/COEP microsecond performance.now() · 5 runs, independent per-engine medians · 100% element parity PASS</text>
+  <rect x="24.0" y="62" width="10" height="10" rx="2.5" fill="#8c959f"/>
+  <text x="38.0" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#59636e">Official GSAP 3.15.1</text>
+  <rect x="194.0" y="62" width="10" height="10" rx="2.5" fill="#2da44e"/>
+  <text x="208.0" y="71" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="11" font-weight="600" fill="#59636e">GSAP-C v2.0 + DOMBatcher</text>
+  <line x1="24" y1="84" x2="856" y2="84" stroke="#e8ecf0" stroke-width="1"/>
+  <rect x="24" y="100" width="264" height="224" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="38" y="124" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="700" fill="#1f2328">Uniform Compositor (1,000 DOM)</text>
+  <text x="38" y="140" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">transform + opacity · 60 frames</text>
+  <rect x="38.0" y="150.0" width="89.7" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b" stroke-width="1"/>
+  <text x="82.8" y="163.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#116329">2.80x total</text>
+  <rect x="136.0" y="150.0" width="83.0" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b" stroke-width="1"/>
+  <text x="177.5" y="163.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#116329">P95 −58.3%</text>
+  <text x="38" y="198" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">Total 60f</text>
+  <rect x="102" y="188" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="102" y="188" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="218" y="196.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">104.80ms</text>
+  <rect x="102" y="200" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="102" y="200" width="39.3" height="9" rx="3" fill="#2da44e"/>
+  <text x="218" y="208.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">37.41ms</text>
+  <text x="38" y="240" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">P95 Frame</text>
+  <rect x="102" y="230" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="102" y="230" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="218" y="238.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">1.87ms</text>
+  <rect x="102" y="242" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="102" y="242" width="45.9" height="9" rx="3" fill="#2da44e"/>
+  <text x="218" y="250.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">0.78ms</text>
+  <text x="38" y="282" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">P99 Spike</text>
+  <rect x="102" y="272" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="102" y="272" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="218" y="280.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">32.36ms</text>
+  <rect x="102" y="284" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="102" y="284" width="4.3" height="9" rx="3" fill="#2da44e"/>
+  <text x="218" y="292.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">1.27ms</text>
+  <rect x="308" y="100" width="264" height="224" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="322" y="124" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="700" fill="#1f2328">Staggered Hetero (1,000 DOM)</text>
+  <text x="322" y="140" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">1,000 unique strings/frame · 60f</text>
+  <rect x="322.0" y="150.0" width="89.7" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b" stroke-width="1"/>
+  <text x="366.9" y="163.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#116329">3.74x total</text>
+  <rect x="420.0" y="150.0" width="83.0" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b" stroke-width="1"/>
+  <text x="461.5" y="163.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#116329">P95 −77.6%</text>
+  <text x="322" y="198" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">Total 60f</text>
+  <rect x="386" y="188" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="386" y="188" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="502" y="196.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">143.62ms</text>
+  <rect x="386" y="200" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="386" y="200" width="29.4" height="9" rx="3" fill="#2da44e"/>
+  <text x="502" y="208.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">38.44ms</text>
+  <text x="322" y="240" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">P95 Frame</text>
+  <rect x="386" y="230" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="386" y="230" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="502" y="238.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">4.80ms</text>
+  <rect x="386" y="242" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="386" y="242" width="24.6" height="9" rx="3" fill="#2da44e"/>
+  <text x="502" y="250.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">1.07ms</text>
+  <text x="322" y="282" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">P99 Spike</text>
+  <rect x="386" y="272" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="386" y="272" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="502" y="280.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">6.10ms</text>
+  <rect x="386" y="284" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="386" y="284" width="67.1" height="9" rx="3" fill="#2da44e"/>
+  <text x="502" y="292.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">3.72ms</text>
+  <rect x="592" y="100" width="264" height="224" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="606" y="124" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="700" fill="#1f2328">Layout width/height (1,000 DOM)</text>
+  <text x="606" y="140" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">aligned 8px → 42px · 60 frames</text>
+  <rect x="606.0" y="150.0" width="89.7" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b" stroke-width="1"/>
+  <text x="650.9" y="163.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#116329">1.68x total</text>
+  <rect x="704.0" y="150.0" width="83.0" height="20" rx="10" fill="#dafbe1" stroke="#4ac26b" stroke-width="1"/>
+  <text x="745.5" y="163.7" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#116329">P95 −28.9%</text>
+  <text x="606" y="198" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">Total 60f</text>
+  <rect x="670" y="188" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="670" y="188" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="786" y="196.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">31.87ms</text>
+  <rect x="670" y="200" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="670" y="200" width="65.4" height="9" rx="3" fill="#2da44e"/>
+  <text x="786" y="208.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">18.95ms</text>
+  <text x="606" y="240" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">P95 Frame</text>
+  <rect x="670" y="230" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="670" y="230" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="786" y="238.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">0.49ms</text>
+  <rect x="670" y="242" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="670" y="242" width="78.2" height="9" rx="3" fill="#2da44e"/>
+  <text x="786" y="250.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">0.34ms</text>
+  <text x="606" y="282" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" fill="#59636e">P99 Spike</text>
+  <rect x="670" y="272" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="670" y="272" width="110.0" height="9" rx="3" fill="#8c959f"/>
+  <text x="786" y="280.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" fill="#59636e">11.71ms</text>
+  <rect x="670" y="284" width="110" height="9" rx="3" fill="#eaeef2"/>
+  <rect x="670" y="284" width="4.2" height="9" rx="3" fill="#2da44e"/>
+  <text x="786" y="292.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace" font-size="10" font-weight="700" fill="#2da44e">0.45ms</text>
+  <text x="24" y="344" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="10.5" fill="#59636e">Official GSAP P99 includes Frame-1 lazy CSS init spike (32.36 ms uniform, 11.71 ms layout); GSAP-C eliminates it via SoA batching.</text>
+</svg>

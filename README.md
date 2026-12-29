@@ -12,9 +12,30 @@ A clean-room, data-oriented **C11/C23 + zero-runtime WebAssembly (`wasm32` Scala
 
 ## Verified Benchmark Results (Node.js v22.23.5 & Headless Google Chrome, 20-Run Alternating Paired Suite)
 
-All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs`, zero legacy sum checks) **separately** from timing. Both **uniform** and **heterogeneous** workloads are reported honestly (`reports/bench_final.json`, `reports/browser_bench.json`).
+All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs`, zero legacy sum checks) **separately** from timing. Both **uniform** and **heterogeneous** workloads are reported honestly (`reports/bench_final.json`, `reports/browser_bench.json`; regenerate charts via `python3 scripts/generate-readme-charts.py`).
 
-### 1. End-to-End (Drop-In JS Objects & Mock/Real DOM)
+### 1. End-to-End (Drop-In JS Objects & Mock DOM)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/charts/bench_e2e_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/charts/bench_e2e_light.svg">
+    <img alt="GSAP-C v2.0.0 End-to-End Drop-In JS Objects and Mock DOM Benchmark (Lower ms is Better)" src="assets/charts/bench_e2e_light.svg" width="880">
+  </picture>
+</p>
+
+### 2. Real Headless Google Chrome (1,000 Visible DOM Elements, COOP/COEP)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/charts/bench_chrome_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/charts/bench_chrome_light.svg">
+    <img alt="GSAP-C v2.0.0 Real Headless Chrome 1,000 Visible DOM Elements Benchmark (Lower ms is Better)" src="assets/charts/bench_chrome_light.svg" width="880">
+  </picture>
+</p>
+
+<details>
+<summary>Raw End-to-End &amp; Chrome Benchmark Numbers (20-Run Paired P50 &amp; 5-Run Chrome Medians)</summary>
 
 | Workload | Official GSAP 3.15.1 (P50) | GSAP-C SIMD128 (P50) | Speedup (Total / Tick) | Honest Notes |
 |---|---:|---:|---:|---|
@@ -29,7 +50,20 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 | **Real Chrome 1,000 DOM × 60f** (staggered hetero) | 143.63 ms (P95 4.80 ms) | **38.44 ms** (**P95 1.07 ms**) | **3.74×** (P95 **-77.6%**) | Unique per-element DOM writes; 100% element parity PASS |
 | **Real Chrome 1,000 DOM × 60f** (layout `width`/`height`) | 31.87 ms (P95 0.49 ms) | **18.95 ms** (**P95 0.34 ms**) | **1.68×** (P95 **-28.9%**) | Aligned 8px → 42px; 100% element parity PASS |
 
-### 2. Bulk SoA (`TargetGroup`, Representation Change) & Kernels
+</details>
+
+### 3. Bulk SoA (`TargetGroup`, Representation Change) & 2D Grid Stagger
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/charts/bench_bulk_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/charts/bench_bulk_light.svg">
+    <img alt="GSAP-C v2.0.0 Bulk SoA 50,000 Targets and 2D Grid Stagger Benchmark (Log Scale ms, Lower is Better)" src="assets/charts/bench_bulk_light.svg" width="880">
+  </picture>
+</p>
+
+<details>
+<summary>Raw Bulk SoA, MorphSVG &amp; Native Kernel Numbers</summary>
 
 | Workload | Official GSAP (JS Objs P50) | JS `Float64Array` Comparator | GSAP-C Scalar WASM | GSAP-C SIMD128 WASM | Speedup vs GSAP |
 |---|---:|---:|---:|---:|---:|
@@ -43,9 +77,22 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 | **Native C11 `-O3` 50,000 × 120f** (`power2.out`) | 743.06 ms | — | **5.21 ms** (native) | — | `0.043 ms/frame` |
 | **Native C23 GPUI Host (1,000 active bindings)** | — | — | **P95 0.0744 ms** (Clang C23) | **1.79% of 240 Hz frame** | 0 layout passes, 0 steady allocs |
 
+</details>
+
 ---
 
-## 8/8 Formal Verification, Sanitizer & Security Gate (`./scripts/formal-gate.sh`)
+## Native C11/C23 GPUI Host Budget & 8/8 Formal Verification Gate (`./scripts/formal-gate.sh`)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/charts/bench_gpui_formal_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/charts/bench_gpui_formal_light.svg">
+    <img alt="GSAP-C v2.0.0 Native C11/C23 GPUI Host 240 Hz Frame Budget and 8/8 Formal Verification Gate" src="assets/charts/bench_gpui_formal_light.svg" width="880">
+  </picture>
+</p>
+
+<details>
+<summary>Detailed 8/8 Formal Verification, Sanitizer &amp; Security Gate Breakdown</summary>
 
 | Gate | Tool | Verified Scope | Result |
 |---|---|---|---|
@@ -57,6 +104,8 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 | **6/8** | **Clang WASM32 + C11 + C23 + ASan/UBSan** | Scalar + SIMD128 WASM, `libgsap.a`/`.so`, C11 & Clang C23, ASan + UBSan + `float-cast-overflow` | **198/198 core + 484/484 host PASS (0 warnings, 0 UB)** |
 | **7/8** | **Parity, Audit, Capabilities & Types** | `bench/oracle_test.mjs`, `tests/test_wasm.mjs`, `tests/test_capabilities.mjs`, `tests/test_audit_regressions.mjs`, `tests/test_types.mjs` | **4 oracle + 698 WASM + 17 capabilities + 15 audit regressions + 13 types PASS** |
 | **8/8** | **Zero-Node Supply-Chain & Docs Build** | `scripts/check-supply-chain.sh` + `make docs` (`_site/` excludes `js/inspector.js`, `compare-gsap.html`, `ref/`) | **6/6 PASS (0 Node.js, 0 npm deps, 0 CDN, 0 `innerHTML`, strict CSP)** |
+
+</details>
 
 ---
 

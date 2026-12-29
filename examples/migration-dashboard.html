@@ -26,13 +26,16 @@
 <body>
 <div class="progress-bar" id="scrollBar"></div>
 <header>
-  <div>
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <a href="../index.html" class="pill" style="text-decoration:none;font-size:12.5px">&larr; Docs</a>
     <strong>GSAP-C Migration Dashboard</strong>
-    <span id="engineBadge" style="margin-left:10px;color:var(--ok)">Initializing...</span>
+    <span id="engineBadge" style="color:var(--ok)">Initializing...</span>
   </div>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <button class="pill active" id="btnGsapC" type="button">Use GSAP-C (WASM SIMD128)</button>
-    <button class="pill" id="btnOfficial" type="button">Use Official GSAP (Local ref/)</button>
+    <button class="pill active" id="btnGsapC" type="button">GSAP-C (WASM SIMD128)</button>
+    <button class="pill" id="btnGsapCScalar" type="button">GSAP-C (WASM Scalar)</button>
+    <button class="pill" id="btnOfficial" type="button" title="Switches to Official GSAP when ../ref/gsap/dist/gsap.js is served locally, or lets you pick a local gsap.js file in your browser (zero CDN).">Official GSAP (Local)</button>
+    <input id="officialFileInput" type="file" accept=".js,application/javascript,text/javascript" hidden>
     <button class="pill" id="btnReplay" type="button">Replay Nested Timeline</button>
   </div>
 </header>
@@ -58,6 +61,7 @@
   <section>
     <h3 style="margin:0 0 8px;color:var(--mut)">Exact Migration Diff (Import &amp; Initialization Adapter)</h3>
     <pre id="diffCode"></pre>
+    <div id="officialHint" style="margin-top:8px;font-size:12.5px;color:var(--mut)"></div>
   </section>
 
   <div class="scroll-spacer">Scroll down to drive the top ScrollTrigger progress bar</div>
@@ -66,29 +70,65 @@
 <script type="module">
 import { createFullGsap } from "../js/all.js";
 
+const SUPPORTS_SIMD = WebAssembly.validate(
+  new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11])
+);
+
+let hasLocalRefGsap = false;
+let officialSourceLabel = "local ref/";
+
+async function probeLocalRefGsap() {
+  try {
+    const resp = await fetch("../ref/gsap/dist/gsap.js", { method: "HEAD", cache: "no-store" });
+    hasLocalRefGsap = resp.ok;
+  } catch {
+    hasLocalRefGsap = false;
+  }
+  const btn = document.getElementById("btnOfficial");
+  const hint = document.getElementById("officialHint");
+  if (hasLocalRefGsap) {
+    btn.textContent = "Official GSAP (Local ref/)";
+    hint.textContent = "Local ../ref/gsap/dist/gsap.js detected — click Official GSAP to toggle live drop-in parity.";
+  } else {
+    btn.textContent = "Load Official gsap.js…";
+    hint.textContent = "Zero-CDN / Zero-Redistribution host: third-party Official GSAP is not bundled on GitHub Pages. Switch freely between GSAP-C SIMD128 & Scalar above, or click \"Load Official gsap.js…\" to test with your own local gsap.js file (runs 100% locally in your browser).";
+  }
+}
+
+function loadScriptUrl(url) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = url;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(`Failed to load ${url}`));
+    document.head.appendChild(s);
+  });
+}
+
 // Single documented adapter boundary: both Official GSAP and GSAP-C expose to/fromTo/timeline/quickTo/context.
 async function loadAdapter(mode) {
   if (mode === "official") {
-    try {
-      await new Promise((resolve, reject) => {
-        if (window.gsap) return resolve();
-        const s = document.createElement("script");
-        s.src = "../ref/gsap/dist/gsap.js";
-        s.onload = resolve;
-        s.onerror = () => reject(new Error("Local ref/gsap/dist/gsap.js not served"));
-        document.head.appendChild(s);
-      });
-      return { name: "Official GSAP 3.15.1 (local ref/)", engine: window.gsap, isWasm: false };
-    } catch (err) {
-      return { name: "Official GSAP unavailable locally — staying on GSAP-C", error: err.message, engine: null };
+    if (window.gsap) {
+      return { name: `Official GSAP ${window.gsap.version || "3.x"} (${officialSourceLabel})`, engine: window.gsap, isWasm: false, mode };
     }
+    if (hasLocalRefGsap) {
+      try {
+        await loadScriptUrl("../ref/gsap/dist/gsap.js");
+        if (window.gsap) {
+          officialSourceLabel = "local ref/";
+          return { name: `Official GSAP ${window.gsap.version || "3.x"} (local ref/)`, engine: window.gsap, isWasm: false, mode };
+        }
+      } catch {
+        // fall through to file picker
+      }
+    }
+    return { needsFilePicker: true, engine: null, mode };
   }
-  const wasmUrl = WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))
-    ? "../dist/gsap-simd.wasm"
-    : "../dist/gsap.wasm";
+
+  const useSimd = mode === "gsap-c" && SUPPORTS_SIMD;
+  const wasmUrl = useSimd ? "../dist/gsap-simd.wasm" : "../dist/gsap.wasm";
   const engine = await createFullGsap(wasmUrl, { maxTargets: 512, maxTweens: 512 });
-  engine.startRAF();
-  return { name: `GSAP-C (${engine.hasSimd ? "SIMD128" : "Scalar"} WASM)`, engine, isWasm: true };
+  return { name: `GSAP-C (${useSimd ? "SIMD128" : "Scalar"} WASM)`, engine, isWasm: true, mode: useSimd ? "gsap-c" : "gsap-c-scalar" };
 }
 
 const DIFF_TEXT = `// BEFORE (Official GSAP)
@@ -110,14 +150,35 @@ const stage = document.getElementById("pointerStage");
 const scrollBar = document.getElementById("scrollBar");
 const badge = document.getElementById("engineBadge");
 const morphEl = document.getElementById("morphPath");
+const fileInput = document.getElementById("officialFileInput");
 
 let active = null;
 let ctx = null;
 let moveX = null;
 let moveY = null;
 let morphHandle = null;
-
 let scrollTriggerHandle = null;
+
+function teardownAnimations() {
+  if (ctx && typeof ctx.revert === "function") {
+    ctx.revert();
+    ctx = null;
+  }
+  if (scrollTriggerHandle && typeof scrollTriggerHandle.kill === "function") {
+    scrollTriggerHandle.kill();
+    scrollTriggerHandle = null;
+  }
+  if (active && active.isWasm) {
+    active.engine.stopRAF();
+  }
+  morphEl.setAttribute("d", "M50,8 L90,50 L50,92 L10,50 Z");
+  morphEl.style.transform = "";
+  dot.style.transform = "";
+  for (const c of cards) {
+    c.style.transform = "";
+    c.style.opacity = "";
+  }
+}
 
 function runDashboardAnimations() {
   if (!active || !active.engine) return;
@@ -154,6 +215,9 @@ function runDashboardAnimations() {
         x: 1, duration: 1.4, repeat: -1, yoyo: true, ease: "sine.inOut",
         onUpdate: () => morphEl.setAttribute("d", morphHandle.toPathString(mp.x)),
       }, 0.1);
+    } else {
+      // Official core gsap.js does not bundle MorphSVGPlugin; keep the emblem animated via standard rotation.
+      masterTl.to(morphEl, { rotation: 360, duration: 3.2, repeat: -1, ease: "none", transformOrigin: "50% 50%" }, 0.1);
     }
 
     if (active.isWasm && g.scrollTrigger) {
@@ -190,24 +254,56 @@ window.addEventListener("scroll", () => {
   scrollBar.style.transform = `scaleX(${p.toFixed(4)})`;
 }, { passive: true });
 
+function updateButtons(activeMode) {
+  document.getElementById("btnGsapC").classList.toggle("active", activeMode === "gsap-c");
+  document.getElementById("btnGsapCScalar").classList.toggle("active", activeMode === "gsap-c-scalar");
+  document.getElementById("btnOfficial").classList.toggle("active", activeMode === "official");
+}
+
 async function selectMode(mode) {
-  if (active && active.isWasm) active.engine.stopRAF();
   const next = await loadAdapter(mode);
-  if (!next.engine) {
-    badge.textContent = next.name;
+  if (next.needsFilePicker) {
+    fileInput.value = "";
+    fileInput.click();
     return;
   }
+  if (!next.engine) {
+    return;
+  }
+  teardownAnimations();
   active = next;
-  badge.textContent = next.name;
-  document.getElementById("btnGsapC").classList.toggle("active", mode === "gsap-c");
-  document.getElementById("btnOfficial").classList.toggle("active", mode === "official");
+  if (active.isWasm) active.engine.startRAF();
+  badge.textContent = active.name;
+  updateButtons(active.mode);
   runDashboardAnimations();
 }
 
+fileInput.addEventListener("change", async () => {
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) return;
+  const blobUrl = URL.createObjectURL(file);
+  try {
+    await loadScriptUrl(blobUrl);
+    if (!window.gsap || typeof window.gsap.timeline !== "function") {
+      badge.textContent = `${active ? active.name : "GSAP-C"} (selected file did not expose window.gsap)`;
+      return;
+    }
+    officialSourceLabel = file.name;
+    document.getElementById("btnOfficial").textContent = `Official GSAP (${file.name})`;
+    await selectMode("official");
+  } catch {
+    badge.textContent = `${active ? active.name : "GSAP-C"} (could not load selected script)`;
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+});
+
 document.getElementById("btnGsapC").addEventListener("click", () => selectMode("gsap-c"));
+document.getElementById("btnGsapCScalar").addEventListener("click", () => selectMode("gsap-c-scalar"));
 document.getElementById("btnOfficial").addEventListener("click", () => selectMode("official"));
 document.getElementById("btnReplay").addEventListener("click", () => runDashboardAnimations());
 
+await probeLocalRefGsap();
 await selectMode("gsap-c");
 </script>
 </body>
