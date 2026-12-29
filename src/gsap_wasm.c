@@ -553,3 +553,16 @@ GSAP_EXPORT double wasm_util_map_range(double ilo, double ihi, double olo, doubl
 GSAP_EXPORT double wasm_util_wrap(double lo, double hi, double v) { return gsap_util_wrap(lo, hi, v); }
 GSAP_EXPORT double wasm_util_wrap_yoyo(double lo, double hi, double v) { return gsap_util_wrap_yoyo(lo, hi, v); }
 GSAP_EXPORT double wasm_util_interpolate(double a, double b, double p) { return gsap_util_interpolate(a, b, p); }
+
+/* Analytical Spring Physics WASM exports */
+GSAP_EXPORT double wasm_spring_eval(double t, double stiffness, double damping, double mass, double v0) {
+    double val = 0.0, vel = 0.0;
+    gsap_spring_eval(t, stiffness, damping, mass, v0, &val, &vel);
+    g_ext_scratch[0] = val;
+    g_ext_scratch[1] = vel;
+    return val;
+}
+GSAP_EXPORT double wasm_spring_settle_time(double stiffness, double damping, double mass, double v0, double precision) {
+    return gsap_spring_settle_time(stiffness, damping, mass, v0, precision);
+}
+

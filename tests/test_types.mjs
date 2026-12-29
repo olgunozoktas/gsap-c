@@ -10,9 +10,17 @@ const checks = [
         dtsPath: "types/gsap-c.d.ts",
         modName: "js/all.js",
         mod: allMod,
-        symbols: ["createGsapWasm", "createFullGsap", "GsapEngine", "TweenHandle", "TimelineHandle", "TargetGroup"],
-        runtimeFns: ["createFullGsap", "createGsapWasm"],
+        symbols: ["createGsapWasm", "createFullGsap", "GsapEngine", "TweenHandle", "TimelineHandle", "TargetGroup", "springTo", "exportRoot", "SpringOptions"],
+        runtimeFns: ["createFullGsap", "createGsapWasm", "createFullGsapSync"],
         forbidden: ["attachDevInspector", "runPortableScene"],
+    },
+    {
+        dtsPath: "types/sync.d.ts",
+        modName: "js/sync.js",
+        mod: await import("../js/sync.js"),
+        symbols: ["gsap", "ScrollTrigger", "createGsapSync"],
+        runtimeFns: ["createGsapSync"],
+        forbidden: [],
     },
     {
         dtsPath: "types/replay.d.ts",
@@ -63,7 +71,7 @@ if (pkg.files.includes("js/") || pkg.files.includes("js/inspector.js")) {
     console.error("Dev-only js/inspector.js must be excluded from package.json files!");
     ok = false;
 }
-if (pkg.version !== "2.0.0" || pkg.types !== "./types/gsap-c.d.ts") {
+if (!/^2\.\d+\.\d+$/.test(pkg.version) || pkg.types !== "./types/gsap-c.d.ts") {
     console.error("package.json version/types mismatch!");
     ok = false;
 }

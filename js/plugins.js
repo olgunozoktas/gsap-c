@@ -1141,6 +1141,246 @@ export class MotionPathHelper {
         }
         return pts;
     }
+
+    /**
+     * Parse cubic Bezier SVG path ("M x,y C x1,y1 x2,y2 x,y ...") into editable segments.
+     */
+    static parseCubicPath(d) {
+        const tokens = String(d || "").match(/[MLCQZmlcqz]|-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi) || [];
+        const segs = [];
+        let closed = false;
+        let i = 0;
+        let cx = 0, cy = 0, sx = 0, sy = 0;
+        const num = () => {
+            const v = parseFloat(tokens[i++]);
+            return Number.isFinite(v) ? v : 0;
+        };
+        while (i < tokens.length) {
+            const cmd = tokens[i++];
+            if (cmd === "M" || cmd === "m") {
+                const nx = cmd === "m" ? cx + num() : num();
+                const ny = cmd === "m" ? cy + num() : num();
+                cx = sx = nx; cy = sy = ny;
+            } else if (cmd === "C" || cmd === "c") {
+                while (i < tokens.length && !/[A-Za-z]/.test(tokens[i])) {
+                    const rel = cmd === "c";
+                    const x1 = rel ? cx + num() : num();
+                    const y1 = rel ? cy + num() : num();
+                    const x2 = rel ? cx + num() : num();
+                    const y2 = rel ? cy + num() : num();
+                    const x3 = rel ? cx + num() : num();
+                    const y3 = rel ? cy + num() : num();
+                    segs.push({ x0: cx, y0: cy, x1, y1, x2, y2, x3, y3 });
+                    cx = x3; cy = y3;
+                }
+            } else if (cmd === "Q" || cmd === "q") {
+                while (i < tokens.length && !/[A-Za-z]/.test(tokens[i])) {
+                    const rel = cmd === "q";
+                    const qx = rel ? cx + num() : num();
+                    const qy = rel ? cy + num() : num();
+                    const x3 = rel ? cx + num() : num();
+                    const y3 = rel ? cy + num() : num();
+                    segs.push({
+                        x0: cx, y0: cy,
+                        x1: cx + (2 / 3) * (qx - cx), y1: cy + (2 / 3) * (qy - cy),
+                        x2: x3 + (2 / 3) * (qx - x3), y2: y3 + (2 / 3) * (qy - y3),
+                        x3, y3,
+                    });
+                    cx = x3; cy = y3;
+                }
+            } else if (cmd === "L" || cmd === "l") {
+                while (i < tokens.length && !/[A-Za-z]/.test(tokens[i])) {
+                    const rel = cmd === "l";
+                    const x3 = rel ? cx + num() : num();
+                    const y3 = rel ? cy + num() : num();
+                    segs.push({
+                        x0: cx, y0: cy,
+                        x1: cx + (x3 - cx) / 3, y1: cy + (y3 - cy) / 3,
+                        x2: cx + (2 * (x3 - cx)) / 3, y2: cy + (2 * (y3 - cy)) / 3,
+                        x3, y3,
+                    });
+                    cx = x3; cy = y3;
+                }
+            } else if (cmd === "Z" || cmd === "z") {
+                closed = true;
+                cx = sx; cy = sy;
+            }
+        }
+        return { segs, closed };
+    }
+
+    static formatCubicPath(segs, closed = false) {
+        if (!segs || segs.length === 0) return "";
+        const f = (n) => Math.round(n * 10) / 10;
+        let out = `M ${f(segs[0].x0)},${f(segs[0].y0)}`;
+        for (let i = 0; i < segs.length; i++) {
+            const s = segs[i];
+            out += ` C ${f(s.x1)},${f(s.y1)} ${f(s.x2)},${f(s.y2)} ${f(s.x3)},${f(s.y3)}`;
+        }
+        if (closed) out += " Z";
+        return out;
+    }
+
+    /**
+     * Interactive zero-innerHTML SVG Bezier Path Editor (MIT open-source alternative to Club GSAP MotionPathHelper.editPath).
+     * Drag anchor points or cubic control handles directly in the SVG; invokes `onUpdate(d, segs)` live.
+     */
+    static editPath(pathOrSelector, options = {}) {
+        const pathEl = (typeof pathOrSelector === "string" && typeof document !== "undefined")
+            ? document.querySelector(pathOrSelector)
+            : pathOrSelector;
+        if (!pathEl) {
+            return { getPath: () => "", setPath() {}, refresh() {}, kill() {} };
+        }
+        let parsed = MotionPathHelper.parseCubicPath(pathEl.getAttribute ? pathEl.getAttribute("d") : (pathEl.d || ""));
+        const svg = pathEl.ownerSVGElement || (pathEl.closest ? pathEl.closest("svg") : null);
+        const onUpdate = typeof options.onUpdate === "function" ? options.onUpdate : null;
+        const anchorColor = options.anchorColor || "#18e299";
+        const handleColor = options.handleColor || "#38bdf8";
+        const lineColor = options.lineColor || "rgba(56, 189, 248, 0.55)";
+        const handleRadius = options.handleRadius || 5.5;
+        const anchorRadius = options.anchorRadius || 7;
+        const NS = "http://www.w3.org/2000/svg";
+
+        let overlay = null;
+        let dragState = null;
+
+        const toSvgCoords = (ev) => {
+            if (!svg) return { x: ev.clientX || 0, y: ev.clientY || 0 };
+            if (typeof svg.getScreenCTM === "function") {
+                const ctm = svg.getScreenCTM();
+                if (ctm) {
+                    const inv = ctm.inverse();
+                    return {
+                        x: inv.a * ev.clientX + inv.c * ev.clientY + inv.e,
+                        y: inv.b * ev.clientX + inv.d * ev.clientY + inv.f,
+                    };
+                }
+            }
+            const rect = svg.getBoundingClientRect ? svg.getBoundingClientRect() : { left: 0, top: 0 };
+            return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+        };
+
+        const emitPath = () => {
+            const d = MotionPathHelper.formatCubicPath(parsed.segs, parsed.closed);
+            if (typeof pathEl.setAttribute === "function") pathEl.setAttribute("d", d);
+            else pathEl.d = d;
+            if (onUpdate) onUpdate(d, parsed.segs);
+            return d;
+        };
+
+        const renderOverlay = () => {
+            if (!svg || typeof document === "undefined" || typeof document.createElementNS !== "function") return;
+            if (!overlay) {
+                overlay = document.createElementNS(NS, "g");
+                overlay.setAttribute("data-gsap-c-editor", "1");
+                svg.appendChild(overlay);
+            }
+            while (overlay.firstChild) overlay.removeChild(overlay.firstChild);
+
+            const makeLine = (x1, y1, x2, y2) => {
+                const ln = document.createElementNS(NS, "line");
+                ln.setAttribute("x1", String(x1));
+                ln.setAttribute("y1", String(y1));
+                ln.setAttribute("x2", String(x2));
+                ln.setAttribute("y2", String(y2));
+                ln.setAttribute("stroke", lineColor);
+                ln.setAttribute("stroke-width", "1.4");
+                ln.setAttribute("stroke-dasharray", "3 3");
+                overlay.appendChild(ln);
+            };
+
+            const makeDot = (cx, cy, r, fill, stroke, kind, segIdx) => {
+                const c = document.createElementNS(NS, "circle");
+                c.setAttribute("cx", String(cx));
+                c.setAttribute("cy", String(cy));
+                c.setAttribute("r", String(r));
+                c.setAttribute("fill", fill);
+                c.setAttribute("stroke", stroke);
+                c.setAttribute("stroke-width", "2");
+                c.style.cursor = "grab";
+                c.addEventListener("pointerdown", (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    dragState = { kind, segIdx };
+                    if (c.setPointerCapture && ev.pointerId !== undefined) {
+                        try { c.setPointerCapture(ev.pointerId); } catch {}
+                    }
+                });
+                overlay.appendChild(c);
+            };
+
+            for (let i = 0; i < parsed.segs.length; i++) {
+                const s = parsed.segs[i];
+                makeLine(s.x0, s.y0, s.x1, s.y1);
+                makeLine(s.x3, s.y3, s.x2, s.y2);
+            }
+            for (let i = 0; i < parsed.segs.length; i++) {
+                const s = parsed.segs[i];
+                makeDot(s.x1, s.y1, handleRadius, "#0f172a", handleColor, "cp1", i);
+                makeDot(s.x2, s.y2, handleRadius, "#0f172a", handleColor, "cp2", i);
+                if (i === 0) {
+                    makeDot(s.x0, s.y0, anchorRadius, anchorColor, "#0a0a0a", "start", 0);
+                }
+                makeDot(s.x3, s.y3, anchorRadius, anchorColor, "#0a0a0a", "end", i);
+            }
+        };
+
+        const onPointerMove = (ev) => {
+            if (!dragState) return;
+            const pt = toSvgCoords(ev);
+            const { kind, segIdx } = dragState;
+            const s = parsed.segs[segIdx];
+            if (!s) return;
+            if (kind === "cp1") {
+                s.x1 = pt.x; s.y1 = pt.y;
+            } else if (kind === "cp2") {
+                s.x2 = pt.x; s.y2 = pt.y;
+            } else if (kind === "start") {
+                const dx = pt.x - s.x0, dy = pt.y - s.y0;
+                s.x0 = pt.x; s.y0 = pt.y;
+                s.x1 += dx; s.y1 += dy;
+            } else if (kind === "end") {
+                const dx = pt.x - s.x3, dy = pt.y - s.y3;
+                s.x3 = pt.x; s.y3 = pt.y;
+                s.x2 += dx; s.y2 += dy;
+                const next = parsed.segs[segIdx + 1];
+                if (next) {
+                    next.x0 = pt.x; next.y0 = pt.y;
+                    next.x1 += dx; next.y1 += dy;
+                }
+            }
+            emitPath();
+            renderOverlay();
+        };
+
+        const onPointerUp = () => { dragState = null; };
+
+        if (typeof window !== "undefined") {
+            window.addEventListener("pointermove", onPointerMove);
+            window.addEventListener("pointerup", onPointerUp);
+        }
+        renderOverlay();
+
+        return {
+            getPath: () => MotionPathHelper.formatCubicPath(parsed.segs, parsed.closed),
+            setPath(newD) {
+                parsed = MotionPathHelper.parseCubicPath(newD);
+                emitPath();
+                renderOverlay();
+            },
+            getSegments: () => parsed.segs,
+            refresh: renderOverlay,
+            kill() {
+                if (typeof window !== "undefined") {
+                    window.removeEventListener("pointermove", onPointerMove);
+                    window.removeEventListener("pointerup", onPointerUp);
+                }
+                if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+                overlay = null;
+            },
+        };
+    }
 }
 
 export class GSDevTools {

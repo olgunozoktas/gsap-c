@@ -387,6 +387,8 @@ double gsap_ease_eval(
             return gsap_ease_expo_scale(p1, p2, p);
         case GSAP_EASE_CUSTOM_BOUNCE:
             return gsap_ease_custom_bounce(p1, p);
+        case GSAP_EASE_SPRING:
+            return gsap_ease_spring(p1, p2, p);
 
         default:
             return p;

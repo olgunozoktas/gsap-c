@@ -418,6 +418,55 @@ static void test_audit_regressions(void) {
     free(mem);
 }
 
+static void test_spring_physics(gsap_engine_t *e) {
+    double v = 0.0, vel = 0.0;
+    /* t=0 boundary & initial velocity */
+    gsap_spring_eval(0.0, 200.0, 18.0, 1.0, 5.0, &v, &vel);
+    CHECK_NEAR(v, 0.0, 1e-12, "Spring t=0 value is 0");
+    CHECK_NEAR(vel, 5.0, 1e-12, "Spring t=0 preserves initial velocity");
+
+    /* Underdamped: overshoots 1.0 and settles near 1.0 */
+    double dur_u = gsap_spring_settle_time(200.0, 10.0, 1.0, 0.0, 1e-3);
+    CHECK(dur_u >= 0.3 && dur_u <= 12.0, "Underdamped settle time in valid range");
+    double max_u = 0.0;
+    for (int i = 1; i <= 100; i++) {
+        gsap_spring_eval(dur_u * (double)i / 100.0, 200.0, 10.0, 1.0, 0.0, &v, &vel);
+        if (v > max_u) max_u = v;
+    }
+    CHECK(max_u > 1.15, "Underdamped spring exhibits physical overshoot");
+    gsap_spring_eval(dur_u, 200.0, 10.0, 1.0, 0.0, &v, &vel);
+    CHECK_NEAR(v, 1.0, 5e-3, "Underdamped spring settles near 1.0 at settle_time");
+
+    /* Critically damped: zeta = 1 => c = 2*sqrt(k*m) = 2*sqrt(100) = 20 */
+    double dur_c = gsap_spring_settle_time(100.0, 20.0, 1.0, 0.0, 1e-3);
+    double max_c = 0.0;
+    for (int i = 1; i <= 100; i++) {
+        gsap_spring_eval(dur_c * (double)i / 100.0, 100.0, 20.0, 1.0, 0.0, &v, &vel);
+        if (v > max_c) max_c = v;
+    }
+    CHECK(max_c <= 1.0001, "Critically damped spring does not overshoot");
+    gsap_spring_eval(dur_c, 100.0, 20.0, 1.0, 0.0, &v, &vel);
+    CHECK_NEAR(v, 1.0, 5e-3, "Critically damped spring settles near 1.0");
+
+    /* Overdamped: c = 40 > 20 */
+    double dur_o = gsap_spring_settle_time(100.0, 40.0, 1.0, 0.0, 1e-3);
+    gsap_spring_eval(dur_o * 0.5, 100.0, 40.0, 1.0, 0.0, &v, &vel);
+    CHECK(v > 0.0 && v < 1.0 && vel > 0.0, "Overdamped spring monotonically approaches 1.0");
+    gsap_spring_eval(dur_o, 100.0, 40.0, 1.0, 0.0, &v, &vel);
+    CHECK_NEAR(v, 1.0, 5e-3, "Overdamped spring settles near 1.0");
+
+    /* Built-in GSAP_EASE_SPRING evaluation through ease registry */
+    CHECK_NEAR(gsap_ease_eval(&e->eases, GSAP_EASE_SPRING, 0.0, 220.0, 18.0), 0.0, 1e-12, "GSAP_EASE_SPRING(0) == 0");
+    CHECK_NEAR(gsap_ease_eval(&e->eases, GSAP_EASE_SPRING, 1.0, 220.0, 18.0), 1.0, 1e-12, "GSAP_EASE_SPRING(1) == 1");
+    double mid = gsap_ease_eval(&e->eases, GSAP_EASE_SPRING, 0.25, 220.0, 12.0);
+    CHECK(mid > 0.5, "GSAP_EASE_SPRING mid-progress advances smoothly");
+
+    /* NaN/Inf/negative hardening */
+    double nan_val = 0.0 / 0.0;
+    gsap_spring_eval(nan_val, nan_val, -5.0, 0.0, nan_val, &v, &vel);
+    CHECK(v == v && vel == vel, "Spring NaN/zero/negative inputs stay finite");
+}
+
 int main(void) {
     size_t bytes = gsap_engine_required_bytes(4096, 4096, 64, 1024);
     void *mem = malloc(bytes);
@@ -433,6 +482,7 @@ int main(void) {
     test_controls_and_matrices(e);
     test_morph_scroll_extended_and_security(e);
     test_audit_regressions();
+    test_spring_physics(e);
 
     printf("ALL %d NATIVE C11 TESTS PASSED!\n", g_pass);
     free(mem);

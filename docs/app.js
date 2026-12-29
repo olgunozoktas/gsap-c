@@ -864,6 +864,244 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   gsap.code.highlight(d17Out, D17_SNIPPETS.js, { lang: "js", lineNumbers: true });
 
   // --------------------------------------------------------------------------
+  // 18. ANALYTICAL C/WASM SPRING PHYSICS (springTo + live SVG curve plotter)
+  // --------------------------------------------------------------------------
+  const d18Arena = document.getElementById("d18-arena");
+  const d18Puck = document.getElementById("d18-puck");
+  const d18Ring = document.getElementById("d18-ring");
+  const d18Curve = document.getElementById("d18-curve");
+  const d18Stat = document.getElementById("d18-stat");
+  const d18Regime = document.getElementById("d18-regime");
+  const d18K = document.getElementById("d18-k");
+  const d18C = document.getElementById("d18-c");
+  const d18M = document.getElementById("d18-m");
+  const d18KVal = document.getElementById("d18-k-val");
+  const d18CVal = document.getElementById("d18-c-val");
+  const d18MVal = document.getElementById("d18-m-val");
+
+  let d18Params = { stiffness: 220, damping: 16, mass: 1.0 };
+
+  function updateD18Curve() {
+    const { stiffness: k, damping: c, mass: m } = d18Params;
+    d18KVal.textContent = String(Math.round(k));
+    d18CVal.textContent = String(Math.round(c));
+    d18MVal.textContent = m.toFixed(1);
+    const zeta = c / (2 * Math.sqrt(k * m));
+    const settle = gsap._w.wasm_spring_settle_time(k, c, m, 0, 1e-3);
+    const regime = zeta < 0.99 ? "underdamped" : (zeta <= 1.01 ? "critically damped" : "overdamped");
+    d18Stat.textContent = `k=${Math.round(k)} c=${Math.round(c)} m=${m.toFixed(1)} · settle=${settle.toFixed(2)}s`;
+    d18Regime.textContent = `regime: ${regime} (ζ = ${zeta.toFixed(2)})`;
+
+    let pathD = "";
+    const steps = 64;
+    for (let i = 0; i <= steps; i++) {
+      const p = i / steps;
+      const val = gsap._w.wasm_spring_eval(p * settle, k, c, m, 0);
+      const sx = 12 + p * 216;
+      const sy = Math.max(8, Math.min(118, 110 - val * 66));
+      pathD += (i === 0 ? "M" : " L") + `${sx.toFixed(1)},${sy.toFixed(1)}`;
+    }
+    d18Curve.setAttribute("d", pathD);
+  }
+
+  function flingD18(tx, ty) {
+    d18Ring.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+    gsap.springTo(d18Puck, { x: tx, y: ty, rotation: (tx - 150) * 0.25 }, d18Params);
+  }
+
+  function setD18Preset(k, c, m) {
+    d18Params = { stiffness: k, damping: c, mass: m };
+    d18K.value = String(k);
+    d18C.value = String(c);
+    d18M.value = String(m);
+    updateD18Curve();
+    const rect = d18Arena.getBoundingClientRect();
+    const w = rect.width || 320;
+    const h = rect.height || 220;
+    const curX = gsap._ch[0][gsap._ensureTarget(d18Puck)] || w * 0.25;
+    const nextX = curX > w * 0.5 ? w * 0.22 : w * 0.78;
+    flingD18(nextX, h * 0.5);
+  }
+
+  d18Arena.addEventListener("pointerdown", (ev) => {
+    const rect = d18Arena.getBoundingClientRect();
+    const tx = Math.max(26, Math.min(rect.width - 26, ev.clientX - rect.left));
+    const ty = Math.max(26, Math.min(rect.height - 26, ev.clientY - rect.top));
+    flingD18(tx, ty);
+  });
+  d18K.addEventListener("input", () => { d18Params.stiffness = +d18K.value; updateD18Curve(); });
+  d18C.addEventListener("input", () => { d18Params.damping = +d18C.value; updateD18Curve(); });
+  d18M.addEventListener("input", () => { d18Params.mass = +d18M.value; updateD18Curve(); });
+  document.getElementById("d18-snappy").addEventListener("click", () => setD18Preset(380, 28, 1.0));
+  document.getElementById("d18-bouncy").addEventListener("click", () => setD18Preset(220, 12, 1.0));
+  document.getElementById("d18-gentle").addEventListener("click", () => setD18Preset(120, 18, 1.0));
+  document.getElementById("d18-wobbly").addEventListener("click", () => setD18Preset(180, 7, 1.0));
+  document.getElementById("d18-critical").addEventListener("click", () => setD18Preset(225, 30, 1.0));
+
+  gsap.set(d18Puck, { x: 80, y: 110 });
+  d18Ring.style.transform = "translate3d(220px, 110px, 0)";
+  updateD18Curve();
+  flingD18(220, 110);
+
+  // --------------------------------------------------------------------------
+  // 19. KEYFRAMES (%) & COMPLEX CSS ENGINE (clipPath, filter, boxShadow, --var)
+  // --------------------------------------------------------------------------
+  const d19Card = document.getElementById("d19-card");
+  const d19Stat = document.getElementById("d19-stat");
+  const d19Readout = document.getElementById("d19-readout");
+  let d19Anim = null;
+
+  function syncD19Readout() {
+    const cs = d19Card.style;
+    const cp = cs.clipPath || "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)";
+    const fl = cs.filter || "blur(0px) hue-rotate(0deg) saturate(1.1)";
+    d19Readout.textContent = `clip-path: ${cp} | filter: ${fl}`;
+  }
+
+  document.getElementById("d19-kf").addEventListener("click", () => {
+    if (d19Anim) d19Anim.kill();
+    d19Stat.textContent = "Running 0% → 35% → 70% → 100% keyframes";
+    d19Anim = gsap.to(d19Card, {
+      duration: 2.0,
+      keyframes: {
+        "0%":   { x: 0, scale: 1, rotation: 0, clipPath: "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)", filter: "blur(0px) hue-rotate(0deg) saturate(1.1)" },
+        "35%":  { x: 95, scale: 1.08, rotation: -6, clipPath: "polygon(12% 0%, 100% 8%, 88% 100%, 0% 92%)", filter: "blur(0px) hue-rotate(85deg) saturate(1.8)" },
+        "70%":  { x: -95, scale: 0.94, rotation: 6, clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)", filter: "blur(1.5px) hue-rotate(190deg) saturate(2.1)" },
+        "100%": { x: 0, scale: 1, rotation: 0, clipPath: "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)", filter: "blur(0px) hue-rotate(0deg) saturate(1.1)" },
+        easeEach: "power2.inOut",
+      },
+      onUpdate: syncD19Readout,
+      onComplete: () => { d19Stat.textContent = "Keyframes complete · 0 GC leaks"; syncD19Readout(); },
+    });
+  });
+
+  document.getElementById("d19-clip").addEventListener("click", () => {
+    if (d19Anim) d19Anim.kill();
+    d19Stat.textContent = "Morphing clip-path: polygon(...)";
+    d19Anim = gsap.to(d19Card, {
+      clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
+      scale: 1.06,
+      duration: 0.9,
+      ease: "spring.bouncy",
+      onUpdate: syncD19Readout,
+    });
+  });
+
+  document.getElementById("d19-filter").addEventListener("click", () => {
+    if (d19Anim) d19Anim.kill();
+    d19Stat.textContent = "Interpolating filter + boxShadow + --glow";
+    d19Anim = gsap.to(d19Card, {
+      filter: "blur(0px) hue-rotate(140deg) saturate(2.2)",
+      boxShadow: "0 20px 56px rgba(56, 189, 248, 0.7)",
+      "--glow": "44px",
+      duration: 0.85,
+      ease: "power3.out",
+      onUpdate: syncD19Readout,
+    });
+  });
+
+  document.getElementById("d19-reset").addEventListener("click", () => {
+    if (d19Anim) d19Anim.kill();
+    d19Anim = gsap.to(d19Card, {
+      x: 0, scale: 1, rotation: 0,
+      clipPath: "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)",
+      filter: "blur(0px) hue-rotate(0deg) saturate(1.1)",
+      boxShadow: "0 10px 32px rgba(24, 226, 153, 0.35)",
+      "--glow": "18px",
+      duration: 0.55,
+      ease: "power2.out",
+      onUpdate: syncD19Readout,
+    });
+    d19Stat.textContent = "Reset complete";
+  });
+
+  // --------------------------------------------------------------------------
+  // 20. INTERACTIVE MOTIONPATHHELPER.EDITPATH() BEZIER EDITOR (MIT)
+  // --------------------------------------------------------------------------
+  const d20PathEl = document.getElementById("d20-path");
+  const d20CraftEl = document.getElementById("d20-craft");
+  const d20OutEl = document.getElementById("d20-out");
+  const d20Stat = document.getElementById("d20-stat");
+  const d20Obj = { x: 45, y: 150, rotation: 0 };
+  let d20Tw = null;
+
+  function launchD20Flight(svgD) {
+    if (d20Tw) d20Tw.kill();
+    d20OutEl.textContent = svgD;
+    d20Tw = gsap.to(d20Obj, {
+      motionPath: { path: svgD, autoRotate: true },
+      duration: 3.4,
+      repeat: -1,
+      yoyo: true,
+      ease: "sine.inOut",
+    });
+  }
+
+  const d20Editor = gsap.MotionPathHelper.editPath(d20PathEl, {
+    onUpdate: (newD) => {
+      d20Stat.textContent = "Live path edited — WASM arc-length LUT rebuilt!";
+      launchD20Flight(newD);
+    },
+  });
+  launchD20Flight(d20Editor.getPath());
+
+  document.getElementById("d20-wave").addEventListener("click", () => {
+    d20Editor.setPath("M 45,150 C 130,25 220,25 270,100 C 320,175 410,175 495,50");
+    d20Stat.textContent = "Preset: S-Wave";
+  });
+  document.getElementById("d20-loop").addEventListener("click", () => {
+    d20Editor.setPath("M 55,155 C 90,15 240,15 270,105 C 300,190 450,185 485,45");
+    d20Stat.textContent = "Preset: Orbit Arch";
+  });
+  document.getElementById("d20-copy").addEventListener("click", async () => {
+    const d = d20Editor.getPath();
+    try { await navigator.clipboard.writeText(d); } catch {}
+    d20Stat.textContent = "Copied SVG path d to clipboard!";
+  });
+
+  // --------------------------------------------------------------------------
+  // 21. RESPONSIVE SCROLLTRIGGER (CONTAINERANIMATION) & INLINE PLUGINS
+  // --------------------------------------------------------------------------
+  const d21Scroller = document.getElementById("d21-scroller");
+  const d21Track = document.getElementById("d21-track");
+  const d21Bar = document.getElementById("d21-bar");
+  const d21Stat = document.getElementById("d21-stat");
+  const d21Scram = document.getElementById("d21-scram");
+  const d21Draw = document.getElementById("d21-draw");
+
+  const d21HorizTw = gsap.to(d21Track, { x: -340, duration: 1, ease: "none", paused: true });
+  d21Scroller.addEventListener("scroll", () => {
+    const maxS = Math.max(1, d21Scroller.scrollHeight - d21Scroller.clientHeight);
+    const p = Math.max(0, Math.min(1, d21Scroller.scrollTop / maxS));
+    d21HorizTw.progress(p);
+    d21Bar.style.transform = `scaleX(${p.toFixed(4)})`;
+    d21Stat.textContent = `containerAnimation progress: ${p.toFixed(2)} · x=${(-340 * p).toFixed(0)}px`;
+  });
+
+  let d21RootPaused = false;
+  document.getElementById("d21-inline").addEventListener("click", () => {
+    gsap.to(d21Scram, {
+      scrambleText: { text: "import gsap from \"gsap-c/sync\"", chars: "01ABCDEF", speed: 0.4 },
+      duration: 1.1,
+      ease: "none",
+    });
+    gsap.fromTo(d21Draw, { drawSVG: "0% 0%" }, { drawSVG: "0% 100%", duration: 1.0, ease: "power2.out" });
+    d21Stat.textContent = "Triggered inline scrambleText + drawSVG!";
+  });
+
+  document.getElementById("d21-export").addEventListener("click", () => {
+    const root = gsap.exportRoot();
+    d21RootPaused = !d21RootPaused;
+    if (d21RootPaused) {
+      root.pause();
+      d21Stat.textContent = `gsap.exportRoot().pause() (${root.children.length} root anims paused)`;
+    } else {
+      root.play();
+      d21Stat.textContent = `gsap.exportRoot().play() (${root.children.length} root anims resumed)`;
+    }
+  });
+
+  // --------------------------------------------------------------------------
   // LIVE IN-BROWSER WASM BENCHMARK RUNNER (Real Isolated WASM Engine!)
   // --------------------------------------------------------------------------
   const benchBtn = document.getElementById("bench-run-btn");
@@ -1038,6 +1276,14 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
       `translate(${d9Obj.x.toFixed(1)},${d9Obj.y.toFixed(1)}) rotate(${d9Obj.rotation.toFixed(1)})`
     );
     d9Stat.textContent = `x:${d9Obj.x.toFixed(0)} y:${d9Obj.y.toFixed(0)} rot:${d9Obj.rotation.toFixed(0)}°`;
+
+    // Demo 20 Interactive Bezier MotionPath craft
+    if (d20CraftEl) {
+      d20CraftEl.setAttribute(
+        "transform",
+        `translate(${d20Obj.x.toFixed(1)},${d20Obj.y.toFixed(1)}) rotate(${d20Obj.rotation.toFixed(1)})`
+      );
+    }
 
     // Demo 10 Physics2D Canvas (+ optional Continuous Fountain)
     const fountainEl = document.getElementById("d10-fountain");

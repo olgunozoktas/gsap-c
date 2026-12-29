@@ -109,6 +109,7 @@ typedef enum {
     GSAP_EASE_CUSTOM_BOUNCE       = 36,
     GSAP_EASE_CUSTOM_WIGGLE       = 37,
     GSAP_EASE_CUSTOM_BOUNCE_SQUASH = 38,
+    GSAP_EASE_SPRING              = 39,
     GSAP_EASE_CUSTOM_BASE         = 64
 } gsap_ease_t;
 

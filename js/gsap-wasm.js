@@ -50,7 +50,16 @@ export const EASE = Object.assign(Object.create(null), {
     "back.in": 22, "back.out": 23, "back": 23, "back.inout": 24,
     "elastic.in": 25, "elastic.out": 26, "elastic": 26, "elastic.inout": 27,
     "bounce.in": 28, "bounce.out": 29, "bounce": 29, "bounce.inout": 30,
-    "steps": 31, "slow": 32, "rough": 33, "slow.yoyo": 34,
+    "steps": 31, "slow": 32, "rough": 33, "slow.yoyo": 34, "spring": 39,
+});
+
+export const SPRING_PRESETS = Object.assign(Object.create(null), {
+    "spring":        { stiffness: 180, damping: 22, mass: 1 },
+    "spring.snappy": { stiffness: 380, damping: 28, mass: 1 },
+    "spring.bouncy": { stiffness: 220, damping: 12, mass: 1 },
+    "spring.gentle": { stiffness: 120, damping: 18, mass: 1 },
+    "spring.stiff":  { stiffness: 520, damping: 38, mass: 1 },
+    "spring.wobbly": { stiffness: 180, damping: 8,  mass: 1 },
 });
 
 const STAGGER_FROM = Object.assign(Object.create(null), {
@@ -74,6 +83,7 @@ const RESERVED_VARS = new Set([
     "physics2D", "motionPath", "morphSVG", "scrollTrigger", "drawSVG",
     "text", "scrambleText", "scrollTo", "physicsProps", "inertia", "pixi", "easel", "code",
     "id", "lazy", "runBackwards", "startAt", "keyframes", "repeatRefresh",
+    "stiffness", "damping", "mass", "velocity", "preset",
     "__proto__", "constructor", "prototype",
 ]);
 
@@ -152,14 +162,24 @@ function parseEase(ease, customMap, gsapInstance = null) {
     const key = String(ease).trim();
     if (customMap.has(key)) return { id: customMap.get(key), p1: 0, p2: 0 };
     const lower = key.toLowerCase();
+    if (Object.hasOwn(SPRING_PRESETS, lower)) {
+        const sp = SPRING_PRESETS[lower];
+        return { id: EASE.spring, p1: sp.stiffness / sp.mass, p2: sp.damping / sp.mass };
+    }
     if (Object.hasOwn(EASE, lower)) return { id: EASE[lower], p1: 0, p2: 0 };
 
-    // Parameterized eases: back.out(2.5), elastic.out(1, 0.3), steps(5), slow(0.7, 0.7, true)
+    // Parameterized eases: back.out(2.5), elastic.out(1, 0.3), steps(5), slow(0.7, 0.7, true), spring(220, 18, 1)
     const pm = /^([a-z0-9.]+)\(([^)]+)\)$/i.exec(lower);
     if (pm) {
         const base = pm[1];
         const rawArgs = pm[2].split(",").map((v) => v.trim());
         const nums = rawArgs.map((v) => parseFloat(v));
+        if (base === "spring") {
+            const k = Number.isFinite(nums[0]) && nums[0] > 0 ? nums[0] : 180;
+            const c = Number.isFinite(nums[1]) && nums[1] > 0 ? nums[1] : 22;
+            const m = Number.isFinite(nums[2]) && nums[2] > 0 ? nums[2] : 1;
+            return { id: EASE.spring, p1: k / m, p2: c / m };
+        }
         if (base === "slow" && rawArgs[2] === "true") {
             return {
                 id: EASE["slow.yoyo"],
@@ -704,6 +724,11 @@ export class GsapWasm {
         this._numBox = [null, 0, 0, 0, 0];
         this.scrollTrigger = null;
         this._inlinePluginHook = null;
+        this._activeSprings = [];
+        this._springMap = new WeakMap();
+        this._rootAnims = [];
+        this._respectReducedMotion = false;
+        this._extScratchView = null;
 
         this._refreshMemoryViews();
 
@@ -713,9 +738,11 @@ export class GsapWasm {
             remove(fn) { self._tickerListeners.delete(fn); },
             fps(val) { if (Number.isFinite(val) && val > 0) self._tickerFps = val; return self._tickerFps; },
             lagSmoothing() {},
+            deltaRatio(fps = 60) { return self._lastDt > 0 ? self._lastDt * fps : 1; },
             get time() { return self._tickerTime; },
             get frame() { return self._tickerFrame; },
         };
+        this._lastDt = 1 / 60;
     }
 
     _ensureTrackDirty(flag) {
@@ -743,6 +770,9 @@ export class GsapWasm {
         this._scratchPropIds = new Uint32Array(buf, this._scratchPropIdsPtr, 16);
         this._scratchPropVals = new Float64Array(buf, this._scratchPropValsPtr, 16);
         this._scratchBytes = new Uint8Array(buf, this._scratchBytesPtr, 8192);
+        if (typeof this._w.wasm_ext_scratch_ptr === "function") {
+            this._extScratchView = new Float64Array(buf, this._w.wasm_ext_scratch_ptr(), 4);
+        }
         this._scratchDoubles = new Float64Array(buf, this._scratchBytesPtr, 1024);
         for (const grp of this._groups) grp._refreshViews();
     }
@@ -945,8 +975,19 @@ export class GsapWasm {
             this._activeContext._snapshot(list);
         }
 
+        if (vars.keyframes && modeFlags === 0) {
+            return this._createKeyframes(list, vars, tlHandle, hasPos, posOverride);
+        }
+
         const ease = parseEase(vars.ease, this._customEases, this);
-        const duration = vars.duration !== undefined ? +vars.duration : 0.5;
+        let duration = vars.duration !== undefined
+            ? +vars.duration
+            : (ease.id === EASE.spring && typeof this._w.wasm_spring_settle_time === "function"
+                ? this._w.wasm_spring_settle_time(ease.p1, ease.p2, 1.0, 0.0, 1e-3)
+                : 0.5);
+        if (this._respectReducedMotion && duration > 0.001 && this.prefersReducedMotion()) {
+            duration = 0.001;
+        }
         const baseDelay = vars.delay !== undefined ? +vars.delay : 0;
         const repeat = vars.repeat !== undefined ? (vars.repeat | 0) : 0;
         const repeatDelay = vars.repeatDelay !== undefined ? +vars.repeatDelay : 0;
@@ -971,9 +1012,9 @@ export class GsapWasm {
         if (vars.onComplete) cbFlags |= CB_COMPLETE;
         if (vars.onReverseComplete) cbFlags |= CB_REVERSE_COMPLETE;
 
-        // Fast bulk path for plain gsap.to(arrayOfObjs, simpleVars) (N >= 2, zero-alloc prop & dup check!)
+        // Fast bulk path for plain gsap.to(objOrArray, simpleVars) (N >= 1, zero-alloc prop & dup check!)
         const canBulkRoute = (
-            tlHandle === 0 && modeFlags === 0 && duration > 0 && list.length >= 2 &&
+            tlHandle === 0 && modeFlags === 0 && duration > 0 && list.length >= 1 &&
             !vars.paused && !vars.reversed && !vars.immediateRender &&
             !cbFlags && !vars.snap && !vars.physics2D && !vars.motionPath && !vars.morphSVG &&
             !vars.drawSVG && !vars.text && !vars.scrambleText && !vars.inertia && !vars.scrollTo && !vars.code &&
@@ -1128,6 +1169,7 @@ export class GsapWasm {
                                 : 0;
                             const grpHandle = new TweenHandle(this, [], list.slice(), bulkH);
                             if (this._activeContext) this._activeContext._track(grpHandle, list);
+                            this._trackRootAnim(grpHandle);
                             return grpHandle;
                         }
                     }
@@ -1392,7 +1434,324 @@ export class GsapWasm {
         }
 
         if (this._activeContext) this._activeContext._track(twHandle, list);
+        if (tlHandle === 0) this._trackRootAnim(twHandle);
         return twHandle;
+    }
+
+    _trackRootAnim(anim) {
+        if (this._rootAnims.length > 512) {
+            this._rootAnims.splice(0, 256);
+        }
+        this._rootAnims.push(anim);
+    }
+
+    /**
+     * GSAP 3.9+ Keyframes support:
+     *  - Array keyframes:      keyframes: [{ x: 100, duration: 0.4 }, { y: 80, ease: "bounce.out" }]
+     *  - Percentage keyframes: keyframes: { "0%": { x: 0 }, "50%": { x: 200, scale: 1.2 }, "100%": { x: 0 }, easeEach: "power2.inOut" }
+     *  - Property-array:       keyframes: { x: [0, 120, 60], y: [0, -40, 0], easeEach: "sine.inOut" }
+     */
+    _createKeyframes(list, vars, tlHandle, hasPos, posOverride) {
+        const kf = vars.keyframes;
+        const totalDur = vars.duration !== undefined ? Math.max(0.001, +vars.duration) : 1.0;
+        const defaultEase = (kf && !Array.isArray(kf) && kf.easeEach) || vars.ease || "power1.out";
+        const baseDelay = vars.delay !== undefined ? +vars.delay : 0;
+
+        let targetTlHandle = tlHandle;
+        let wrapperTl = null;
+        if (targetTlHandle === 0) {
+            wrapperTl = this.timeline({
+                delay: baseDelay,
+                repeat: vars.repeat || 0,
+                repeatDelay: vars.repeatDelay || 0,
+                yoyo: !!vars.yoyo,
+                paused: !!vars.paused,
+                reversed: !!vars.reversed,
+                onStart: vars.onStart,
+                onUpdate: vars.onUpdate,
+                onRepeat: vars.onRepeat,
+                onComplete: vars.onComplete,
+                onReverseComplete: vars.onReverseComplete,
+                scrollTrigger: vars.scrollTrigger,
+            });
+            targetTlHandle = wrapperTl._h;
+        }
+        const baseOffset = hasPos ? posOverride : (tlHandle !== 0 ? this._w.wasm_timeline_get_duration(tlHandle) : 0);
+
+        if (Array.isArray(kf)) {
+            let cursor = baseOffset;
+            const autoSegDur = kf.length > 0 ? totalDur / kf.length : totalDur;
+            for (let i = 0; i < kf.length; i++) {
+                const frame = kf[i];
+                if (!frame || typeof frame !== "object") continue;
+                const segDur = frame.duration !== undefined ? +frame.duration : autoSegDur;
+                const segDelay = frame.delay !== undefined ? +frame.delay : 0;
+                const segVars = Object.assign({}, frame, {
+                    duration: segDur,
+                    ease: frame.ease !== undefined ? frame.ease : defaultEase,
+                    delay: 0,
+                    keyframes: undefined,
+                });
+                if (vars.stagger !== undefined && segVars.stagger === undefined) segVars.stagger = vars.stagger;
+                this._createTweens(list, null, segVars, 0, targetTlHandle, 1, cursor + segDelay);
+                cursor += segDelay + segDur;
+            }
+        } else if (kf && typeof kf === "object") {
+            const pctEntries = [];
+            const arrayProps = [];
+            for (const k of Object.keys(kf)) {
+                if (k === "easeEach" || k === "ease") continue;
+                const pctMatch = /^(\d+(?:\.\d+)?)%$/.exec(k.trim());
+                if (pctMatch && kf[k] && typeof kf[k] === "object") {
+                    pctEntries.push({ pct: Math.max(0, Math.min(100, parseFloat(pctMatch[1]))) / 100, props: kf[k] });
+                } else if (Array.isArray(kf[k])) {
+                    arrayProps.push([k, kf[k]]);
+                }
+            }
+            if (pctEntries.length > 0) {
+                pctEntries.sort((a, b) => a.pct - b.pct);
+                let prevPct = 0;
+                for (let i = 0; i < pctEntries.length; i++) {
+                    const entry = pctEntries[i];
+                    const spanPct = entry.pct - prevPct;
+                    const segDur = spanPct <= 1e-6 ? 0 : spanPct * totalDur;
+                    const segPos = baseOffset + prevPct * totalDur;
+                    const segVars = Object.assign({}, entry.props, {
+                        duration: segDur,
+                        ease: entry.props.ease !== undefined ? entry.props.ease : defaultEase,
+                        keyframes: undefined,
+                    });
+                    if (vars.stagger !== undefined && segVars.stagger === undefined) segVars.stagger = vars.stagger;
+                    this._createTweens(list, null, segVars, 0, targetTlHandle, 1, segPos);
+                    prevPct = entry.pct;
+                }
+            } else if (arrayProps.length > 0) {
+                let maxLen = 0;
+                for (const [, arr] of arrayProps) if (arr.length > maxLen) maxLen = arr.length;
+                if (maxLen > 0) {
+                    const segDur = totalDur / maxLen;
+                    for (let step = 0; step < maxLen; step++) {
+                        const segVars = { duration: segDur, ease: defaultEase };
+                        for (const [prop, arr] of arrayProps) {
+                            if (step < arr.length) segVars[prop] = arr[step];
+                        }
+                        if (vars.stagger !== undefined) segVars.stagger = vars.stagger;
+                        this._createTweens(list, null, segVars, 0, targetTlHandle, 1, baseOffset + step * segDur);
+                    }
+                }
+            }
+        }
+
+        return wrapperTl || new TweenHandle(this, []);
+    }
+
+    /**
+     * Analytical C/WASM Velocity-Preserving Spring Physics (`gsap.springTo`).
+     * Interrupting an in-flight spring seamlessly inherits its exact instantaneous velocity!
+     */
+    springTo(targets, vars, springOpts = {}) {
+        this._ensureViews();
+        const list = (typeof targets === "string" && typeof document !== "undefined")
+            ? Array.from(document.querySelectorAll(targets))
+            : (Array.isArray(targets) ? targets : [targets]);
+        if (list.length === 0 || !vars || typeof vars !== "object") {
+            return { kill() {}, progress: () => 1 };
+        }
+
+        const presetKey = springOpts.preset || vars.preset;
+        const preset = presetKey && Object.hasOwn(SPRING_PRESETS, `spring.${String(presetKey).toLowerCase()}`)
+            ? SPRING_PRESETS[`spring.${String(presetKey).toLowerCase()}`]
+            : (presetKey && Object.hasOwn(SPRING_PRESETS, String(presetKey).toLowerCase())
+                ? SPRING_PRESETS[String(presetKey).toLowerCase()]
+                : null);
+
+        const stiffness = Number.isFinite(springOpts.stiffness ?? vars.stiffness)
+            ? +(springOpts.stiffness ?? vars.stiffness)
+            : (preset ? preset.stiffness : 220);
+        const damping = Number.isFinite(springOpts.damping ?? vars.damping)
+            ? +(springOpts.damping ?? vars.damping)
+            : (preset ? preset.damping : 20);
+        const mass = Number.isFinite(springOpts.mass ?? vars.mass)
+            ? +(springOpts.mass ?? vars.mass)
+            : (preset ? preset.mass : 1);
+        const explicitVel = Number.isFinite(springOpts.velocity ?? vars.velocity)
+            ? +(springOpts.velocity ?? vars.velocity)
+            : null;
+        const onUpdate = vars.onUpdate || springOpts.onUpdate || null;
+        const onComplete = vars.onComplete || springOpts.onComplete || null;
+        const reduced = this._respectReducedMotion && this.prefersReducedMotion();
+
+        const created = [];
+        for (let i = 0; i < list.length; i++) {
+            const target = list[i];
+            if (!target || typeof target !== "object") continue;
+            const isDom = isDOMElement(target);
+            const tid = this._ensureTarget(target, true);
+            const curReader = (pid) => this._ch[pid][tid];
+            const { props, extraJs } = extractProps(vars, target, i, list, curReader);
+
+            let tMap = this._springMap.get(target);
+            if (!tMap) {
+                tMap = new Map();
+                this._springMap.set(target, tMap);
+            }
+
+            const scheduleProp = (propKey, propId, targetVal) => {
+                let startVal = propId >= 0 ? this._ch[propId][tid] : (typeof target[propKey] === "number" ? target[propKey] : 0);
+                let liveVel = explicitVel !== null ? explicitVel : 0;
+
+                const existing = tMap.get(propKey);
+                if (existing && !existing.done) {
+                    this._w.wasm_spring_eval(existing.elapsed, existing.stiffness, existing.damping, existing.mass, existing.v0);
+                    const normPos = this._extScratchView[0];
+                    const normVel = this._extScratchView[1];
+                    const oldDelta = existing.end - existing.start;
+                    startVal = existing.start + oldDelta * normPos;
+                    if (explicitVel === null) liveVel = oldDelta * normVel;
+                    existing.done = true;
+                }
+
+                const delta = targetVal - startVal;
+                const normV0 = Math.abs(delta) > 1e-6 ? Math.max(-100, Math.min(100, liveVel / delta)) : 0;
+                const settleDur = reduced
+                    ? 0.001
+                    : this._w.wasm_spring_settle_time(stiffness, damping, mass, normV0, 1e-3);
+
+                const track = {
+                    target, tid, isDom, propKey, propId,
+                    start: startVal, end: targetVal,
+                    stiffness, damping, mass, v0: normV0,
+                    elapsed: 0, duration: settleDur,
+                    done: false,
+                    onUpdate: (created.length === 0) ? onUpdate : null,
+                    onComplete: (created.length === 0) ? onComplete : null,
+                };
+                tMap.set(propKey, track);
+                this._activeSprings.push(track);
+                created.push(track);
+            };
+
+            for (let p = 0; p < props.length; p++) {
+                scheduleProp(PROP_NAMES[props[p][0]], props[p][0], props[p][1]);
+            }
+            for (let e = 0; e < extraJs.length; e++) {
+                scheduleProp(extraJs[e][0], -1, extraJs[e][1]);
+            }
+        }
+
+        const handle = {
+            tracks: created,
+            kill() {
+                for (let i = 0; i < created.length; i++) created[i].done = true;
+            },
+            progress() {
+                if (created.length === 0) return 1;
+                let maxP = 0;
+                for (let i = 0; i < created.length; i++) {
+                    const p = created[i].done ? 1 : Math.min(1, created[i].elapsed / created[i].duration);
+                    if (p > maxP) maxP = p;
+                }
+                return maxP;
+            },
+        };
+        if (this._activeContext) this._activeContext._track(handle, list);
+        return handle;
+    }
+
+    _syncSprings(dt, syncObjects, syncDOM) {
+        const list = this._activeSprings;
+        if (list.length === 0) return;
+        const w = this._w;
+        const ext = this._extScratchView;
+        const ch = this._ch;
+        const batcher = this._domBatcher;
+        const domDirty = new Map();
+        let writeIdx = 0;
+
+        for (let i = 0; i < list.length; i++) {
+            const tr = list[i];
+            if (tr.done) continue;
+            tr.elapsed += dt;
+            let val;
+            if (tr.elapsed >= tr.duration) {
+                val = tr.end;
+                tr.done = true;
+            } else {
+                w.wasm_spring_eval(tr.elapsed, tr.stiffness, tr.damping, tr.mass, tr.v0);
+                val = tr.start + (tr.end - tr.start) * ext[0];
+            }
+
+            if (tr.propId >= 0) {
+                ch[tr.propId][tr.tid] = val;
+                if (tr.isDom && syncDOM) {
+                    domDirty.set(tr.tid, (domDirty.get(tr.tid) || 0) | (1 << tr.propId));
+                } else if (!tr.isDom && syncObjects) {
+                    tr.target[tr.propKey] = val;
+                }
+            } else if (syncObjects) {
+                tr.target[tr.propKey] = val;
+            }
+
+            if (tr.onUpdate) tr.onUpdate(val, tr.done ? 1 : tr.elapsed / tr.duration);
+            if (tr.done) {
+                if (tr.onComplete) tr.onComplete();
+            } else {
+                list[writeIdx++] = tr;
+            }
+        }
+        list.length = writeIdx;
+
+        if (domDirty.size > 0 && syncDOM) {
+            const ids = [];
+            const masks = [];
+            for (const [tid, mask] of domDirty) {
+                ids.push(tid);
+                masks.push(mask);
+            }
+            batcher.flush(ids, masks, ids.length, this._channelsView, this._maxTargets);
+        }
+    }
+
+    prefersReducedMotion() {
+        if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+            return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        }
+        return false;
+    }
+
+    config(opts = {}) {
+        if (opts && typeof opts === "object") {
+            if (opts.respectReducedMotion !== undefined) {
+                this._respectReducedMotion = !!opts.respectReducedMotion;
+            }
+        }
+        return { respectReducedMotion: this._respectReducedMotion };
+    }
+
+    /**
+     * Packages active root tweens/timelines into a controllable Timeline-like group (`gsap.exportRoot()`).
+     */
+    exportRoot() {
+        const snapshot = this._rootAnims.slice();
+        return {
+            children: snapshot,
+            pause() { for (const a of snapshot) if (a && a.pause) a.pause(); return this; },
+            play() { for (const a of snapshot) if (a && a.play) a.play(); return this; },
+            resume() { for (const a of snapshot) if (a && a.resume) a.resume(); return this; },
+            reverse() { for (const a of snapshot) if (a && a.reverse) a.reverse(); return this; },
+            restart() { for (const a of snapshot) if (a && a.restart) a.restart(); return this; },
+            timeScale(ts) {
+                if (ts === undefined) return snapshot[0] && snapshot[0].timeScale ? snapshot[0].timeScale() : 1;
+                for (const a of snapshot) if (a && a.timeScale) a.timeScale(ts);
+                return this;
+            },
+            progress(p) {
+                if (p === undefined) return snapshot[0] && snapshot[0].progress ? snapshot[0].progress() : 0;
+                for (const a of snapshot) if (a && a.progress) a.progress(p);
+                return this;
+            },
+            kill() { for (const a of snapshot) if (a && a.kill) a.kill(); return this; },
+        };
     }
 
     to(targets, vars) {
@@ -1445,6 +1804,7 @@ export class GsapWasm {
             tl.scrollTrigger = this.scrollTrigger.create(stCfg);
         }
         if (this._activeContext) this._activeContext._track(tl, []);
+        this._trackRootAnim(tl);
         return tl;
     }
 
@@ -1763,6 +2123,9 @@ export class GsapWasm {
         if (this._jsPropDrivers.size > 0) {
             this._syncJsPropDrivers();
         }
+        if (this._activeSprings.length > 0) {
+            this._syncSprings(dt, syncObjects, syncDOM);
+        }
         if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0) {
             this.scrollTrigger.updateContainerAnimations(dt);
         }
@@ -1790,6 +2153,7 @@ export class GsapWasm {
             this._w.wasm_set_track_dirty(1);
             this._lastTrackDirty = 1;
         }
+        this._lastDt = dt;
         this._tickerTime += dt;
         this._tickerFrame++;
         if (this._callbacks.size === 0 && this._tlCallbacks.size === 0) {
@@ -1798,6 +2162,9 @@ export class GsapWasm {
             }
             if (this._jsPropDrivers.size > 0) {
                 this._syncJsPropDrivers();
+            }
+            if (this._activeSprings.length > 0) {
+                this._syncSprings(dt, syncObjects, syncDOM);
             }
             if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0) {
                 this.scrollTrigger.updateContainerAnimations(dt);
@@ -1818,6 +2185,9 @@ export class GsapWasm {
         this._callbacks.clear();
         this._tlCallbacks.clear();
         this._jsPropDrivers.clear();
+        this._activeSprings = [];
+        this._springMap = new WeakMap();
+        this._rootAnims = [];
         this._customEases.clear();
         this._fnEaseCache = new WeakMap();
         this._jsTargets.fill(undefined);
@@ -1826,6 +2196,7 @@ export class GsapWasm {
         this._groups = [];
         this._tickerTime = 0;
         this._tickerFrame = 0;
+        this._lastDt = 1 / 60;
     }
 
     get activeCount() {

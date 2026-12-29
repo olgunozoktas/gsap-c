@@ -84,6 +84,25 @@ double gsap_smooth_scroll_step(double current, double target, double smooth_sec,
 /* Deterministic ScrambleText reveal index */
 uint32_t gsap_scramble_reveal_count(uint32_t text_len, double progress, double reveal_delay, int right_to_left);
 
+/* Analytical Damped Harmonic Spring Physics (under/critically/over-damped, zero-libc) */
+void gsap_spring_eval(
+    double t,
+    double stiffness,
+    double damping,
+    double mass,
+    double initial_velocity,
+    double *out_val,
+    double *out_vel
+);
+double gsap_spring_settle_time(
+    double stiffness,
+    double damping,
+    double mass,
+    double initial_velocity,
+    double precision
+);
+double gsap_ease_spring(double stiffness, double damping, double p);
+
 /* Core GSAP Utils */
 double gsap_util_clamp(double lo, double hi, double v);
 double gsap_util_normalize(double lo, double hi, double v);

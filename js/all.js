@@ -615,6 +615,8 @@ function attachFullPlugins(gsap) {
         }
     };
 
+    gsap.MotionPathHelper = MotionPathHelper;
+
     return gsap;
 }
 

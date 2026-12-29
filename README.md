@@ -1,12 +1,15 @@
-# GSAP-C — Formally Verified C11/C23 + Zero-Runtime WebAssembly (SIMD128) Animation Engine & Native GPUI Host
+# GSAP-C v2.2 — Formally Verified C11/C23 + Zero-Runtime WebAssembly (SIMD128) Animation Engine & Native GPUI Host
 
-**Live Documentation & Interactive WASM Demos:** [https://olgunozoktas.github.io/gsap-c/](https://olgunozoktas.github.io/gsap-c/)
+**Live Documentation (21 Real-WASM Interactive Demos):** [https://olgunozoktas.github.io/gsap-c/](https://olgunozoktas.github.io/gsap-c/)  
+**6-Stage Interactive Showcase Studio:** [https://olgunozoktas.github.io/gsap-c/examples/browser-demo.html](https://olgunozoktas.github.io/gsap-c/examples/browser-demo.html)  
+**Live Single-Adapter Migration Dashboard:** [https://olgunozoktas.github.io/gsap-c/examples/migration-dashboard.html](https://olgunozoktas.github.io/gsap-c/examples/migration-dashboard.html)
 
-A clean-room, data-oriented **C11/C23 + zero-runtime WebAssembly (`wasm32` Scalar & SIMD128)** animation engine and **renderer-independent Native C11/C23 GPUI Host Adapter** (`include/gsap_host.h`), built for **high throughput**, **strict memory/browser security**, and **machine-checked formal verification** using **TLA+/TLC**, **AnTT**, and **AnTT Polyglot v2.0.0**.
+A clean-room, data-oriented **C11/C23 + zero-runtime WebAssembly (`wasm32` Scalar & SIMD128)** animation engine and **renderer-independent Native C11/C23 GPUI Host Adapter** (`include/gsap_host.h`), achieving a **23/23 clean benchmark sweep vs Official GSAP 3.15.1** while going **beyond GSAP** with analytical C/WASM spring physics (`gsap.springTo`), 100% synchronous top-level imports (`gsap-c/sync`), MIT open-source interactive Bezier path editing (`MotionPathHelper.editPath`), and **8/8 machine-checked formal verification** (**TLA+/TLC**, **AnTT**, **AnTT Polyglot v2.0.0**, **ASan/UBSan**).
 
-- **Zero libc / zero runtime WASM binaries** compiled with `clang --target=wasm32 -O3 -flto -mnontrapping-fptoint -Wl,--stack-first -nostdlib` (`dist/gsap.wasm` **88 KB** scalar / `31.2 KB` gzipped, `dist/gsap-simd.wasm` **89 KB** SIMD128 / `32.7 KB` gzipped; `69.3 KB` total gzipped with full JS suite).
-- **Native C11/C23 GPUI Host Adapter (`include/gsap_host.h`, `src/gsap_host.c`)**: Opaque independent host instances, generational `(view_id, generation)` bindings, monotonic nanosecond clock, damage classification (`COMPOSITE` / `PAINT` / `LAYOUT`), borrowed dirty spans with per-slot selective `acknowledge`, `IDLE` / `IMMEDIATE` / `AT_DEADLINE` wake scheduler, `libgsap.a` + `libgsap.so`, CMake `find_package(gsap_c 2.0 REQUIRED)`, and `pkg-config` (`gsap-c.pc`).
-- **Hardened via 5 Independent Fresh-Context Adversarial Audits** covering GSAP 3.15.1 parity, C11/C23/SIMD/UB/ASan, Browser/DOM/JS-WASM boundary, TLA+/AnTT/Native Host scheduling, and Benchmark Fairness/Packaging/Types/Docs.
+- **Zero libc / zero runtime WASM binaries** compiled with `clang --target=wasm32 -O3 -flto -mnontrapping-fptoint -Wl,--stack-first -nostdlib` (`dist/gsap.wasm` **90 KB** scalar / `32 KB` gzipped, `dist/gsap-simd.wasm` **91 KB** SIMD128 / `33 KB` gzipped, plus `gsap-c/sync` zero-`await` inline bundle).
+- **Beyond-GSAP Exclusives (MIT Open-Source):** Exact closed-form C11/WASM **damped harmonic spring physics** (`ease: "spring(k,c,m)"`, `spring.snappy/bouncy/gentle/stiff/wobbly`, velocity-preserving `gsap.springTo()`), GSAP 3.9+ percentage/array `keyframes`, interactive zero-`innerHTML` **`MotionPathHelper.editPath()`** Bezier drag editor, zero-`innerHTML` **`CodePlugin`**, deterministic **`js/replay.js`**, and built-in WCAG **`prefersReducedMotion()`** guard.
+- **Native C11/C23 GPUI Host Adapter (`include/gsap_host.h`, `src/gsap_host.c`)**: Opaque independent host instances, generational `(view_id, generation)` bindings, monotonic nanosecond clock, damage classification (`COMPOSITE` / `PAINT` / `LAYOUT`), borrowed dirty spans with per-slot selective `acknowledge`, `IDLE` / `IMMEDIATE` / `AT_DEADLINE` wake scheduler (**P95 0.064 ms @ 1k bindings = 1.53% of 240 Hz frame**), `libgsap.a` + `libgsap.so`, CMake `find_package(gsap_c 2.0 REQUIRED)`, and `pkg-config` (`gsap-c.pc`).
+- **Hardened via 5 Independent Fresh-Context Adversarial Audits** & **Zero-Node.js / Zero-npm / Zero-CDN Supply-Chain Gate (6/6 PASS)**.
 
 ---
 
@@ -76,7 +79,7 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 | **2D Grid Stagger 100×200 (20k) × 120f** (`elastic.out`) | 2,673.43 ms | — | — | **35.95 ms** | **74.37×** |
 | **MorphSVG 32-Seg Eval (100k) / ASCII `toPathString` (10k)** | — | — | 22.48 ms | **15.01 ms** eval / **23.46 ms** ASCII | **1.50×** SIMD eval |
 | **Native C11 `-O3` 50,000 × 120f** (`power2.out`) | 626.55 ms | — | **5.14 ms** (native) | — | `0.043 ms/frame` |
-| **Native C23 GPUI Host (1,000 active bindings)** | — | — | **P95 0.0744 ms** (Clang C23) | **1.79% of 240 Hz frame** | 0 layout passes, 0 steady allocs |
+| **Native C23 GPUI Host (1,000 active bindings)** | — | — | **P95 0.0639 ms** (Clang C23) | **1.53% of 240 Hz frame** | 0 layout passes, 0 steady allocs |
 
 </details>
 
@@ -88,7 +91,7 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/charts/bench_gpui_formal_dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/charts/bench_gpui_formal_light.svg">
-    <img alt="GSAP-C v2.1 Native C11/C23 GPUI Host 240 Hz Frame Budget and 8/8 Formal Verification Gate" src="assets/charts/bench_gpui_formal_light.svg" width="880">
+    <img alt="GSAP-C v2.2 Native C11/C23 GPUI Host 240 Hz Frame Budget and 8/8 Formal Verification Gate" src="assets/charts/bench_gpui_formal_light.svg" width="880">
   </picture>
 </p>
 
@@ -102,8 +105,8 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 | **3/8** | **TLA+ / TLC2** | `specs/tla/GsapHost.tla` (8 non-tautological invariants: `TypeOK`, `NoStaleWrites`, `NoLostMidDispatchWrites`, `NoDuplicateReemitOnAck`, `IdleWhenNoLiveAnims`, `WakeMatchesEngine`, `NoOrphanAnims`, `NoOrphanDirty`) | **5,180,945 states, 749,076 distinct, depth 22, 0 errors** |
 | **4/8** | **AnTT Kernel** | `specs/antt/src/Lib.antt` dependent-type proofs | **51 declarations admitted, 0 rejected, 0 holes** |
 | **5/8** | **AnTT Polyglot v2.0.0** | `antt verify --min-obligations 34 src js` + SARIF 2.1.0 (`dist/antt-polyglot.sarif`) | **91 proved (34 contracts, 57 guards), 0 refused, 0 skipped, `gcc` 10/10 + `node --check` 10/10 PASS** |
-| **6/8** | **Clang WASM32 + C11 + C23 + ASan/UBSan** | Scalar + SIMD128 WASM + Sync bundle, `libgsap.a`/`.so`, C11 & Clang C23, ASan + UBSan + `float-cast-overflow` | **198/198 core + 484/484 host PASS (0 warnings, 0 UB)** |
-| **7/8** | **Parity, Audit, Capabilities & Types** | `bench/oracle_test.mjs`, `tests/test_wasm.mjs`, `tests/test_capabilities.mjs`, `tests/test_audit_regressions.mjs`, `tests/test_full_parity.mjs`, `tests/test_types.mjs` | **4 oracle + 698 WASM + 17 capabilities + 15 audit + 5 full parity + 13 types PASS** |
+| **6/8** | **Clang WASM32 + C11 + C23 + ASan/UBSan** | Scalar + SIMD128 WASM + Sync bundle, `libgsap.a`/`.so`, C11 & Clang C23, ASan + UBSan + `float-cast-overflow` | **211/211 core + 484/484 host PASS (0 warnings, 0 UB)** |
+| **7/8** | **Parity, Audit, Capabilities & Types** | `bench/oracle_test.mjs`, `tests/test_wasm.mjs`, `tests/test_capabilities.mjs`, `tests/test_audit_regressions.mjs`, `tests/test_full_parity.mjs`, `tests/test_types.mjs` | **4 oracle + 698 WASM + 17 capabilities + 15 audit + 9 full parity + 13 types PASS** |
 | **8/8** | **Zero-Node Supply-Chain & Docs Build** | `scripts/check-supply-chain.sh` + `make docs` (`_site/` excludes `js/inspector.js`, `compare-gsap.html`, `ref/`) | **6/6 PASS (0 Node.js, 0 npm deps, 0 CDN, 0 `innerHTML`, strict CSP)** |
 
 </details>
@@ -112,7 +115,7 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 
 ## Documentation & Guides
 
-- **Compatibility Matrix (Complete / Partial / Custom API status):** [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)
+- **Compatibility Matrix (Complete / Beyond GSAP status):** [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)
 - **Web Migration Guide (sync & async import diffs + full benchmark profile):** [`docs/MIGRATION.md`](docs/MIGRATION.md)
 - **Native C11/C23 GPUI Host Integration Guide:** [`docs/GPUI_INTEGRATION.md`](docs/GPUI_INTEGRATION.md)
 - **Formal Verification Traceability Report:** [`reports/VERIFICATION.md`](reports/VERIFICATION.md)
@@ -125,26 +128,29 @@ All benchmarks run strict per-target/per-channel verification (`bench/oracle.mjs
 ### Web / Node.js — Option A: 100% Synchronous Top-Level Import (Zero `await`, Zero `fetch`)
 
 ```js
-import gsap, { ScrollTrigger } from "gsap-c/sync"; // or "./js/sync.js"
+import gsap, { ScrollTrigger, MotionPathHelper } from "gsap-c/sync"; // or "./js/sync.js"
 
-// Immediately ready on line 1 — works in both Node.js and modern browsers (~2.1 ms cold compile)
-gsap.to(".card", {
-    xPercent: -50,
-    width: "calc(100% - 40px)",
-    filter: "blur(8px) brightness(1.4)",
-    clipPath: "inset(10% 20% 30% 40% round 12px)",
-    boxShadow: "0px 20px 40px rgba(34,211,238,0.5)",
-    "--glow": 1,
-    duration: 0.8,
-    ease: "power2.out",
+// 1. Analytical C11/WASM Spring Physics (velocity-preserving mid-flight retargeting!)
+gsap.springTo("#puck", { x: 320, y: 120 }, { stiffness: 220, damping: 14, mass: 1 });
+gsap.to(".card", { scale: 1.08, ease: "spring.bouncy" }); // auto-calculates exact settling duration!
+
+// 2. GSAP 3.9+ Percentage Keyframes + Complex CSS (1.68x faster in Real Chrome!)
+gsap.to(".prism", {
+    duration: 1.8,
+    keyframes: {
+        "0%":   { clipPath: "polygon(0% 0%,100% 0%,100% 100%,0% 100%)", filter: "blur(0px) hue-rotate(0deg)" },
+        "50%":  { clipPath: "polygon(50% 0%,100% 50%,50% 100%,0% 50%)", filter: "blur(2px) hue-rotate(140deg)", "--glow": "44px" },
+        "100%": { clipPath: "polygon(0% 0%,100% 0%,100% 100%,0% 100%)", filter: "blur(0px) hue-rotate(0deg)" },
+        easeEach: "power2.inOut",
+    },
 });
 
-// Inline plugin syntax (MorphSVG, DrawSVG, Text, ScrambleText, MotionPath, Inertia, ScrollTo, Code)
+// 3. Inline plugin syntax + MIT interactive SVG Bezier path editor
 gsap.to("#shape", { morphSVG: "#star", duration: 1.2 });
 gsap.to("#headline", { scrambleText: { text: "VERIFIED", chars: "01" }, duration: 1 });
-gsap.to("#rocket", { motionPath: { path: "#orbit", autoRotate: true }, duration: 2 });
+const editor = MotionPathHelper.editPath("#orbit-path", { onUpdate: (d) => console.log("Live path:", d) });
 
-// Responsive ScrollTrigger (endTrigger, automatic pinSpacer reflow, containerAnimation)
+// 4. Responsive ScrollTrigger (endTrigger, automatic pinSpacer reflow, containerAnimation)
 gsap.to(".panel", {
     xPercent: -100,
     scrollTrigger: { trigger: ".track", endTrigger: ".footer", pin: true, scrub: true },
@@ -182,7 +188,7 @@ clang -std=c23 app.c $(pkg-config --cflags --libs gsap-c) -o app
 ## Build, Verify & Benchmark (Zero Node.js Required for C/WASM/Docs Build)
 
 ```bash
-make all                  # Build Scalar + SIMD128 WASM, libgsap.a/.so, 198 core + 484 host tests
+make all                  # Build Scalar + SIMD128 WASM, sync bundle, libgsap.a/.so, 211 core + 484 host tests
 make test-c23             # Verify full Clang -std=c23 native host build & tests
 make asan                 # Run core + host tests under ASan + UBSan + float-cast-overflow
 make check-supply-chain   # Zero-Node.js supply-chain gate (6/6 checks)

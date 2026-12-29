@@ -212,6 +212,22 @@ export interface GsapContext {
     kill(): void;
 }
 
+export interface SpringOptions {
+    preset?: "snappy" | "bouncy" | "gentle" | "stiff" | "wobbly" | "spring";
+    stiffness?: number;
+    damping?: number;
+    mass?: number;
+    velocity?: number;
+    onUpdate?: (value: number, progress: number) => void;
+    onComplete?: () => void;
+}
+
+export interface SpringHandle {
+    readonly tracks: unknown[];
+    kill(): void;
+    progress(): number;
+}
+
 export interface GsapEngine {
     readonly activeCount: number;
     readonly hasSimd: boolean;
@@ -220,6 +236,7 @@ export interface GsapEngine {
         remove(fn: (time: number, deltaMs: number, frame: number) => void): void;
         fps(val?: number): number;
         lagSmoothing(threshold?: number, adjustedLag?: number): void;
+        deltaRatio(fps?: number): number;
         readonly time: number;
         readonly frame: number;
     };
@@ -227,7 +244,21 @@ export interface GsapEngine {
     from(targets: unknown, vars: TweenVars): TweenHandle;
     fromTo(targets: unknown, fromVars: TweenVars, toVars: TweenVars): TweenHandle;
     set(targets: unknown, vars: TweenVars): TweenHandle;
+    springTo(targets: unknown, vars: TweenVars, springOpts?: SpringOptions): SpringHandle;
     timeline(vars?: TimelineVars): TimelineHandle;
+    exportRoot(): {
+        readonly children: (TweenHandle | TimelineHandle)[];
+        pause(): unknown;
+        play(): unknown;
+        resume(): unknown;
+        reverse(): unknown;
+        restart(): unknown;
+        timeScale(ts?: number): number | unknown;
+        progress(p?: number): number | unknown;
+        kill(): unknown;
+    };
+    prefersReducedMotion(): boolean;
+    config(opts?: { respectReducedMotion?: boolean }): { respectReducedMotion: boolean };
     delayedCall(delay: number, fn: (...args: unknown[]) => void, params?: unknown[]): TweenHandle;
     killTweensOf(targets: unknown, propName?: string): void;
     quickTo(target: unknown, prop: string, vars?: TweenVars): (value: number) => TweenHandle;

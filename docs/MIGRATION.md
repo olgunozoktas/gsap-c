@@ -50,8 +50,11 @@ See the runnable migration dashboard in [examples/migration-dashboard.html](../e
   - **Heterogeneous 50k (`power2.out`)**: Scalar **`13.50 ms`** / SIMD `13.69 ms` (**`2.87×`** faster than a heterogeneous JS `Float64Array` loop `38.76 ms`, **`54.0×`** vs Official GSAP JS objects).
   - **2D Grid Stagger 100×200 (20k `elastic.out`)**: **`35.95 ms`** vs `2,673.43 ms` (**`74.37×`**).
 
-## 3. Remaining Practical Considerations
+## 3. Beyond-GSAP v2.2 Capabilities & Practical Considerations
 
-1. **Sync vs Streaming Transfer Size**: `gsap-c/sync` embeds both WASM binaries (~241 KB raw / ~66 KB gzipped) for zero-`await` top-level imports; use `createFullGsap("./dist/gsap-simd.wasm")` if you prefer ~33 KB gzipped streaming WASM.
-2. **Modern WebAssembly Requirement**: Requires WebAssembly (Chrome 57+, Firefox 52+, Safari 11+, Node.js 16+); legacy IE11 is not supported.
-3. **Interactive Authoring Overlays**: Browser-overlay visual path editors (e.g. Club GSAP's interactive Bezier handle editor) and `gsap.exportRoot()` are not bundled.
+1. **Capabilities Official GSAP Doesn't Ship**:
+   - **Analytical C11/WASM Spring Physics**: `ease: "spring(stiffness, damping, mass)"`, presets (`spring.snappy`, `spring.bouncy`, `spring.gentle`, `spring.stiff`, `spring.wobbly`) with automatic settling duration, and interruptible velocity-preserving `gsap.springTo()`.
+   - **MIT Open-Source Interactive Bezier Editor**: Zero-`innerHTML` `MotionPathHelper.editPath(svgPathEl, { onUpdate })` with live draggable anchors & cubic control handles.
+   - **Full Keyframes, `exportRoot()` & Accessibility**: Array, `%`, and property-array `keyframes`, `gsap.exportRoot()`, and `gsap.prefersReducedMotion()` / `gsap.config({ respectReducedMotion: true })`.
+2. **Sync vs Streaming Transfer Size**: `gsap-c/sync` embeds both WASM binaries (~241 KB raw / ~89 KB gzipped) for zero-`await` top-level imports; use `createFullGsap("./dist/gsap-simd.wasm")` if you prefer ~33 KB gzipped streaming WASM.
+3. **Modern WebAssembly Requirement**: Requires WebAssembly (Chrome 57+, Firefox 52+, Safari 11+, Node.js 16+); legacy IE11 is not supported.

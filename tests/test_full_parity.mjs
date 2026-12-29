@@ -372,4 +372,123 @@ test("5. Inline plugin syntax inside gsap.to/fromTo/tl.to (morphSVG, drawSVG, te
     assert.ok(Math.abs(scroller.scrollTop - 350) < 1e-4);
 });
 
+// 6. Analytical C/WASM Spring Physics (ease: "spring(...)" + velocity-preserving springTo)
+test("6. Analytical C/WASM Spring Physics (ease presets, auto-duration, velocity-preserving springTo)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 64 });
+
+    // Built-in spring ease with auto-computed settling duration
+    const obj = { x: 0 };
+    g.to(obj, { x: 200, ease: "spring.bouncy" });
+    let maxSeen = 0;
+    for (let i = 0; i < 120; i++) {
+        g.tick(1 / 60);
+        if (obj.x > maxSeen) maxSeen = obj.x;
+    }
+    assert.ok(maxSeen > 215, `Bouncy spring should overshoot 200 (maxSeen=${maxSeen})`);
+    assert.ok(Math.abs(obj.x - 200) < 1e-3, `Spring should settle cleanly at 200 (got ${obj.x})`);
+
+    // Parameterized spring(stiffness, damping, mass)
+    const obj2 = { y: 0 };
+    g.to(obj2, { y: 100, ease: "spring(320, 36, 1)", duration: 0.6 });
+    g.tick(0.6);
+    assert.ok(Math.abs(obj2.y - 100) < 1e-6);
+
+    // Velocity-preserving mid-flight retargeting with springTo()
+    const puck = { x: 0, y: 0 };
+    let completed = 0;
+    g.springTo(puck, { x: 300, y: 100 }, { stiffness: 220, damping: 16, mass: 1 });
+    for (let i = 0; i < 6; i++) g.tick(1 / 60); // mid-flight moving rapidly toward +300
+    const midX = puck.x;
+    assert.ok(midX > 20 && midX < 250, `Expected mid-flight position (got ${midX})`);
+
+    // Retarget backward to 0 — inherited positive momentum should briefly carry puck forward before reversing!
+    g.springTo(puck, { x: 0, y: 0 }, { stiffness: 220, damping: 16, mass: 1, onComplete: () => { completed++; } });
+    g.tick(1 / 60);
+    assert.ok(puck.x > midX, `Velocity-preserving retarget should carry forward momentum (${puck.x} > ${midX})`);
+    for (let i = 0; i < 180; i++) g.tick(1 / 60);
+    assert.ok(Math.abs(puck.x) < 1e-3 && Math.abs(puck.y) < 1e-3, `Retargeted spring settled at 0 (${puck.x}, ${puck.y})`);
+    assert.ok(completed >= 1, "springTo onComplete fired");
+});
+
+// 7. GSAP 3.9+ Keyframes (array, percentage, and property-array syntaxes)
+test("7. Keyframes (array, percentage 0%/50%/100%, and property-array syntaxes)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128 });
+
+    // Array keyframes
+    const a = { x: 0, y: 0 };
+    g.to(a, { keyframes: [{ x: 100, duration: 0.5 }, { y: 80, duration: 0.5 }], ease: "none" });
+    g.tick(0.5);
+    assert.ok(Math.abs(a.x - 100) < 1e-4 && Math.abs(a.y) < 1e-4, `Array kf @0.5s: ${JSON.stringify(a)}`);
+    g.tick(0.5);
+    assert.ok(Math.abs(a.x - 100) < 1e-4 && Math.abs(a.y - 80) < 1e-4, `Array kf @1.0s: ${JSON.stringify(a)}`);
+
+    // Percentage keyframes
+    const b = { x: 0, scaleX: 1 };
+    g.to(b, {
+        duration: 1.0,
+        keyframes: {
+            "0%": { x: 0, scaleX: 1 },
+            "50%": { x: 200, scaleX: 1.5 },
+            "100%": { x: 50, scaleX: 1 },
+            easeEach: "none",
+        },
+    });
+    g.tick(0.5);
+    assert.ok(Math.abs(b.x - 200) < 1e-3 && Math.abs(b.scaleX - 1.5) < 1e-3, `Pct kf @50%: ${JSON.stringify(b)}`);
+    g.tick(0.5);
+    assert.ok(Math.abs(b.x - 50) < 1e-3 && Math.abs(b.scaleX - 1) < 1e-3, `Pct kf @100%: ${JSON.stringify(b)}`);
+
+    // Property-array keyframes
+    const c = { x: 0 };
+    g.to(c, { duration: 0.9, keyframes: { x: [100, 200, 50], easeEach: "none" } });
+    g.tick(0.3);
+    assert.ok(Math.abs(c.x - 100) < 1e-3, `Prop-array kf step 1: ${c.x}`);
+    g.tick(0.6);
+    assert.ok(Math.abs(c.x - 50) < 1e-3, `Prop-array kf final: ${c.x}`);
+});
+
+// 8. exportRoot() + prefersReducedMotion() + config()
+test("8. exportRoot() global control & config({ respectReducedMotion })", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 64 });
+    const o1 = { x: 0 };
+    const o2 = { y: 0 };
+    g.to(o1, { x: 100, duration: 1, ease: "none" });
+    g.to(o2, { y: 200, duration: 1, ease: "none" });
+
+    const root = g.exportRoot();
+    root.pause();
+    g.tick(0.5);
+    assert.equal(o1.x, 0);
+    assert.equal(o2.y, 0);
+
+    root.play();
+    g.tick(0.5);
+    assert.ok(Math.abs(o1.x - 50) < 1e-4 && Math.abs(o2.y - 100) < 1e-4);
+
+    assert.equal(g.prefersReducedMotion(), false);
+    assert.deepEqual(g.config({ respectReducedMotion: true }), { respectReducedMotion: true });
+    assert.deepEqual(g.config({ respectReducedMotion: false }), { respectReducedMotion: false });
+});
+
+// 9. MIT Open-Source MotionPathHelper.editPath() Bezier Path Parser/Editor
+test("9. MotionPathHelper.parseCubicPath / formatCubicPath / editPath()", () => {
+    const g = createGsapSync({ maxTargets: 32, maxTweens: 32 });
+    const mockPath = makeMockEl();
+    const initialD = "M 10,80 C 80,10 180,10 250,80 C 320,150 400,150 470,80";
+    mockPath.setAttribute("d", initialD);
+
+    let updatedD = "";
+    const editor = g.MotionPathHelper.editPath(mockPath, {
+        onUpdate: (d) => { updatedD = d; },
+    });
+    assert.equal(editor.getSegments().length, 2);
+    assert.ok(editor.getPath().startsWith("M 10,80 C 80,10"));
+
+    editor.setPath("M 0,50 Q 100,0 200,50");
+    assert.equal(editor.getSegments().length, 1);
+    assert.ok(updatedD.startsWith("M 0,50 C "), `Quadratic should convert cleanly to cubic: ${updatedD}`);
+    assert.equal(mockPath.getAttribute("d"), updatedD);
+    editor.kill();
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

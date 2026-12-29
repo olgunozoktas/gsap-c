@@ -11,6 +11,7 @@ node examples/03-bulk-soa-2d-stagger.mjs
 node examples/04-morphsvg-and-motionpath.mjs
 node examples/05-scrolltrigger-and-text.mjs
 node examples/06-code-plugin.mjs
+node examples/07-springs-keyframes-sync.mjs
 ```
 
 | File | Topics Covered |
@@ -21,10 +22,13 @@ node examples/06-code-plugin.mjs
 | `04-morphsvg-and-motionpath.mjs` | `MorphSVGPlugin` (`autoAlign` + C/WASM `toPathString()`), `DrawSVGPlugin`, `MotionPath` uniform-speed LUT + `autoRotate`, `Physics2D`, `InertiaPlugin` |
 | `05-scrolltrigger-and-text.mjs` | `ScrollTrigger` (scrub + zone callbacks), `ScrambleTextPlugin`, `TextPlugin`, `gsap.utils` (`pipe`, `clamp`, `mapRange`, `snap`, `wrap`, `interpolate`) |
 | `06-code-plugin.mjs` | `CodePlugin` zero-`innerHTML` O(N) syntax tokenizer (`js`/`c`/`bash`/`json`), animated `reveal()` (`chars`/`lines`), and `focusLines()` |
+| `07-springs-keyframes-sync.mjs` | Zero-await `gsap-c/sync` top-level import, analytical C/WASM `gsap.springTo()` velocity-preserving springs, `%` `keyframes`, and `MotionPathHelper` |
 
-## Browser Demo (Real WASM SIMD128)
+## Interactive Browser Demos (Real WASM SIMD128)
 
-Serve the repository root with any static file server (needed for ES modules + WASM fetch) and open `examples/browser-demo.html`:
+Serve the repository root with any static file server (needed for ES modules + WASM) and open:
+- `examples/browser-demo.html` — **6-Stage GSAP-C v2.2 Showcase Studio** (25k particle galaxy, analytical C/WASM spring fling arena, Complex CSS prism keyframes, 2D stagger grid, live MIT Bezier path editor + MorphSVG, zero-`innerHTML` ScrambleText & CodePlugin)
+- `examples/migration-dashboard.html` — **Single-Adapter Migration Dashboard** (toggle SIMD128 / Scalar / local Official GSAP)
 
 ```bash
 python3 -m http.server 8080

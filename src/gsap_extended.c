@@ -319,3 +319,127 @@ double gsap_util_interpolate(double a, double b, double p) {
     p = gsap_safe_f64(p, 0.0);
     return a + (b - a) * p;
 }
+
+/* ---- Analytical Damped Harmonic Spring Physics ---- */
+
+static inline double spring_clamp_f64(double v, double lo, double hi, double fb) {
+    v = gsap_safe_f64(v, fb);
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+void gsap_spring_eval(
+    double t,
+    double stiffness,
+    double damping,
+    double mass,
+    double initial_velocity,
+    double *out_val,
+    double *out_vel
+) {
+    double k  = spring_clamp_f64(stiffness, 1.0, 100000.0, 180.0);
+    double c  = spring_clamp_f64(damping,   0.1, 10000.0,  22.0);
+    double m  = spring_clamp_f64(mass,      0.05, 1000.0,  1.0);
+    double v0 = spring_clamp_f64(initial_velocity, -1000.0, 1000.0, 0.0);
+    t = gsap_safe_f64(t, 0.0);
+
+    if (t <= 0.0) {
+        if (out_val) *out_val = 0.0;
+        if (out_vel) *out_vel = v0;
+        return;
+    }
+
+    double w0   = gsap_sqrt(k / m);
+    double zeta = c / (2.0 * gsap_sqrt(k * m));
+    double u, du;
+
+    if (zeta < 1.0 - 1e-6) {
+        /* Underdamped: smooth damped oscillation */
+        double alpha = zeta * w0;
+        double wd    = w0 * gsap_sqrt(1.0 - zeta * zeta);
+        double A     = -1.0;
+        double B     = (v0 - alpha) / wd;
+        double env   = gsap_exp(-alpha * t);
+        double cs    = gsap_cos(wd * t);
+        double sn    = gsap_sin(wd * t);
+        u  = env * (A * cs + B * sn);
+        du = env * ((wd * B - alpha * A) * cs - (wd * A + alpha * B) * sn);
+    } else if (zeta <= 1.0 + 1e-6) {
+        /* Critically damped: fastest non-oscillatory settling */
+        double A   = -1.0;
+        double B   = v0 - w0;
+        double env = gsap_exp(-w0 * t);
+        u  = env * (A + B * t);
+        du = env * (B - w0 * (A + B * t));
+    } else {
+        /* Overdamped: two real negative exponential roots */
+        double s  = w0 * gsap_sqrt(zeta * zeta - 1.0);
+        /* Numerically stable slower root r1 = -w0 / (zeta + sqrt(zeta^2 - 1)) */
+        double r1 = -w0 / (zeta + gsap_sqrt(zeta * zeta - 1.0));
+        double r2 = -zeta * w0 - s;
+        double c1 = (v0 + r2) / (2.0 * s);
+        double c2 = -1.0 - c1;
+        double e1 = gsap_exp(r1 * t);
+        double e2 = gsap_exp(r2 * t);
+        u  = c1 * e1 + c2 * e2;
+        du = c1 * r1 * e1 + c2 * r2 * e2;
+    }
+
+    if (out_val) *out_val = 1.0 + u;
+    if (out_vel) *out_vel = du;
+}
+
+double gsap_spring_settle_time(
+    double stiffness,
+    double damping,
+    double mass,
+    double initial_velocity,
+    double precision
+) {
+    double k   = spring_clamp_f64(stiffness, 1.0, 100000.0, 180.0);
+    double c   = spring_clamp_f64(damping,   0.1, 10000.0,  22.0);
+    double m   = spring_clamp_f64(mass,      0.05, 1000.0,  1.0);
+    double v0  = spring_clamp_f64(initial_velocity, -1000.0, 1000.0, 0.0);
+    double eps = spring_clamp_f64(precision, 1e-6, 0.1, 1e-3);
+
+    double w0   = gsap_sqrt(k / m);
+    double zeta = c / (2.0 * gsap_sqrt(k * m));
+    double dur;
+
+    if (zeta < 1.0 - 1e-6) {
+        double alpha = zeta * w0;
+        double wd    = w0 * gsap_sqrt(1.0 - zeta * zeta);
+        double B     = (v0 - alpha) / wd;
+        double amp   = gsap_sqrt(1.0 + B * B);
+        if (amp < 1.0) amp = 1.0;
+        dur = gsap_log(amp / eps) / (alpha > 1e-6 ? alpha : 1e-6);
+    } else if (zeta <= 1.0 + 1e-6) {
+        double amp = 1.0 + gsap_fabs(v0 - w0) / w0;
+        dur = (gsap_log(amp / eps) + 2.5) / w0;
+    } else {
+        double sq = gsap_sqrt(zeta * zeta - 1.0);
+        double s  = w0 * sq;
+        double r1_mag = w0 / (zeta + sq);
+        double r2 = -zeta * w0 - s;
+        double c1 = gsap_fabs((v0 + r2) / (2.0 * s));
+        double amp = (c1 > 1.0) ? c1 : 1.0;
+        dur = gsap_log(amp / eps) / (r1_mag > 1e-6 ? r1_mag : 1e-6);
+    }
+
+    if (!gsap_is_finite(dur) || dur < 0.05) return 0.05;
+    if (dur > 12.0) return 12.0;
+    return dur;
+}
+
+double gsap_ease_spring(double stiffness, double damping, double p) {
+    if (!gsap_is_finite(p) || p <= 0.0) return 0.0;
+    if (p >= 1.0) return 1.0;
+    double k = (gsap_is_finite(stiffness) && stiffness > 0.0) ? stiffness : 180.0;
+    double c = (gsap_is_finite(damping) && damping > 0.0) ? damping : 22.0;
+    double dur = gsap_spring_settle_time(k, c, 1.0, 0.0, 1e-3);
+    double val = 0.0;
+    gsap_spring_eval(p * dur, k, c, 1.0, 0.0, &val, NULL);
+    return val;
+}
+
