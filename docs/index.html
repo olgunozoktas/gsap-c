@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GSAP-C v2.6.0 Documentation — C11/C23, Analytical Springs, Native GPUI Host &amp; 25 Live WebAssembly Demos</title>
-  <meta name="description" content="Complete API reference with 25 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, 0.46% @ 240 Hz Native GPUI Host (0.018 ms P50 / 0.34 ms @ 10k dense), analytical C/WASM spring physics & quickTo, ScrollTrigger.batch, gsap.defaults/parseEase, and 8/8 formal verification proofs." />
-  <meta property="og:title" content="GSAP-C v2.6.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
-  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 25 live real-WASM interactive demos, 100% Complete/Beyond parity across every GSAP subsystem, 0.46% @ 240 Hz Native C11/C23 GPUI Host, and 8/8 formal verification proofs." />
+  <title>GSAP-C v2.7.0 Documentation — C11/C23, Analytical Springs, Native GPUI Host &amp; 26 Live WebAssembly Demos</title>
+  <meta name="description" content="Complete API reference with 26 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, 0.45% @ 240 Hz Native GPUI Host (0.0181 ms P50 / 0.34 ms @ 10k dense), analytical C/WASM spring physics & quickTo, ScrollTrigger.batch, gsap.defaults/parseEase/getById/invalidate/shiftChildren, and 8/8 formal verification proofs." />
+  <meta property="og:title" content="GSAP-C v2.7.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
+  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 26 live real-WASM interactive demos, 100% Complete/Beyond parity across every GSAP subsystem, 0.45% @ 240 Hz Native C11/C23 GPUI Host, and 8/8 formal verification proofs." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://olgunozoktas.github.io/gsap-c/" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
@@ -23,7 +23,7 @@
           <span class="brand-mark">G</span>
           <span>GSAP-C</span>
         </a>
-        <span class="version-tag">v2.6.0</span>
+        <span class="version-tag">v2.7.0</span>
       </div>
 
       <div class="topbar-center">
@@ -96,7 +96,7 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Beyond GSAP (v2.2–v2.6 Exclusives)</div>
+        <div class="nav-group-title">Beyond GSAP (v2.2–v2.7 Exclusives)</div>
         <ul class="nav-list">
           <li><a class="nav-link" href="#spring-physics">18. Analytical C/WASM Springs</a></li>
           <li><a class="nav-link" href="#complex-css-keyframes">19. Keyframes &amp; Complex CSS</a></li>
@@ -106,6 +106,7 @@
           <li><a class="nav-link" href="#timeline-introspection">23. tweenTo, getProperty &amp; Parallax</a></li>
           <li><a class="nav-link" href="#batch-spring-quickto">24. ScrollTrigger.batch &amp; Spring quickTo</a></li>
           <li><a class="nav-link" href="#defaults-parse-ease">25. gsap.defaults, parseEase &amp; selector</a></li>
+          <li><a class="nav-link" href="#id-invalidate-utils">26. getById, invalidate &amp; shiftChildren</a></li>
         </ul>
       </div>
 
@@ -126,12 +127,12 @@
       <section id="overview" class="hero">
         <div class="hero-badge-row">
           <span class="hero-badge">23 / 23 Clean Sweep vs GSAP 3.15.1</span>
-          <span class="hero-badge secondary">17/17 Complete/Beyond &middot; 0.46% @ 240 Hz</span>
+          <span class="hero-badge secondary">17/17 Complete/Beyond &middot; 0.45% @ 240 Hz</span>
           <span class="hero-badge">0 npm &middot; 0 CDN &middot; 8/8 Formally Verified</span>
         </div>
-        <h1>GSAP-C v2.6.0 Documentation</h1>
+        <h1>GSAP-C v2.7.0 Documentation</h1>
         <p class="hero-lead">
-          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and sub-half-percent-at-240Hz O(active) <strong>Native GPUI Host Adapter</strong> (inline 4-track cache: <code>0.018 ms</code> P50 @ 1k / <code>0.34 ms</code> @ 10k dense) — featuring <strong>25 live interactive demos</strong>, 100% Complete/Beyond parity across every GSAP subsystem (full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollTrigger.batch()</code>, <code>ScrollSmoother</code> parallax, <code>tl.tweenTo()</code>, <code>gsap.defaults()</code>, <code>parseEase()</code>, <code>getProperty()</code>, real <code>ticker.lagSmoothing()</code> &amp; <code>globalTimeline</code>), analytical velocity-preserving spring <code>quickTo()</code>, and real-time in-browser WASM benchmarks.
+          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and sub-half-percent-at-240Hz O(active) <strong>Native GPUI Host Adapter</strong> (16B pending slots + fused dirty clear + compositor fast path: <code>0.0181 ms</code> P50 / <code>0.0186 ms</code> P95 @ 1k, <code>0.34 ms</code> @ 10k dense) — featuring <strong>26 live interactive demos</strong>, 100% Complete/Beyond parity across every GSAP subsystem (full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollTrigger.batch()</code>, <code>ScrollSmoother</code> parallax, <code>tl.tweenTo()</code>, <code>shiftChildren()</code>, <code>invalidate()</code>, <code>gsap.getById()</code>, <code>defaults()</code>, <code>parseEase()</code>, <code>getProperty()</code>, real <code>ticker.lagSmoothing()</code> &amp; <code>globalTimeline</code>), analytical velocity-preserving spring <code>quickTo()</code>, and real-time in-browser WASM benchmarks.
         </p>
         <div class="hero-cta">
           <a href="#spring-physics" class="btn btn-primary">Try Analytical C/WASM Springs</a>
@@ -155,8 +156,8 @@
             <div class="metric-label">N=10 Micro-Tween (1.91&times; faster)</div>
           </div>
           <div class="metric-item">
-            <div class="metric-value">0.019 ms</div>
-            <div class="metric-label">Native GPUI Host P95 @ 1k (0.46% / 240 Hz)</div>
+            <div class="metric-value">0.0186 ms</div>
+            <div class="metric-label">Native GPUI Host P95 @ 1k (0.45% / 240 Hz)</div>
           </div>
         </div>
       </section>
@@ -165,7 +166,7 @@
       <section id="installation" class="doc-section">
         <h2>Installation &amp; Zero-Await Synchronous Import</h2>
         <p>
-          GSAP-C v2.6.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~33 KB gzipped / <code>dist/gsap.wasm</code> ~32 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
+          GSAP-C v2.7.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~33 KB gzipped / <code>dist/gsap.wasm</code> ~32 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
         </p>
 
         <div class="code-block">
@@ -1317,6 +1318,51 @@ gsap.to(q(".pill"), { x: 180, stagger: 0.07 });</code></pre>
         </div>
       </section>
 
+      <!-- ================================================================
+           26. GSAP.GETBYID(), INVALIDATE(), SHIFTCHILDREN() & UTILS (v2.7)
+           ================================================================ -->
+      <section id="id-invalidate-utils" class="doc-section">
+        <h2>26. <code>gsap.getById()</code>, <code>invalidate()</code> &amp; <code>tl.shiftChildren()</code> <span class="badge-new">v2.7</span></h2>
+        <p>
+          Look up any tween or timeline by string ID via <code>gsap.getById("d26-seq")</code>, re-capture dynamic function-based destinations &amp; mutated starts with <code>.invalidate()</code> (also wired directly into <code>ScrollTrigger</code> <code>invalidateOnRefresh</code>), shift timeline children + labels cleanly via <code>tl.shiftChildren(amount, adjustLabels, ignoreBeforeTime)</code>, and convert colors/units via <code>gsap.utils.splitColor()</code> &amp; <code>unitize()</code>.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Live Demo — <code>getById()</code> + <code>invalidate()</code> Re-Capture + <code>splitColor()</code></h3>
+            <span id="d26-stat" class="demo-stat">id: "d26-seq" · dest=210px · label "launch" @ 0.20s</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d26-run" class="btn btn-sm btn-primary" type="button">Play via getById()</button>
+            <button id="d26-invalidate" class="btn btn-sm" type="button">Mutate &amp; invalidate()</button>
+            <button id="d26-shift" class="btn btn-sm" type="button">shiftChildren(+0.2s)</button>
+          </div>
+          <div class="demo-stage" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+            <div style="height:56px;border-radius:10px;background:rgba(15,23,42,0.55);border:1px solid rgba(255,255,255,0.1);display:flex;align-items:center;padding:0 14px;">
+              <div id="d26-box" style="width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#18e299,#38bdf8);color:#061310;font-family:var(--font-mono);font-size:11px;font-weight:800;display:grid;place-items:center;">ID</div>
+            </div>
+            <div id="d26-swatch" style="padding:6px 12px;border-radius:8px;color:#061310;font-family:var(--font-mono);font-size:11.5px;font-weight:700;">#18e299</div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>id-invalidate-shift.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>let dest = 210;
+const tl = gsap.timeline({ id: "hero-seq", paused: true });
+tl.addLabel("launch", 0.2)
+  .to("#box", { x: () =&gt; dest, duration: 0.75, ease: "spring.bouncy" }, "launch");
+
+// Retrieve by ID, shift children + labels, or re-capture dynamic function values:
+const seq = gsap.getById("hero-seq");
+dest = 320;
+seq.shiftChildren(0.2, true, 0).invalidate().restart();
+const [h, s, l] = gsap.utils.splitColor("#18e299", true);</code></pre>
+        </div>
+      </section>
+
       <!-- BENCHMARKS -->
       <section id="benchmarks" class="doc-section">
         <h2>Live Benchmarks &amp; Numerical Parity (23/23 Wins vs GSAP 3.15.1)</h2>
@@ -1417,7 +1463,7 @@ gsap.to(q(".pill"), { x: 180, stagger: 0.07 });</code></pre>
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.6</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
+              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v2.7</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
             </thead>
             <tbody>
               <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, uniform)</td><td class="num">626.55 ms</td><td class="num">6.32 ms (SIMD)</td><td class="num speed-good">93.9&times;</td><td class="num">2.12&times; vs JS-TA loop (<code>.fill()</code> 5.06 ms); 2.39e-7</td></tr>
@@ -1433,7 +1479,7 @@ gsap.to(q(".pill"), { x: 180, stagger: 0.07 });</code></pre>
               <tr><td>Real Chrome 1,000 DOM (staggered hetero)</td><td class="num">132.30 ms (P95 4.48)</td><td class="num">35.64 ms (P95 1.07)</td><td class="num speed-good">3.71&times;</td><td class="num">P95 &minus;76.2%; 100% element parity PASS</td></tr>
               <tr><td>Real Chrome 1,000 DOM (layout <code>width/height</code>)</td><td class="num">32.59 ms (P95 0.43)</td><td class="num">18.51 ms (P95 0.35)</td><td class="num speed-good">1.76&times;</td><td class="num">P95 &minus;18.8%, P99 0.45 vs 12.61 ms; PASS</td></tr>
               <tr><td>Real Chrome 1,000 DOM (Complex CSS: <code>filter</code>/<code>clipPath</code>/<code>boxShadow</code>/<code>--var</code>)</td><td class="num">332.68 ms (P95 7.19)</td><td class="num">204.40 ms (P95 4.04)</td><td class="num speed-good">1.63&times;</td><td class="num">P95 &minus;43.8%, P99 7.85 vs 62.66 ms (&minus;87.5%); PASS</td></tr>
-              <tr><td>Native C11/C23 <code>-O3</code> 50k &times; 120f / O(active) GPUI Host (1k / 10k 10%)</td><td class="num">626.55 ms</td><td class="num">5.14 ms / P50 0.0184 ms (P95 0.0194 ms)</td><td class="num speed-good">0.46% @ 240 Hz</td><td class="num">Inline 4-track cache: 10k dense 0.34 ms P50, 0 layout, 0 steady allocs</td></tr>
+              <tr><td>Native C11/C23 <code>-O3</code> 50k &times; 120f / O(active) GPUI Host (1k / 10k 10%)</td><td class="num">626.55 ms</td><td class="num">5.14 ms / P50 0.0181 ms (P95 0.0186 ms)</td><td class="num speed-good">0.45% @ 240 Hz</td><td class="num">16B pending slots + fused dirty clear + compositor fast path: 10k dense 0.34 ms P50, 0 layout, 0 steady allocs</td></tr>
             </tbody>
           </table>
         </div>
@@ -1455,7 +1501,7 @@ gsap.to(q(".pill"), { x: 180, stagger: 0.07 });</code></pre>
               <tr><td>[4/8] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 rejected, 0 holes</td></tr>
               <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 10/10 PASS</td></tr>
               <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>225 / 225</strong> core + <strong>505 / 505</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
-              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>18</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
+              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>19</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
               <tr><td>[8/8] Zero-Node Supply Chain</td><td class="mono">scripts/check-supply-chain.sh</td><td><strong>6 / 6 PASS</strong> (0 npm deps, 0 CDN, 0 <code>innerHTML</code>, strict CSP, <code>inspector.js</code> excluded)</td></tr>
             </tbody>
           </table>
@@ -1464,14 +1510,14 @@ gsap.to(q(".pill"), { x: 180, stagger: 0.07 });</code></pre>
 
       <!-- PRODUCTION TRADE-OFFS -->
       <section id="production-guide" class="doc-section">
-        <h2>GSAP-C v2.6 vs Official GSAP — Beyond Parity</h2>
+        <h2>GSAP-C v2.7 vs Official GSAP — Beyond Parity</h2>
         <div class="two-col">
           <div class="info-panel">
-            <h3>Where GSAP-C v2.6 Beats &amp; Surpasses Official GSAP</h3>
+            <h3>Where GSAP-C v2.7 Beats &amp; Surpasses Official GSAP</h3>
             <ul>
               <li><strong>Every target count (1 to 50,000+):</strong> Clean <strong>23/23 sweep</strong> from <strong>N=1</strong> (<code>1.04&times;</code>) and <strong>N=10</strong> (<code>1.91&times;</code> total / <code>2.36&times;</code> tick) through <strong>10k drop-in JS</strong> (<code>5.74&times;</code>) and <strong>50k Bulk SoA</strong> (<code>93.9&times;</code> uniform / <code>54.0&times;</code> hetero).</li>
-              <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (<code>gsap.springTo()</code>, spring <code>quickTo()</code> &amp; native GPUI <code>GSAP_EASE_SPRING</code> auto-duration), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and 0.46%-at-240Hz O(active) <strong>Native C11/C23 GPUI Host</strong> (inline 4-track cache: <code>0.0184 ms P50 / 0.0194 ms P95</code> @ 1k, <code>0.34 ms P50</code> @ 10k dense).</li>
-              <li><strong>100% Complete / Beyond Compatibility Across All 17 Subsystems:</strong> 100% sync <code>gsap-c/sync</code> import, full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollTrigger.batch()</code>, <code>ScrollSmoother</code> parallax, <code>tl.tweenTo/tweenFromTo</code>, <code>gsap.defaults()</code>, <code>parseEase()</code>, <code>getProperty/isTweening/getTweensOf</code>, <code>ticker.lagSmoothing()</code>, <code>globalTimeline</code>, visual <code>ScrollTrigger</code> <code>markers</code> + <code>getVelocity()</code> + rich <code>snap</code>, and MIT <code>MotionPathHelper.editPath()</code>.</li>
+              <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (<code>gsap.springTo()</code>, spring <code>quickTo()</code> &amp; native GPUI <code>GSAP_EASE_SPRING</code> auto-duration), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and 0.45%-at-240Hz O(active) <strong>Native C11/C23 GPUI Host</strong> (16B pending slots + fused dirty clear + compositor fast path: <code>0.0181 ms P50 / 0.0186 ms P95</code> @ 1k, <code>0.34 ms P50</code> @ 10k dense).</li>
+              <li><strong>100% Complete / Beyond Compatibility Across All 17 Subsystems:</strong> 100% sync <code>gsap-c/sync</code> import, full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollTrigger.batch()</code>, <code>ScrollSmoother</code> parallax, <code>tl.tweenTo/tweenFromTo/shiftChildren/invalidate</code>, <code>gsap.getById()</code>, <code>defaults()</code>, <code>parseEase()</code>, <code>getProperty/isTweening/getTweensOf</code>, <code>ticker.lagSmoothing()</code>, <code>globalTimeline</code>, visual <code>ScrollTrigger</code> <code>markers</code> + <code>getVelocity()</code> + rich <code>snap</code>, and MIT <code>MotionPathHelper.editPath()</code>.</li>
             </ul>
           </div>
           <div class="info-panel">
@@ -1517,7 +1563,7 @@ python3 bench/browser_bench.py</code></pre>
       </section>
 
       <footer>
-        <span>GSAP-C v2.6.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
+        <span>GSAP-C v2.7.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
         <span>
           <a href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
           &middot;

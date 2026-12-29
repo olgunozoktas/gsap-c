@@ -1495,6 +1495,65 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 26: gsap.getById(), invalidate(), shiftChildren() & splitColor/unitize (v2.7)
+  // --------------------------------------------------------------------------
+  const d26Box = document.getElementById("d26-box");
+  const d26Stat = document.getElementById("d26-stat");
+  const d26Swatch = document.getElementById("d26-swatch");
+  if (d26Box) {
+    let d26Dest = 210;
+    const d26Colors = ["#18e299", "#38bdf8", "#a78bfa", "#f472b6"];
+    let d26ColorIdx = 0;
+    const unitPx = gsap.utils.unitize((v) => Math.round(v), "px");
+
+    const d26Tl = gsap.timeline({ id: "d26-seq", paused: true });
+    d26Tl.addLabel("launch", 0.2);
+    d26Tl.to(d26Box, { id: "d26-hero", x: () => d26Dest, rotation: 180, duration: 0.75, ease: "spring.bouncy" }, "launch");
+
+    const updateD26Swatch = () => {
+      const hex = d26Colors[d26ColorIdx];
+      const rgb = gsap.utils.splitColor(hex);
+      const hsl = gsap.utils.splitColor(hex, true);
+      if (d26Swatch && rgb && hsl) {
+        d26Swatch.style.background = hex;
+        d26Swatch.textContent = `${hex} · rgb(${rgb.join(",")}) · hsl(${hsl[0]}°,${hsl[1]}%,${hsl[2]}%)`;
+      }
+    };
+    updateD26Swatch();
+
+    const bRun = document.getElementById("d26-run");
+    const bInv = document.getElementById("d26-invalidate");
+    const bShift = document.getElementById("d26-shift");
+    if (bRun) {
+      bRun.addEventListener("click", () => {
+        const found = gsap.getById("d26-seq");
+        if (found) found.restart();
+        if (d26Stat) d26Stat.textContent = `getById("d26-seq") · dest=${unitPx(d26Dest)} · label "launch" @ ${d26Tl.labels.launch.toFixed(2)}s`;
+      });
+    }
+    if (bInv) {
+      bInv.addEventListener("click", () => {
+        d26Dest = d26Dest >= 260 ? 110 : d26Dest + 50;
+        d26ColorIdx = (d26ColorIdx + 1) % d26Colors.length;
+        updateD26Swatch();
+        const found = gsap.getById("d26-seq");
+        if (found) {
+          gsap.set(d26Box, { x: 0, rotation: 0 });
+          found.invalidate().restart();
+        }
+        if (d26Stat) d26Stat.textContent = `invalidate() re-captured x: () => ${unitPx(d26Dest)}!`;
+      });
+    }
+    if (bShift) {
+      bShift.addEventListener("click", () => {
+        const delta = d26Tl.labels.launch >= 0.8 ? -0.6 : 0.2;
+        d26Tl.shiftChildren(delta, true, 0);
+        if (d26Stat) d26Stat.textContent = `shiftChildren(${delta > 0 ? "+" : ""}${delta.toFixed(1)}s, true) · "launch" @ ${d26Tl.labels.launch.toFixed(2)}s`;
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

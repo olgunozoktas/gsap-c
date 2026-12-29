@@ -28,12 +28,19 @@
 typedef struct {
     uint8_t  live;
     uint8_t  _pad0;
-    uint16_t gen;        /* 1..4095 via gsap_v_next_gen */
-    uint32_t target_id;  /* 1-to-1 engine target slot */
+    uint16_t gen;          /* 1..4095 via gsap_v_next_gen */
+    uint32_t target_id;    /* 1-to-1 engine target slot */
     uint64_t view_id;
     uint32_t view_gen;
     uint32_t flags;
 } host_binding_slot_t;
+
+typedef struct {
+    uint16_t mask;         /* dirty channels awaiting acknowledge */
+    uint16_t live;         /* mirrored binding liveness so advance never touches bindings[] */
+    uint32_t pos;          /* index in pending_list or GSAP_HOST_PENDING_NONE */
+    uint64_t write_gen;    /* change_gen at last dirty write */
+} host_pending_slot_t;     /* 16 bytes = 4 slots per 64B cache line */
 
 typedef struct {
     uint8_t        live;
@@ -70,13 +77,11 @@ struct gsap_host_s {
     uint32_t             delayed_anim_count;
     uint32_t             max_anims;
 
-    /* Borrowed change span & O(1) swap-removable dirty state with per-slot write_gen */
+    /* Borrowed change span & compact 16B/slot pending dirty table */
     gsap_host_change_t  *changes;
     uint32_t             change_count;
-    uint16_t            *pending_masks;
+    host_pending_slot_t *pending;
     uint32_t            *pending_list;
-    uint32_t            *pending_pos;        /* slot -> index in pending_list or GSAP_HOST_PENDING_NONE */
-    uint64_t            *pending_write_gen;  /* slot -> change_gen at last dirty write */
     uint32_t             pending_count;
     uint64_t             change_gen;
     uint64_t             acked_gen;
@@ -227,31 +232,33 @@ static inline void clear_anim_delayed(gsap_host_t *host, uint32_t slot) {
 
 static void remove_pending_dirty(gsap_host_t *host, uint32_t slot) {
     if (slot >= host->cfg.max_bindings) return;
-    host->pending_masks[slot] = 0u;
-    host->pending_write_gen[slot] = 0u;
-    uint32_t pos = host->pending_pos[slot];
+    host_pending_slot_t *p = &host->pending[slot];
+    p->mask = 0u;
+    p->write_gen = 0u;
+    uint32_t pos = p->pos;
     if (pos != GSAP_HOST_PENDING_NONE && pos < host->pending_count) {
         uint32_t last_idx = --host->pending_count;
         if (pos != last_idx) {
             uint32_t moved = host->pending_list[last_idx];
             host->pending_list[pos] = moved;
-            host->pending_pos[moved] = pos;
+            host->pending[moved].pos = pos;
         }
-        host->pending_pos[slot] = GSAP_HOST_PENDING_NONE;
+        p->pos = GSAP_HOST_PENDING_NONE;
     }
 }
 
 static void record_pending_dirty(gsap_host_t *host, uint32_t slot, uint16_t mask) {
     if (!mask || slot >= host->cfg.max_bindings) return;
-    if (host->pending_pos[slot] == GSAP_HOST_PENDING_NONE) {
+    host_pending_slot_t *p = &host->pending[slot];
+    if (p->pos == GSAP_HOST_PENDING_NONE) {
         if (host->pending_count >= host->cfg.max_bindings) return;
         uint32_t pos = host->pending_count++;
         host->pending_list[pos] = slot;
-        host->pending_pos[slot] = pos;
+        p->pos = pos;
     }
-    host->pending_masks[slot] |= mask;
+    p->mask |= mask;
     host->change_gen++;
-    host->pending_write_gen[slot] = host->change_gen;
+    p->write_gen = host->change_gen;
 }
 
 static void push_host_event(gsap_host_t *host, const gsap_host_event_t *ev) {
@@ -337,10 +344,8 @@ size_t gsap_host_required_bytes(const gsap_host_config_t *cfg_in) {
     if (!add_chunk(&total, cfg.max_anims,    sizeof(uint32_t))) return 0u; /* live_anims */
     if (!add_chunk(&total, cfg.max_anims,    sizeof(uint32_t))) return 0u; /* live_anim_pos */
     if (!add_chunk(&total, cfg.max_bindings, sizeof(gsap_host_change_t))) return 0u;
-    if (!add_chunk(&total, cfg.max_bindings, sizeof(uint16_t))) return 0u; /* pending_masks */
+    if (!add_chunk(&total, cfg.max_bindings, sizeof(host_pending_slot_t))) return 0u; /* pending */
     if (!add_chunk(&total, cfg.max_bindings, sizeof(uint32_t))) return 0u; /* pending_list */
-    if (!add_chunk(&total, cfg.max_bindings, sizeof(uint32_t))) return 0u; /* pending_pos */
-    if (!add_chunk(&total, cfg.max_bindings, sizeof(uint64_t))) return 0u; /* pending_write_gen */
     if (!add_chunk(&total, cfg.max_events,   sizeof(gsap_host_event_t))) return 0u; /* ev_queue */
     if (!add_chunk(&total, cfg.max_events,   sizeof(gsap_host_event_t))) return 0u; /* ev_snap */
     return total;
@@ -423,10 +428,8 @@ gsap_status_t gsap_host_create(const gsap_host_config_t *cfg_in, gsap_host_t **o
     host->live_anims        = (uint32_t *)carve(&cur, (size_t)cfg.max_anims * sizeof(uint32_t));
     host->live_anim_pos     = (uint32_t *)carve(&cur, (size_t)cfg.max_anims * sizeof(uint32_t));
     host->changes           = (gsap_host_change_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(gsap_host_change_t));
-    host->pending_masks     = (uint16_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint16_t));
+    host->pending           = (host_pending_slot_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(host_pending_slot_t));
     host->pending_list      = (uint32_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint32_t));
-    host->pending_pos       = (uint32_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint32_t));
-    host->pending_write_gen = (uint64_t *)carve(&cur, (size_t)cfg.max_bindings * sizeof(uint64_t));
     host->ev_queue          = (gsap_host_event_t *)carve(&cur, (size_t)cfg.max_events * sizeof(gsap_host_event_t));
     host->ev_snap           = (gsap_host_event_t *)carve(&cur, (size_t)cfg.max_events * sizeof(gsap_host_event_t));
 
@@ -435,7 +438,10 @@ gsap_status_t gsap_host_create(const gsap_host_config_t *cfg_in, gsap_host_t **o
         host->bindings[i].live = 0u;
         host->bindings[i].gen = 1u;
         host->bindings[i].target_id = i;
-        host->pending_pos[i] = GSAP_HOST_PENDING_NONE;
+        host->pending[i].mask = 0u;
+        host->pending[i].live = 0u;
+        host->pending[i].pos = GSAP_HOST_PENDING_NONE;
+        host->pending[i].write_gen = 0u;
         host->free_bindings[i] = cfg.max_bindings - 1u - i;
     }
     for (uint32_t i = 0; i < cfg.max_anims; i++) {
@@ -494,6 +500,7 @@ gsap_status_t gsap_host_bind(
     uint32_t slot = host->free_bindings[--host->free_binding_top];
     host_binding_slot_t *b = &host->bindings[slot];
     b->live = 1u;
+    host->pending[slot].live = 1u;
     b->view_id = view.view_id;
     b->view_gen = view.generation;
     b->flags = view.flags;
@@ -530,6 +537,7 @@ gsap_status_t gsap_host_unbind(gsap_host_t *host, gsap_binding_t binding) {
     }
 
     b->live = 0u;
+    host->pending[slot].live = 0u;
     b->gen = (uint16_t)gsap_v_next_gen(b->gen);
     remove_pending_dirty(host, slot);
     host->free_bindings[host->free_binding_top++] = slot;
@@ -802,48 +810,58 @@ gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
     }
 
     if (dirty_n > 0u) {
-        const uint32_t *dl = gsap_dirty_list_ptr(host->engine);
-        const uint16_t *dm = gsap_dirty_mask_ptr(host->engine);
+        const uint32_t *const dl = host->engine->dirty_list;
+        uint16_t *const dm = host->engine->dirty_mask;
+        uint32_t *const db = host->engine->dirty_bits;
         const uint32_t max_b = host->cfg.max_bindings;
-        const host_binding_slot_t *bindings = host->bindings;
-        uint32_t *pending_pos = host->pending_pos;
-        uint32_t *pending_list = host->pending_list;
-        uint16_t *pending_masks = host->pending_masks;
-        uint64_t *pending_wgen = host->pending_write_gen;
+        host_pending_slot_t *const pending = host->pending;
+        uint32_t *const pending_list = host->pending_list;
         uint32_t pcount = host->pending_count;
         uint64_t frame_gen = host->change_gen + 1u;
         uint32_t wrote = 0u;
+        uint32_t last_w = 0xFFFFFFFFu;
         if (pcount == 0u) {
-            /* Clean-frame fast path (DirtyListUnique guarantees every dl[i] is distinct) */
+            /* Fused clean-frame harvest + engine dirty clear (16B/slot pending, 0 touches to bindings[]) */
             for (uint32_t i = 0; i < dirty_n; i++) {
                 uint32_t slot = dl[i];
-                if (slot < max_b && bindings[slot].live) {
-                    uint16_t mask = dm[slot];
-                    if (!mask) continue;
-                    pending_list[pcount] = slot;
-                    pending_pos[slot] = pcount++;
-                    pending_masks[slot] = mask;
-                    pending_wgen[slot] = frame_gen;
-                    wrote = 1u;
+                uint16_t mask = dm[slot];
+                dm[slot] = 0u;
+                uint32_t w = slot >> 5u;
+                if (w != last_w) { db[w] = 0u; last_w = w; }
+                if (slot < max_b && mask) {
+                    host_pending_slot_t *p = &pending[slot];
+                    if (p->live) {
+                        pending_list[pcount] = slot;
+                        p->pos = pcount++;
+                        p->mask = mask;
+                        p->write_gen = frame_gen;
+                        wrote = 1u;
+                    }
                 }
             }
         } else {
             for (uint32_t i = 0; i < dirty_n; i++) {
                 uint32_t slot = dl[i];
-                if (slot < max_b && bindings[slot].live) {
-                    uint16_t mask = dm[slot];
-                    if (!mask) continue;
-                    if (pending_pos[slot] == GSAP_HOST_PENDING_NONE) {
-                        if (pcount >= max_b) continue;
-                        pending_list[pcount] = slot;
-                        pending_pos[slot] = pcount++;
+                uint16_t mask = dm[slot];
+                dm[slot] = 0u;
+                uint32_t w = slot >> 5u;
+                if (w != last_w) { db[w] = 0u; last_w = w; }
+                if (slot < max_b && mask) {
+                    host_pending_slot_t *p = &pending[slot];
+                    if (p->live) {
+                        if (p->pos == GSAP_HOST_PENDING_NONE) {
+                            if (pcount >= max_b) continue;
+                            pending_list[pcount] = slot;
+                            p->pos = pcount++;
+                        }
+                        p->mask |= mask;
+                        p->write_gen = frame_gen;
+                        wrote = 1u;
                     }
-                    pending_masks[slot] |= mask;
-                    pending_wgen[slot] = frame_gen;
-                    wrote = 1u;
                 }
             }
         }
+        host->engine->dirty_count = 0u;
         host->pending_count = pcount;
         if (wrote) host->change_gen = frame_gen;
     }
@@ -884,6 +902,7 @@ gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
             gsap_tween_kill(host->engine, h);
         }
     }
+    host->engine->event_count = 0u;
 
     /* O(1) skip when every tracked live anim is still active and none are delayed;
      * otherwise sweep O(live_anim_count) so event overflows & delay transitions never leak! */
@@ -891,7 +910,9 @@ gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
         sweep_inactive_anims(host);
     }
 
-    gsap_clear_frame_buffers(host->engine);
+    if (host->engine->dirty_count > 0u) {
+        gsap_clear_frame_buffers(host->engine);
+    }
     maybe_notify_wake(host);
     return GSAP_STATUS_OK;
 }
@@ -921,35 +942,49 @@ gsap_status_t gsap_host_read_changes(gsap_host_t *host, gsap_change_span_t *out_
     if (limit > max_b) limit = max_b;
     const double *const channels = host->engine->channels;
     const size_t stride = (size_t)host->engine->max_targets;
+    const double *const ch_x = channels + (size_t)GSAP_PROP_X * stride;
+    const double *const ch_y = channels + (size_t)GSAP_PROP_Y * stride;
+    const double *const ch_op = channels + (size_t)GSAP_PROP_OPACITY * stride;
     const uint32_t *const pending_list = host->pending_list;
-    const uint16_t *const pending_masks = host->pending_masks;
+    const host_pending_slot_t *const pending = host->pending;
     const host_binding_slot_t *const bindings = host->bindings;
     gsap_host_change_t *const changes = host->changes;
+    const uint16_t COMPOSITOR_XYO = (uint16_t)((1u << GSAP_PROP_X) | (1u << GSAP_PROP_Y) | (1u << GSAP_PROP_OPACITY));
+
     for (uint32_t i = 0; i < limit && out_n < max_b; i++) {
         uint32_t slot = pending_list[i];
         if (slot >= max_b) continue;
-        uint16_t mask = pending_masks[slot];
-        if (!mask || !bindings[slot].live) continue;
+        const host_pending_slot_t *ps = &pending[slot];
+        uint16_t mask = ps->mask;
+        if (!mask || !ps->live) continue;
         const host_binding_slot_t *b = &bindings[slot];
         gsap_host_change_t *c = &changes[out_n++];
-        /* Bit-exact incremental stale-channel zeroing: changes[] starts zeroed at create(),
-         * so only channels previously written in c->prop_mask and absent from mask need clearing! */
-        uint32_t stale = (uint32_t)c->prop_mask & ~(uint32_t)mask;
-        while (stale) {
-            uint32_t p = host_ctz32(stale);
-            stale &= (stale - 1u);
-            c->values[p] = 0.0;
+        uint16_t prev_mask = c->prop_mask;
+        if (prev_mask != mask) {
+            uint32_t stale = (uint32_t)prev_mask & ~(uint32_t)mask;
+            while (stale) {
+                uint32_t p = host_ctz32(stale);
+                stale &= (stale - 1u);
+                c->values[p] = 0.0;
+            }
+            c->prop_mask = mask;
         }
         c->view_id = b->view_id;
         c->view_gen = b->view_gen;
         c->binding = pack_binding(slot, b->gen);
-        c->prop_mask = mask;
-        c->damage_flags = classify_damage(mask);
-        uint32_t m = mask;
-        while (m) {
-            uint32_t p = host_ctz32(m);
-            m &= (m - 1u);
-            c->values[p] = channels[(size_t)p * stride + (size_t)slot];
+        if (mask == COMPOSITOR_XYO) {
+            c->damage_flags = GSAP_DAMAGE_COMPOSITE;
+            c->values[GSAP_PROP_X] = ch_x[slot];
+            c->values[GSAP_PROP_Y] = ch_y[slot];
+            c->values[GSAP_PROP_OPACITY] = ch_op[slot];
+        } else {
+            c->damage_flags = classify_damage(mask);
+            uint32_t m = mask;
+            while (m) {
+                uint32_t p = host_ctz32(m);
+                m &= (m - 1u);
+                c->values[p] = channels[(size_t)p * stride + (size_t)slot];
+            }
         }
     }
     host->change_count = out_n;
@@ -965,18 +1000,16 @@ gsap_status_t gsap_host_acknowledge(gsap_host_t *host, uint64_t change_gen) {
     if (change_gen > host->change_gen) return GSAP_STATUS_INVALID_ARG;
     if (change_gen > host->acked_gen) host->acked_gen = change_gen;
 
-    /* Fast path: acknowledging the latest generation clears all pending slots linearly */
+    /* Fast path: acknowledging the latest generation clears all pending slots in 16B/slot */
     if (change_gen == host->change_gen) {
         uint32_t n = host->pending_count;
         const uint32_t *const plist = host->pending_list;
-        uint16_t *const pmasks = host->pending_masks;
-        uint64_t *const pwgen = host->pending_write_gen;
-        uint32_t *const ppos = host->pending_pos;
+        host_pending_slot_t *const pending = host->pending;
         for (uint32_t i = 0; i < n; i++) {
-            uint32_t slot = plist[i];
-            pmasks[slot] = 0u;
-            pwgen[slot] = 0u;
-            ppos[slot] = GSAP_HOST_PENDING_NONE;
+            host_pending_slot_t *p = &pending[plist[i]];
+            p->mask = 0u;
+            p->write_gen = 0u;
+            p->pos = GSAP_HOST_PENDING_NONE;
         }
         host->pending_count = 0u;
         return GSAP_STATUS_OK;
@@ -987,7 +1020,7 @@ gsap_status_t gsap_host_acknowledge(gsap_host_t *host, uint64_t change_gen) {
     uint32_t i = 0u;
     while (i < host->pending_count) {
         uint32_t slot = host->pending_list[i];
-        if (host->pending_write_gen[slot] <= change_gen) {
+        if (host->pending[slot].write_gen <= change_gen) {
             remove_pending_dirty(host, slot);
         } else {
             i++;

@@ -971,4 +971,86 @@ test("18. v2.6 gsap.defaults(), gsap.parseEase(), utils.toArray() & React-ref ut
     assert.deepEqual(g.utils.toArray([childA, [childB]]), [childA, childB]);
 });
 
+// 19. v2.7 vars.id + gsap.getById(), Tween/Timeline invalidate(), shiftChildren(), ScrollTrigger invalidateOnRefresh & utils
+test("19. v2.7 gsap.getById(), invalidate(), shiftChildren(), ScrollTrigger invalidateOnRefresh & utils", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // vars.id + gsap.getById() on tweens and timelines + cleanup on kill()
+    let targetX = 100;
+    const hero = { x: 0 };
+    const tw = g.to(hero, { id: "hero-move", x: () => targetX, duration: 1.0, ease: "none" });
+    assert.equal(g.getById("hero-move"), tw);
+    assert.equal(g.getById("missing"), undefined);
+
+    g.tick(0.5);
+    assert.ok(Math.abs(hero.x - 50) < 1e-2, `before invalidate expected 50, got ${hero.x}`);
+
+    // Mutate target start & dynamic destination, then invalidate()!
+    hero.x = 20;
+    targetX = 220;
+    tw.invalidate();
+    assert.equal(g.getById("hero-move"), tw, "id preserved across invalidate()");
+    g.tick(0.5);
+    // From 20 -> 220 at t=0.5 => 120
+    assert.ok(Math.abs(hero.x - 120) < 1e-2, `after invalidate expected 120, got ${hero.x}`);
+    tw.kill();
+    assert.equal(g.getById("hero-move"), undefined, "kill() unregisters id");
+
+    // Timeline vars.id + invalidate() + shiftChildren(amount, adjustLabels, ignoreBeforeTime)
+    let endVal = 100;
+    const a = { x: 0 }, b = { x: 0 };
+    const tl = g.timeline({ id: "master-tl", paused: true });
+    tl.to(a, { x: () => endVal, duration: 1.0, ease: "none" }, 0);
+    tl.addLabel("phase2", 1.0);
+    tl.to(b, { x: 200, duration: 1.0, ease: "none" }, 1.0);
+    assert.equal(g.getById("master-tl"), tl);
+
+    // Shift only children & labels at t >= 0.5 by +0.5s
+    tl.shiftChildren(0.5, true, 0.5);
+    assert.equal(tl.labels.phase2, 1.5);
+    tl.seek(1.25);
+    assert.ok(Math.abs(b.x - 0) < 1e-2, `b shifted to 1.5s so at 1.25s b.x should be 0, got ${b.x}`);
+    tl.seek(2.0);
+    assert.ok(Math.abs(b.x - 100) < 1e-2, `at 2.0s (0.5 into [1.5, 2.5]) b.x should be 100, got ${b.x}`);
+
+    // Timeline.invalidate() re-evaluates child function values
+    endVal = 300;
+    a.x = 0;
+    tl.invalidate().seek(0.5);
+    assert.ok(Math.abs(a.x - 150) < 1e-2, `after tl.invalidate() at 0.5s expected a.x=150, got ${a.x}`);
+    tl.kill();
+    assert.equal(g.getById("master-tl"), undefined);
+
+    // ScrollTrigger invalidateOnRefresh calls animation.invalidate()
+    let invalidatedCount = 0;
+    const fakeAnim = {
+        invalidate() { invalidatedCount++; return this; },
+        restart() { return this; },
+        pause() { return this; },
+        progress() { return this; },
+    };
+    const st = g.scrollTrigger.create({
+        start: 0, end: 500, scrub: true, invalidateOnRefresh: true, animation: fakeAnim,
+    });
+    g.scrollTrigger.refresh();
+    assert.equal(invalidatedCount, 1, "ScrollTrigger.refresh() must call animation.invalidate() when invalidateOnRefresh is true");
+    st.kill();
+
+    // gsap.utils: splitColor, unitize, getUnit, checkPrefix, shuffle
+    assert.deepEqual(g.utils.splitColor("#18e299"), [24, 226, 153]);
+    assert.deepEqual(g.utils.splitColor("rgba(10, 20, 30, 0.5)"), [10, 20, 30, 0.5]);
+    const hsl = g.utils.splitColor("#ff0000", true);
+    assert.deepEqual(hsl, [0, 100, 50]);
+    assert.equal(g.utils.getUnit("42.5rem"), "rem");
+    assert.equal(g.utils.getUnit("100%"), "%");
+    const clampPx = g.utils.unitize(g.utils.clamp(0, 100), "px");
+    assert.equal(clampPx("150em"), "100px");
+    const preserveUnit = g.utils.unitize((v) => v * 2);
+    assert.equal(preserveUnit("12.5rem"), "25rem");
+    assert.equal(g.utils.checkPrefix("transform"), "transform");
+    const shuffled = g.utils.shuffle([1, 2, 3, 4, 5]);
+    assert.equal(shuffled.length, 5);
+    assert.deepEqual(shuffled.slice().sort((x, y) => x - y), [1, 2, 3, 4, 5]);
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

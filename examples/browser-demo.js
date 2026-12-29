@@ -100,6 +100,27 @@ document.getElementById("sp-snappy").addEventListener("click", () => setSp(380, 
 document.getElementById("sp-bouncy").addEventListener("click", () => setSp(220, 12, "Bouncy"));
 document.getElementById("sp-wobbly").addEventListener("click", () => setSp(180, 7, "Wobbly"));
 document.getElementById("sp-gentle").addEventListener("click", () => setSp(120, 18, "Gentle"));
+let spFollow = false;
+const spQuickX = gsap.quickTo(spPuck, "x", { ease: "spring.bouncy" });
+const spQuickY = gsap.quickTo(spPuck, "y", { ease: "spring.bouncy" });
+const spFollowBtn = document.getElementById("sp-follow");
+if (spFollowBtn) {
+  spFollowBtn.addEventListener("click", () => {
+    spFollow = !spFollow;
+    spFollowBtn.textContent = spFollow ? "Spring quickTo: On" : "Spring quickTo: Off";
+    spFollowBtn.classList.toggle("primary", spFollow);
+    spStat.textContent = spFollow ? "quickTo(spring.bouncy) · Move Pointer" : `k=${spCfg.stiffness} c=${spCfg.damping} · Velocity Preserved`;
+  });
+}
+spArena.addEventListener("pointermove", (e) => {
+  if (!spFollow) return;
+  const r = spArena.getBoundingClientRect();
+  const tx = Math.max(24, Math.min(r.width - 24, e.clientX - r.left));
+  const ty = Math.max(24, Math.min(r.height - 24, e.clientY - r.top));
+  spCross.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+  spQuickX(tx);
+  spQuickY(ty);
+});
 gsap.set([spPuck, spG1, spG2], { x: 90, y: 115 });
 flingSpring(280, 115);
 
@@ -212,7 +233,7 @@ gsap.to("#prism", {
 
 document.getElementById("btn-scramble").addEventListener("click", () => {
   gsap.to(scramOut, {
-    scrambleText: { text: "GSAP-C v2.2 · 23/23 SWEEP VS GSAP 3.15.1", chars: "01ABCDEF#*", speed: 0.4 },
+    scrambleText: { text: "GSAP-C v2.7 · 23/23 SWEEP VS GSAP 3.15.1", chars: "01ABCDEF#*", speed: 0.4 },
     duration: 1.2, ease: "none",
   });
 });

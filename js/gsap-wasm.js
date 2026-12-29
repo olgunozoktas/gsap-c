@@ -332,13 +332,16 @@ function isDOMElement(obj) {
 }
 
 class TweenHandle {
-    constructor(gsap, handles, bulkTargets = null, bulkHandle = 0, targets = null) {
+    constructor(gsap, handles, bulkTargets = null, bulkHandle = 0, targets = null, spec = null) {
         this._gsap = gsap;
         this._handles = Array.isArray(handles) ? handles : (handles ? [handles] : []);
         this._h = this._handles.length > 0 ? this._handles[this._handles.length - 1] : 0;
         this._bulkTargets = bulkTargets;
         this._bulkHandle = bulkHandle | 0;
         this._targets = targets || bulkTargets || null;
+        this._spec = spec;
+        this._startTime = spec && spec.hasPos ? spec.posOverride : 0;
+        this._id = null;
         this._killed = false;
     }
     targets() {
@@ -392,6 +395,33 @@ class TweenHandle {
         this._gsap._syncJsPropDrivers();
         return this;
     }
+    invalidate() {
+        if (this._killed || !this._spec) return this;
+        const spec = this._spec;
+        const w = this._gsap._w;
+        if (this._bulkHandle) {
+            w.wasm_bulk_kill(this._bulkHandle);
+            this._bulkHandle = 0;
+        }
+        for (const h of this._handles) {
+            w.wasm_tween_kill(h);
+            this._gsap._callbacks.delete(h);
+            this._gsap._jsPropDrivers.delete(h);
+        }
+        this._handles = [];
+        this._h = 0;
+        const fresh = this._gsap._createTweens(
+            spec.targets, spec.fromVars, spec.toVars,
+            spec.modeFlags, spec.tlHandle, spec.hasPos, spec.posOverride, true
+        );
+        this._handles = fresh._handles;
+        this._h = fresh._h;
+        this._bulkHandle = fresh._bulkHandle;
+        this._bulkTargets = fresh._bulkTargets;
+        this._targets = fresh._targets;
+        if (this._id) this._gsap._byId.set(this._id, this);
+        return this;
+    }
     seek(t) {
         if (!Number.isFinite(t)) return this;
         this._gsap._ensureTrackDirty(1);
@@ -429,6 +459,7 @@ class TweenHandle {
     }
     kill() {
         this._killed = true;
+        this._gsap._unregisterId(this);
         const w = this._gsap._w;
         if (this._bulkHandle) {
             w.wasm_bulk_kill(this._bulkHandle);
@@ -455,6 +486,8 @@ class TimelineHandle {
         this._lastStart = 0;
         this._lastDur = 0;
         this._hasLastChild = false;
+        this._startTime = 0;
+        this._id = null;
         this.labels = Object.create(null);
         this._children = [];
     }
@@ -570,9 +603,16 @@ class TimelineHandle {
             return this.call(child, [], start);
         } else if (child instanceof TimelineHandle) {
             this._lastDur = child.duration();
+            child._startTime = start;
             this._gsap._w.wasm_timeline_reparent(child._h, this._h, start, 1);
             this._children.push(child);
         } else if (child instanceof TweenHandle) {
+            child._startTime = start;
+            if (child._spec) {
+                child._spec.tlHandle = this._h;
+                child._spec.hasPos = 1;
+                child._spec.posOverride = start;
+            }
             for (const h of child._handles) {
                 this._gsap._w.wasm_tween_reparent(h, this._h, start, 1);
             }
@@ -593,7 +633,9 @@ class TimelineHandle {
         if (h) {
             this._gsap._callbacks.set(h, { onComplete: () => fn(...params), isTimelineCall: true });
             this._gsap._w.wasm_tween_commit(h, start, 1);
-            this._children.push(new TweenHandle(this._gsap, h));
+            const ch = new TweenHandle(this._gsap, h);
+            ch._startTime = start;
+            this._children.push(ch);
         }
         return this;
     }
@@ -607,6 +649,51 @@ class TimelineHandle {
     }
     getChildren() {
         return this._children.slice();
+    }
+    invalidate() {
+        for (const ch of this._children) {
+            if (ch && typeof ch.invalidate === "function") ch.invalidate();
+        }
+        return this;
+    }
+    shiftChildren(amount, adjustLabels = false, ignoreBeforeTime = 0) {
+        const delta = Number(amount);
+        if (!Number.isFinite(delta) || delta === 0) return this;
+        const minT = Number.isFinite(ignoreBeforeTime) ? ignoreBeforeTime : 0;
+        const w = this._gsap._w;
+        for (const ch of this._children) {
+            if (!ch) continue;
+            const cur = Number.isFinite(ch._startTime) ? ch._startTime : 0;
+            if (cur >= minT) {
+                const nextStart = Math.max(0, cur + delta);
+                ch._startTime = nextStart;
+                if (ch instanceof TimelineHandle) {
+                    w.wasm_timeline_reparent(ch._h, this._h, nextStart, 1);
+                } else if (ch instanceof TweenHandle) {
+                    if (ch._spec) {
+                        ch._spec.hasPos = 1;
+                        ch._spec.posOverride = nextStart;
+                    }
+                    for (const h of ch._handles) {
+                        w.wasm_tween_reparent(h, this._h, nextStart, 1);
+                    }
+                }
+            }
+        }
+        if (this._hasLastChild && this._lastStart >= minT) {
+            this._lastStart = Math.max(0, this._lastStart + delta);
+        }
+        if (adjustLabels) {
+            for (const name of Object.keys(this.labels)) {
+                const t = this.labels[name];
+                if (t >= minT) {
+                    const nextT = Math.max(0, t + delta);
+                    this.labels[name] = nextT;
+                    this._gsap._addLabel(this._h, name, nextT);
+                }
+            }
+        }
+        return this;
     }
     clear(clearLabels = true) {
         for (const ch of this._children) {
@@ -707,6 +794,7 @@ class TimelineHandle {
         return this;
     }
     kill() {
+        this._gsap._unregisterId(this);
         this._gsap._w.wasm_timeline_kill(this._h);
         this._gsap._tlCallbacks.delete(this._h);
         return this;
@@ -840,6 +928,7 @@ export class GsapWasm {
         this._globalPaused = false;
         this._globalTimeScale = 1;
         this._defaults = Object.create(null);
+        this._byId = new Map();
 
         const self = this;
         this.ticker = {
@@ -1113,7 +1202,7 @@ export class GsapWasm {
         }
     }
 
-    _createTweens(targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride) {
+    _createTweens(targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride, _skipTrack = false) {
         this._ensureViews();
         this._ensureTrackDirty(1);
         const vars = toVars || {};
@@ -1328,9 +1417,13 @@ export class GsapWasm {
                             const bulkH = typeof this._w.wasm_last_bulk_handle === "function"
                                 ? this._w.wasm_last_bulk_handle()
                                 : 0;
-                            const grpHandle = new TweenHandle(this, [], list.slice(), bulkH);
-                            if (this._activeContext) this._activeContext._track(grpHandle, list);
-                            this._trackRootAnim(grpHandle);
+                            const grpSpec = { targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride };
+                            const grpHandle = new TweenHandle(this, [], list.slice(), bulkH, list.slice(), grpSpec);
+                            if (!_skipTrack) {
+                                this._registerId(vars.id, grpHandle);
+                                if (this._activeContext) this._activeContext._track(grpHandle, list);
+                                this._trackRootAnim(grpHandle);
+                            }
                             return grpHandle;
                         }
                     }
@@ -1584,18 +1677,21 @@ export class GsapWasm {
             if (snap.count > 0) this._dispatchEventRange(snap.evs, snap.count, 0);
         }
 
-        const twHandle = new TweenHandle(this, handles, null, 0, list.slice());
+        const twSpec = { targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride };
+        const twHandle = new TweenHandle(this, handles, null, 0, list.slice(), twSpec);
 
-        // Wire inline scrollTrigger: { ... } directly on gsap.to/from/fromTo
-        if (vars.scrollTrigger && this.scrollTrigger) {
-            const stCfg = typeof vars.scrollTrigger === "string"
-                ? { trigger: vars.scrollTrigger, animation: twHandle }
-                : { ...vars.scrollTrigger, animation: twHandle };
-            twHandle.scrollTrigger = this.scrollTrigger.create(stCfg);
+        if (!_skipTrack) {
+            this._registerId(vars.id, twHandle);
+            // Wire inline scrollTrigger: { ... } directly on gsap.to/from/fromTo
+            if (vars.scrollTrigger && this.scrollTrigger) {
+                const stCfg = typeof vars.scrollTrigger === "string"
+                    ? { trigger: vars.scrollTrigger, animation: twHandle }
+                    : { ...vars.scrollTrigger, animation: twHandle };
+                twHandle.scrollTrigger = this.scrollTrigger.create(stCfg);
+            }
+            if (this._activeContext) this._activeContext._track(twHandle, list);
+            if (tlHandle === 0) this._trackRootAnim(twHandle);
         }
-
-        if (this._activeContext) this._activeContext._track(twHandle, list);
-        if (tlHandle === 0) this._trackRootAnim(twHandle);
         return twHandle;
     }
 
@@ -2019,6 +2115,23 @@ export class GsapWasm {
         return false;
     }
 
+    _registerId(id, anim) {
+        if (typeof id === "string" && id.length > 0 && anim) {
+            anim._id = id;
+            this._byId.set(id, anim);
+        }
+    }
+
+    _unregisterId(anim) {
+        if (anim && anim._id && this._byId.get(anim._id) === anim) {
+            this._byId.delete(anim._id);
+        }
+    }
+
+    getById(id) {
+        return typeof id === "string" ? this._byId.get(id) : undefined;
+    }
+
     to(targets, vars) {
         return this._createTweens(targets, null, vars, 0, 0, 0, 0);
     }
@@ -2062,6 +2175,7 @@ export class GsapWasm {
             });
         }
         const tl = new TimelineHandle(this, h, vars.defaults || null);
+        this._registerId(vars.id, tl);
         if (vars.scrollTrigger && this.scrollTrigger) {
             const stCfg = typeof vars.scrollTrigger === "string"
                 ? { trigger: vars.scrollTrigger, animation: tl }
@@ -2086,7 +2200,16 @@ export class GsapWasm {
 
     killTweensOf(targets, propName) {
         this._ensureViews();
-        const list = Array.isArray(targets) ? targets : [targets];
+        let list;
+        if (typeof targets === "string" && typeof document !== "undefined") {
+            list = Array.from(document.querySelectorAll(targets));
+        } else if (Array.isArray(targets)) {
+            list = targets;
+        } else if (targets !== null && targets !== undefined) {
+            list = [targets];
+        } else {
+            return;
+        }
         let mask = 0xFFFF;
         if (typeof propName === "string" && propName.trim().length > 0) {
             mask = 0;
@@ -2528,6 +2651,7 @@ export class GsapWasm {
         this._globalPaused = false;
         this._globalTimeScale = 1;
         this._defaults = Object.create(null);
+        this._byId.clear();
     }
 
     get activeCount() {

@@ -764,8 +764,13 @@ export class ScrollTriggerManager {
                 const { scrollPos } = getScrollerMetrics(entry.scrollerEl, entry.horizontal);
                 this._positionMarkers(entry, scrollPos);
             }
-            if (entry.config.invalidateOnRefresh && entry.config.animation && typeof entry.config.animation.restart === "function") {
-                entry.config.animation.restart();
+            if (entry.config.invalidateOnRefresh && entry.config.animation) {
+                if (typeof entry.config.animation.invalidate === "function") {
+                    entry.config.animation.invalidate();
+                }
+                if (typeof entry.config.animation.restart === "function") {
+                    entry.config.animation.restart();
+                }
                 if (entry.scrubEnabled && typeof entry.config.animation.pause === "function") {
                     entry.config.animation.pause();
                 }

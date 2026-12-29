@@ -50,56 +50,48 @@ typedef struct {
 } gsap_track_t;
 
 typedef struct {
-    /* Slot lifecycle & handle generation */
+    /* Hot tick fields (packed contiguously into first 2 cache lines for 1..4-track fast path) */
     uint8_t  state;
-    uint8_t  overwrite;
     uint8_t  plugin_kind;
     uint8_t  cb_flags;
+    uint8_t  inline_count;
     uint16_t gen;
     uint16_t prop_mask;
 
-    /* Target & timeline linkage */
     uint32_t target_id;
     uint32_t timeline_slot;
-    uint32_t track_head;
-    uint32_t track_count;
-
-    /* Per-timeline intrusive linked list (for timeline_slot > 0) */
-    uint32_t tl_next;
-
-    /* Per-target O(1) intrusive doubly-linked list */
-    uint32_t next_on_target;
-    uint32_t prev_on_target;
-
-    /* Dense active list position (root timeline only) */
-    uint32_t active_pos;
-
-    /* Timing & easing */
     uint32_t flags;
     uint32_t ease_id;
-    double   ease_p1;
-    double   ease_p2;
+    int32_t  repeat;         /* -1 = infinite, 0..N */
+    uint8_t  inline_prop[4];
+
     double   start_time;     /* start offset on parent timeline (includes delay) */
     double   duration;
-    double   repeat_delay;
     double   time_scale;
+    double   ease_p1;
+    double   ease_p2;
     double   local_time;     /* current local iteration time [0..duration] */
     double   total_time;     /* current total time [0..total_dur] */
-    double   prev_total_time;
-    int32_t  repeat;         /* -1 = infinite, 0..N */
-    uint32_t iteration;
-    double   snap_inc;
-    double   auto_rotate_offset;
-
-    /* Optional plugin payload index */
-    uint32_t plugin_idx;
 
     /* Inline 4-track hot cache (eliminates e->tracks[] pointer chasing for 1..4 props) */
-    uint8_t  inline_count;
-    uint8_t  inline_prop[4];
-    uint8_t  _inline_pad[3];
     double   inline_start[4];
     double   inline_change[4];
+
+    /* Cold lifecycle, linked-list & plugin fields */
+    uint8_t  overwrite;
+    uint8_t  _cold_pad[3];
+    uint32_t track_head;
+    uint32_t track_count;
+    uint32_t tl_next;        /* per-timeline intrusive linked list (timeline_slot > 0) */
+    uint32_t next_on_target; /* per-target O(1) intrusive doubly-linked list */
+    uint32_t prev_on_target;
+    uint32_t active_pos;     /* dense active list position (root timeline only) */
+    uint32_t iteration;
+    uint32_t plugin_idx;
+    double   repeat_delay;
+    double   prev_total_time;
+    double   snap_inc;
+    double   auto_rotate_offset;
 } gsap_tween_t;
 
 typedef struct {

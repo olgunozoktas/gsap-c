@@ -1993,13 +1993,24 @@ void gsap_timeline_kill(gsap_engine_t *e, gsap_handle_t tl_h) {
 
 void gsap_clear_frame_buffers(gsap_engine_t *e) {
     if (!e) return;
-    for (uint32_t i = 0; i < e->dirty_count; i++) {
-        uint32_t tid = e->dirty_list[i];
-        e->dirty_mask[tid] = 0;
-        e->dirty_bits[gsap_v_bitset_word(tid)] = 0;
+    uint32_t n = e->dirty_count;
+    if (n > 0u) {
+        const uint32_t *const dl = e->dirty_list;
+        uint16_t *const dm = e->dirty_mask;
+        uint32_t *const db = e->dirty_bits;
+        uint32_t last_w = 0xFFFFFFFFu;
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t tid = dl[i];
+            dm[tid] = 0u;
+            uint32_t w = tid >> 5u;
+            if (w != last_w) {
+                db[w] = 0u;
+                last_w = w;
+            }
+        }
+        e->dirty_count = 0u;
     }
-    e->dirty_count = 0;
-    e->event_count = 0;
+    e->event_count = 0u;
 }
 
 static void step_user_timelines(gsap_engine_t *e, double dt) {
@@ -2678,9 +2689,21 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
                 uint16_t dmask = 0;
                 uint8_t ic = tw->inline_count;
                 if (ic > 0u) {
-                    for (uint8_t k = 0u; k < ic; k++) {
-                        uint32_t pid = tw->inline_prop[k];
-                        chans[(size_t)pid * (size_t)stride + tid] = tw->inline_start[k] + tw->inline_change[k] * ratio;
+                    const size_t st = (size_t)stride;
+                    const size_t tsz = (size_t)tid;
+                    switch (ic) {
+                        case 4u:
+                            chans[(size_t)tw->inline_prop[3] * st + tsz] = tw->inline_start[3] + tw->inline_change[3] * ratio;
+                            /* fall through */
+                        case 3u:
+                            chans[(size_t)tw->inline_prop[2] * st + tsz] = tw->inline_start[2] + tw->inline_change[2] * ratio;
+                            /* fall through */
+                        case 2u:
+                            chans[(size_t)tw->inline_prop[1] * st + tsz] = tw->inline_start[1] + tw->inline_change[1] * ratio;
+                            /* fall through */
+                        default:
+                            chans[(size_t)tw->inline_prop[0] * st + tsz] = tw->inline_start[0] + tw->inline_change[0] * ratio;
+                            break;
                     }
                     dmask = tw->prop_mask;
                 } else {

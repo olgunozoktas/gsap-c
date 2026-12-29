@@ -67,6 +67,7 @@ export interface TweenVars {
     };
     motionPath?: number | { pathId: number; autoRotate?: boolean | number };
     morphSVG?: number;
+    id?: string;
     scrollTrigger?: string | ScrollTriggerConfig;
     onStart?: () => void;
     onUpdate?: () => void;
@@ -77,6 +78,7 @@ export interface TweenVars {
 }
 
 export interface TimelineVars {
+    id?: string;
     delay?: number;
     repeat?: number;
     repeatDelay?: number;
@@ -112,6 +114,7 @@ export interface TweenHandle {
     resume(): this;
     reverse(): this;
     restart(): this;
+    invalidate(): this;
     seek(time: number): this;
     progress(): number;
     progress(value: number): this;
@@ -134,6 +137,8 @@ export interface TimelineHandle {
     time(value: number): this;
     recent(): TweenHandle | TimelineHandle | null;
     getChildren(): (TweenHandle | TimelineHandle)[];
+    invalidate(): this;
+    shiftChildren(amount: number, adjustLabels?: boolean, ignoreBeforeTime?: number): this;
     clear(clearLabels?: boolean): this;
     tweenTo(position: number | string, vars?: TweenVars): TweenHandle;
     tweenFromTo(fromPosition: number | string, toPosition: number | string, vars?: TweenVars): TweenHandle;
@@ -314,6 +319,7 @@ export interface GsapEngine {
     evalEase(easeName: EaseSpec, progress: number): number;
     getProperty(target: unknown): (prop: string, unit?: string | boolean) => number | string | undefined;
     getProperty(target: unknown, prop: string, unit?: string | boolean): number | string | undefined;
+    getById(id: string): TweenHandle | TimelineHandle | undefined;
     getTweensOf(targets: unknown, onlyActive?: boolean): TweenHandle[];
     isTweening(target: unknown): boolean;
     delayedCall(delay: number, fn: (...args: unknown[]) => void, params?: unknown[]): TweenHandle;
@@ -366,7 +372,12 @@ export interface GsapEngine {
         wrap(min: number, max: number, value?: number): number | ((v: number) => number);
         wrapYoyo(min: number | unknown[], max?: number, value?: number): unknown;
         random(minOrArr: number | unknown[], maxOrReturnFn?: number | boolean, snapOrReturnFn?: number | boolean, returnFn?: boolean): number | unknown | (() => number | unknown);
+        shuffle<T>(arr: T[]): T[];
         pipe(...fns: Array<(v: number) => number>): (v: number) => number;
+        unitize(fn: (v: number) => number, unit?: string): (v: number | string) => string;
+        getUnit(value: string): string;
+        splitColor(color: string | number[], returnHSL?: boolean): number[] | null;
+        checkPrefix(prop: string): string;
         toArray<T = unknown>(targets: unknown, scope?: unknown): T[];
         selector(scope?: unknown): (query: string) => Element[];
         distribute(cfg?: Record<string, unknown>): (index: number, target?: unknown, list?: unknown[]) => number;

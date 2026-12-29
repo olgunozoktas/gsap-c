@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GSAP-C v2.6 Interactive Showcase Studio — Real WASM SIMD128 Engine</title>
+  <title>GSAP-C v2.7 Interactive Showcase Studio — Real WASM SIMD128 Engine</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e7c47'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='700' font-size='18' fill='white'%3EG%3C/text%3E%3C/svg%3E" />
   <style>
@@ -342,7 +342,7 @@
       <a href="../index.html" class="nav-btn">&larr; Docs</a>
       <a href="../index.html" class="brand">
         <span class="brand-mark">G</span>
-        <span>GSAP-C v2.6 Showcase Studio</span>
+        <span>GSAP-C v2.7 Showcase Studio</span>
       </a>
       <span id="engine-badge" class="pill">Booting WASM...</span>
     </div>
@@ -381,15 +381,16 @@
     <!-- STAGE 2: ANALYTICAL C/WASM SPRING PHYSICS -->
     <section class="card">
       <div class="card-head">
-        <h2>2. Analytical C/WASM Spring Physics (<code>gsap.springTo</code>)</h2>
+        <h2>2. Analytical C/WASM Spring Physics (<code>gsap.springTo</code> &amp; <code>quickTo</code>)</h2>
         <span id="spring-stat" class="stat">k=220 c=14 · Velocity Preserved</span>
       </div>
-      <div class="sub">Click rapidly anywhere inside the arena — mid-flight momentum is preserved analytically in C11/WASM!</div>
+      <div class="sub">Click anywhere or toggle <code>quickTo</code> spring hover tracking — mid-flight momentum is preserved analytically in C11/WASM!</div>
       <div class="controls">
         <button id="sp-snappy" class="ctl primary" type="button">Snappy</button>
         <button id="sp-bouncy" class="ctl" type="button">Bouncy</button>
         <button id="sp-wobbly" class="ctl" type="button">Wobbly</button>
         <button id="sp-gentle" class="ctl" type="button">Gentle</button>
+        <button id="sp-follow" class="ctl" type="button">Spring quickTo: Off</button>
       </div>
       <div id="spring-arena" class="stage spring-arena">
         <div id="spring-cross" class="spring-cross"></div>

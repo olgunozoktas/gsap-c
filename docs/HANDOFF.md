@@ -74,8 +74,24 @@ Eliminated linked-list pointer chasing into `e->tracks[]` for all 1–4 property
   - Added Test 18 in `tests/test_full_parity.mjs` (**18/18 PASS**) and **Demo 25** (`#defaults-parse-ease`: live `parseEase()` WASM curve plotter + `defaults()` scoped pills) in `docs/index.html` + `docs/app.js` (25 live demos total).
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v2.7.0 • 16B Pending Slots, Fused Dirty Clear & Compositor Fast Path (0.45% @ 240 Hz) + getById/invalidate/shiftChildren
+
+Packed all hot `gsap_tick` fields into the leading cache lines of `gsap_tween_t`, unrolled inline 1–4 track writes inside `src/gsap_core.c`, introduced a 16-byte `host_pending_slot_t` (4 slots per 64B cache line with mirrored `live` bit so `advance` & `acknowledge` never read `bindings[]`), fused engine dirty clearing directly into `gsap_host_advance`'s single dirty harvest pass, added a branchless compositor `(x, y, opacity)` triad fast path in `gsap_host_read_changes`, and shipped `vars.id` + `gsap.getById()`, `TweenHandle.invalidate()` / `TimelineHandle.invalidate()` (wired directly into `ScrollTrigger` `invalidateOnRefresh`), `TimelineHandle.shiftChildren()`, CSS-selector `killTweensOf()`, **Demo 26**, and Showcase Studio Stage 2 Spring `quickTo` pointer tracking:
+- **Native C11/C23 Core & GPUI Host Optimization (`include/gsap.h`, `src/gsap_core.c`, `src/gsap_host.c`)**:
+  - **Before (v2.2) → v2.6 → After (v2.7) (`make test-host` GCC C11 & `make test-c23` Clang C23, Linux, 0 layout, 0 steady-state allocs, 505/505 passed)**:
+    - `100 bindings (100% dense)`: P50 `0.0042` → `0.0018` → **`0.0016 ms`** (`−62%`)
+    - `1,000 bindings (10% sparse, 100 active)`: P50 `0.0050` → `0.0017` → **`0.0016 ms`** (**3.13× faster**), P95 `0.0055` → **`0.0016–0.0017 ms`**
+    - `1,000 bindings (100% dense)`: P50 `0.0444` → `0.0184` → **`0.0170 ms` (GCC) / `0.0181 ms` (Clang)** (`−62%`), Clang C23 P95 **`0.0186 ms`** (**`0.45%` of a 240 Hz frame!**)
+    - `10,000 bindings (10% sparse, 1,000 active)`: P50 `0.0475` → `0.0174` → **`0.0169 ms` (GCC) / `0.0170 ms` (Clang)** (**2.81× faster**), Clang P95 **`0.0182 ms`** (**4.15× faster**)
+    - `10,000 bindings (100% dense)`: P50 `0.6559` → `0.3375–0.3560` → **`0.3404 ms` (Clang) / `0.3422 ms` (GCC)** (**1.93× faster** than v2.2!)
+- **JS/WASM APIs, Types, Showcase Studio & Demo 26 (`js/gsap-wasm.js`, `js/scroll-trigger.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.*`)**:
+  - Added `vars.id` + `gsap.getById(id)` (tweens & timelines, auto-cleaned on `kill()`/`reset()`), `TweenHandle.invalidate()` & `TimelineHandle.invalidate()` (re-captures mutated starts & dynamic function values cleanly), `TimelineHandle.shiftChildren(amount, adjustLabels, ignoreBeforeTime)`, wired `ScrollTrigger` `invalidateOnRefresh` to invoke `animation.invalidate()`, and added CSS selector support to `killTweensOf()`.
+  - Completed `types/gsap-c.d.ts` (`id`, `getById`, `invalidate`, `shiftChildren`, `shuffle`, `unitize`, `getUnit`, `splitColor`, `checkPrefix`).
+  - Added Test 19 in `tests/test_full_parity.mjs` (**19/19 PASS**), **Demo 26** (`#id-invalidate-utils`) in `docs/index.html` + `docs/app.js` (26 live demos total), and live **Spring `quickTo`** pointer tracking toggle in Showcase Studio Stage 2.
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v2.7.0 Candidate**: Explore SIMD/AVX2/NEON auto-vectorized channel write batching in `gsap_tick` for contiguous active root tweens (pushing 10k dense under `0.25 ms` P50), plus `gsap.utils.checkPrefix()` / `gsap.utils.splitColor()` / `gsap.utils.unitize()` tests & Showcase Studio interactive stage upgrades.
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.6.0) to pick up `0.46% @ 240 Hz` (`0.0184 ms` P50 @ 1k / `0.34 ms` @ 10k dense) frames.
+- **v2.8.0 Candidate**: Explore direct native `gsap_host_read_changes` / `gsap_tick` fused SoA batch stepping or contiguous active-slot fast path for 10k dense (targeting `< 0.25 ms` P50 @ 10k dense), plus `TimelineHandle.remove()` / `TimelineHandle.removeLabel()` / `TimelineHandle.nextLabel()` / `previousLabel()` / `currentLabel()` and `gsap.utils.selector()` / `ScrollTrigger.clearScrollMemory()` parity!
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.7.0) to pick up `0.45% @ 240 Hz` (`0.0170–0.0181 ms` P50 @ 1k / `0.34 ms` @ 10k dense) frames.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.
