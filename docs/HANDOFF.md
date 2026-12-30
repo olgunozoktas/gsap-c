@@ -137,10 +137,25 @@ Reached **sub-0.4% of a 240 Hz frame (`0.0160 ms` P50 / `0.0163 ms` P95 @ 1k den
   - Added **Test 22** in `tests/test_full_parity.mjs` (**22/22 PASS**) and **Demo 29** (`#async-await-eventcallback`: live 3-step `async/await` WASM Tween -> Analytical Spring -> Return sequence + `tl.getTweensOf()`) in `docs/index.html` + `docs/app.js` (29 live demos total).
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v3.0.0 • Native GPUI Batch/Seek/Reverse + 2-Pass Backward Timeline Scrub + Label Transport, `tw.ratio`, `vars` & `quickSetter(unit)`
+
+Shipped the **v3.0.0** milestone across the C11/C23 core, Native GPUI Host, JS/WASM ergonomics, and 30-demo live documentation:
+- **C11/C23 Core & Native GPUI Host (`src/gsap_core.c`, `include/gsap_host.h`, `src/gsap_host.c`, `examples/native_gpui_harness.c`)**:
+  - **2-Pass Backward Timeline Scrub Fix (`render_timeline_children` in `src/gsap_core.c`)**: Rewinds all future child tweens (`tl_time < tw->start_time`) in Pass 1 BEFORE evaluating active/past children (`tl_time >= tw->start_time`) in Pass 2 — preventing later segments on the same target from overwriting earlier segments during backward `tl.seek()`, `tl.reverse()`, or label jumps! Also synced `tw->local_time = cur` on `gsap_tween_play` / `gsap_tween_reverse` so immediate `get_progress` calls before the next tick match the zero-write fast path.
+  - **3 Additive ABI-v1 Native GPUI Host Controls**:
+    - `gsap_host_seek_anim(host, anim, progress)`: seeks clamped `[0..1]`, immediately records the affected binding's `prop_mask` in `pending` so the next `gsap_host_read_changes()` delivers the seeked values without waiting for an `advance()` tick.
+    - `gsap_host_reverse_anim(host, anim)`: smoothly reverses in-flight animations and updates wake scheduling.
+    - `gsap_host_animate_batch(host, bindings, count, desc, stagger_ns, out_anims)`: single-call staggered batch scheduling with overflow-safe saturating `stagger_ns` arithmetic and stale-binding resilience.
+  - Added **Section O** in `examples/native_gpui_harness.c` (**562/562 PASS** across GCC C11, Clang C23, and ASan/UBSan; 0 layout invalidations, 0 steady-state allocs).
+- **JS/WASM/Types & Demo 30 (`js/gsap-wasm.js`, `js/all.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.*`)**:
+  - Added `TweenHandle.vars` & `TimelineHandle.vars`, exact WASM-evaluated `TweenHandle.ratio` getter (standard + bulk SIMD128 paths), sorted `TimelineHandle.getLabelsArray()`, label-aware `tl.seek("label")` / `tl.play("label")` / `tl.pause("label")` / `tl.reverse("label")`, and unit-suffixed `gsap.quickSetter(target, prop, unit)` (supporting DOM CSS properties, units like `"px"`/`"%"`/`"deg"`, and CSS custom properties `--*`).
+  - Added **Test 23** in `tests/test_full_parity.mjs` (**23/23 PASS**) and **Demo 30** (`#label-transport-ratio`: interactive label pills, label transport buttons, live WASM `tw.ratio` curve meter, and `quickSetter(dot, "x", "px")`) in `docs/index.html` + `docs/app.js` (30 live demos total).
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v3.0.0 Candidate**:
-  - Native C11/C23 `gsap_host.h`: Add `gsap_host_seek_anim(host, anim, progress)` + `gsap_host_reverse_anim(host, anim)` + batch `gsap_host_animate_batch` for zero-loop-overhead 1,000+ view choreography.
-  - JS/WASM: Add `TweenHandle.vars` & `TimelineHandle.vars` introspection property, `TweenHandle.ratio` getter, `TimelineHandle.getLabelsArray()` / `getNestedLabelTime()`, and `gsap.utils.toArray` / `gsap.quickSetter` unit suffix parameter (`gsap.quickSetter(el, "x", "px")`).
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v2.10.0) to pick up `0.39% @ 240 Hz` frames and per-animation `pause_anim`/`resume_anim`/`set_anim_timescale`/`get_anim_progress`.
+- **v3.1.0 Candidate**:
+  - Native C11/C23 Core/Host: Add native C timeline support to `gsap_host.h` (`gsap_host_timeline_create` / `gsap_host_timeline_add` / `gsap_host_timeline_seek` / `gsap_host_timeline_pause` / `gsap_host_timeline_resume`) OR native C spring retarget helper `gsap_host_spring_to` with instantaneous velocity preservation across bindings!
+  - JS/WASM: Add `TweenHandle.revert()` (single-tween revert matching GSAP 3.11+ `tw.revert()`), `TimelineHandle.revert()`, `gsap.timeline().addLabel()` relative chaining, and `gsap.utils.interpolate` complex object/color array parity check + Demo 31.
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v3.0.0) to pick up `0.39% @ 240 Hz` frames, `animate_batch`, `seek_anim`, `reverse_anim`, and per-animation `pause_anim`/`resume_anim`/`set_anim_timescale`/`get_anim_progress`.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

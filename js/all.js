@@ -359,22 +359,64 @@ function attachFullPlugins(gsap) {
         return updaters;
     };
 
-    // gsap.quickSetter(target, prop) — immediately syncs WASM + JS/DOM target!
-    gsap.quickSetter = (target, prop) => {
-        if (!isSafeKey(prop) || !Object.hasOwn(PROP, prop)) {
+    // gsap.quickSetter(target, prop, unit?) — immediately syncs WASM + JS/DOM target with optional unit!
+    gsap.quickSetter = (target, prop, unit = "") => {
+        const isCssVar = typeof prop === "string" && prop.startsWith("--");
+        const hasProp = typeof prop === "string" && Object.hasOwn(PROP, prop);
+        if (!isCssVar && !isSafeKey(prop)) {
             throw new Error(`Unknown or unsafe property: ${prop}`);
         }
-        const tid = gsap._ensureTarget(target);
-        const pid = PROP[prop];
-        const isObj = target && typeof target === "object" && typeof target.nodeType !== "number";
+        const isDom = !!(target && typeof target === "object" && typeof target.nodeType === "number" && target.style !== undefined);
+        if (!hasProp && !isDom && !isCssVar) {
+            throw new Error(`Unknown or unsafe property: ${prop}`);
+        }
+        const unitStr = typeof unit === "string" ? unit : "";
+        const isObj = target && typeof target === "object" && !isDom;
+        const pid = hasProp ? PROP[prop] : -1;
+        const defaultDomUnit = (prop === "x" || prop === "y" || prop === "z" || prop === "width" || prop === "height")
+            ? "px"
+            : ((prop === "rotation" || prop === "skewX" || prop === "skewY") ? "deg" : "");
+        const useWasmDom = isDom && hasProp && (unitStr === "" || unitStr === defaultDomUnit);
+        const tid = (useWasmDom || (isObj && hasProp && unitStr === "")) ? gsap._ensureTarget(target) : -1;
+
         return (val) => {
+            if (typeof val === "string") {
+                if (isDom) {
+                    if (isCssVar) target.style.setProperty(prop, val);
+                    else target.style[prop] = val;
+                    return;
+                }
+                if (isObj) {
+                    target[prop] = val;
+                    return;
+                }
+            }
             const n = +val;
             if (!Number.isFinite(n)) return;
-            gsap._ensureViews();
-            gsap._ensureTrackDirty(1);
-            gsap._w.wasm_target_set(tid, pid, n);
-            if (isObj) target[prop] = n;
-            gsap._syncDirty(true, true, true);
+            if (useWasmDom) {
+                gsap._ensureViews();
+                gsap._ensureTrackDirty(1);
+                gsap._w.wasm_target_set(tid, pid, n);
+                gsap._syncDirty(true, true, true);
+                return;
+            }
+            if (isDom) {
+                const formatted = unitStr ? `${n}${unitStr}` : String(n);
+                if (isCssVar) target.style.setProperty(prop, formatted);
+                else target.style[prop] = formatted;
+                return;
+            }
+            if (isObj) {
+                if (unitStr) {
+                    target[prop] = `${n}${unitStr}`;
+                } else {
+                    gsap._ensureViews();
+                    gsap._ensureTrackDirty(1);
+                    gsap._w.wasm_target_set(tid, pid, n);
+                    target[prop] = n;
+                    gsap._syncDirty(true, true, true);
+                }
+            }
         };
     };
 

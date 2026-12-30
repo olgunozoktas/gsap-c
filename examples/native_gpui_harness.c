@@ -783,6 +783,64 @@ static void test_adversarial_contracts(void) {
 
         gsap_host_destroy(ph);
     }
+
+    /* O. v3.0 Host APIs: gsap_host_seek_anim (immediate dirty), gsap_host_reverse_anim, gsap_host_animate_batch */
+    {
+        gsap_host_config_t cfg = gsap_host_default_config();
+        cfg.max_bindings = 16; cfg.max_anims = 32;
+        gsap_host_t *sh = NULL;
+        CHECK(gsap_host_create(&cfg, &sh) == GSAP_STATUS_OK, "v3-host: create");
+        gsap_binding_t bs[5] = {0};
+        for (uint32_t i = 0; i < 5; i++) {
+            CHECK(gsap_host_bind(sh, (gsap_view_ref_t){1000u + i, 1u, 0u}, NULL, &bs[i]) == GSAP_STATUS_OK, "v3-host: bind");
+        }
+
+        /* 1. seek_anim updates target & emits immediate dirty change without waiting for advance */
+        gsap_anim_desc_t d = make_desc_1(GSAP_PROP_X, 400.0, 400, GSAP_EASE_NONE);
+        gsap_anim_t a = 0;
+        CHECK(gsap_host_animate(sh, bs[0], &d, &a) == GSAP_STATUS_OK, "v3-host: animate");
+        CHECK(gsap_host_seek_anim(sh, a, 0.75) == GSAP_STATUS_OK, "v3-host: seek_anim(0.75)");
+        gsap_change_span_t span = {0};
+        CHECK(gsap_host_read_changes(sh, &span) == GSAP_STATUS_OK && span.count == 1u, "v3-host: seek produced immediate dirty span");
+        CHECK_NEAR(span.items[0].values[GSAP_PROP_X], 300.0, 1e-6, "v3-host: seek x == 300 immediately");
+        CHECK(gsap_host_acknowledge(sh, span.change_gen) == GSAP_STATUS_OK, "v3-host: ack seek span");
+        double prog = -1.0;
+        CHECK(gsap_host_get_anim_progress(sh, a, &prog) == GSAP_STATUS_OK && fabs(prog - 0.75) < 1e-6, "v3-host: progress == 0.75");
+
+        /* 2. reverse_anim mid-flight smoothly reverses back toward 0 */
+        CHECK(gsap_host_reverse_anim(sh, a) == GSAP_STATUS_OK, "v3-host: reverse_anim");
+        CHECK(gsap_host_get_anim_progress(sh, a, &prog) == GSAP_STATUS_OK && fabs(prog - 0.75) < 1e-6, "v3-host: progress preserved on reverse");
+        gsap_host_advance(sh, 100 * NS_PER_MS); /* 100ms backwards from 300ms -> 200ms (x=200) */
+        double vx = 0.0;
+        CHECK(gsap_host_get_prop(sh, bs[0], GSAP_PROP_X, &vx) == GSAP_STATUS_OK, "v3-host: get_prop after reverse");
+        CHECK_NEAR(vx, 200.0, 1e-6, "v3-host: reversed x == 200 at -100ms");
+        /* Invalid args / NaN rejection */
+        CHECK(gsap_host_seek_anim(sh, a, NAN) == GSAP_STATUS_INVALID_ARG, "v3-host: reject NaN seek");
+        CHECK(gsap_host_cancel(sh, a) == GSAP_STATUS_OK, "v3-host: cancel a");
+        CHECK(gsap_host_seek_anim(sh, a, 0.5) == GSAP_STATUS_STALE_HANDLE, "v3-host: stale seek rejected");
+        CHECK(gsap_host_reverse_anim(sh, a) == GSAP_STATUS_STALE_HANDLE, "v3-host: stale reverse rejected");
+
+        /* 3. animate_batch with 50ms stagger across 4 bindings (incl. 1 stale binding resilience) */
+        gsap_binding_t stale_b = bs[4];
+        CHECK(gsap_host_unbind(sh, stale_b) == GSAP_STATUS_OK, "v3-host: unbind bs[4]");
+        gsap_binding_t batch_in[4] = { bs[1], bs[2], stale_b, bs[3] };
+        gsap_anim_t batch_out[4] = {0};
+        gsap_anim_desc_t bd = make_desc_1(GSAP_PROP_Y, 100.0, 200, GSAP_EASE_NONE);
+        uint32_t started = gsap_host_animate_batch(sh, batch_in, 4u, &bd, 50 * NS_PER_MS, batch_out);
+        CHECK(started == 3u, "v3-host: animate_batch started 3 of 4 (skipped 1 stale)");
+        CHECK(batch_out[0] != GSAP_INVALID_HANDLE && batch_out[1] != GSAP_INVALID_HANDLE &&
+              batch_out[2] == GSAP_INVALID_HANDLE && batch_out[3] != GSAP_INVALID_HANDLE,
+              "v3-host: animate_batch out_anims exact");
+        /* Advance 100ms (now=200ms): bs[1] @ 100ms (y=50), bs[2] @ 50ms (y=25), bs[3] @ delay 150ms (still y=0!) */
+        gsap_host_advance(sh, 200 * NS_PER_MS);
+        double vy1 = -1.0, vy2 = -1.0, vy3 = -1.0;
+        CHECK(gsap_host_get_prop(sh, bs[1], GSAP_PROP_Y, &vy1) == GSAP_STATUS_OK && fabs(vy1 - 50.0) < 1e-6, "v3-host: batch[0] y==50");
+        CHECK(gsap_host_get_prop(sh, bs[2], GSAP_PROP_Y, &vy2) == GSAP_STATUS_OK && fabs(vy2 - 25.0) < 1e-6, "v3-host: batch[1] y==25 (50ms stagger)");
+        CHECK(gsap_host_get_prop(sh, bs[3], GSAP_PROP_Y, &vy3) == GSAP_STATUS_OK && fabs(vy3 - 0.0) < 1e-6, "v3-host: batch[3] y==0 (150ms stagger pending)");
+        CHECK(gsap_host_animate_batch(sh, NULL, 4u, &bd, 0u, NULL) == 0u, "v3-host: batch NULL rejected");
+
+        gsap_host_destroy(sh);
+    }
 }
 
 /* ============================================================================

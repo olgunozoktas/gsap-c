@@ -1277,4 +1277,83 @@ await (async () => {
     console.log("  PASS: 22. v2.10 Promise-awaitable .then() (Tween/Timeline/Spring), eventCallback(), tl.getTweensOf() & iteration()");
 })();
 
+// 23. v3.0 TweenHandle.vars/ratio, TimelineHandle.vars/getLabelsArray/label-transport & quickSetter(target, prop, unit)
+test("23. v3.0 tw.vars/ratio, tl.vars/getLabelsArray, label seek/play/pause/reverse & quickSetter(unit)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. tw.vars & tw.ratio (both standard and bulk SIMD128 paths!)
+    const obj = { x: 0 };
+    const tw = g.to(obj, { x: 200, duration: 1.0, ease: "power2.out" });
+    assert.equal(tw.vars.x, 200);
+    assert.equal(tw.vars.ease, "power2.out");
+    tw.progress(0.5);
+    // GSAP power2.out is cubic: 1 - (1 - 0.5)^3 = 0.875
+    assert.ok(Math.abs(tw.ratio - 0.875) < 1e-4, `expected power2.out ratio ~0.875, got ${tw.ratio}`);
+
+    const obj2 = { x: 0 };
+    const twBack = g.to(obj2, { x: 100, duration: 1.0, ease: "back.out(1.7)", onStart: () => {} });
+    assert.equal(twBack.vars.ease, "back.out(1.7)");
+    twBack.progress(0.7);
+    assert.ok(twBack.ratio > 1.0, `back.out(1.7) at p=0.7 should overshoot >1, got ${twBack.ratio}`);
+
+    // 2. tl.vars, tl.getLabelsArray(), and label-aware seek/play/pause/reverse
+    const ship = { x: 0 };
+    const tl = g.timeline({ paused: true, repeat: 1 });
+    assert.equal(tl.vars.paused, true);
+    assert.equal(tl.vars.repeat, 1);
+    tl.addLabel("launch", 0);
+    tl.to(ship, { x: 100, duration: 1.0, ease: "none" }, 0);
+    tl.addLabel("orbit", 1.0);
+    tl.to(ship, { x: 300, duration: 1.0, ease: "none" }, 1.0);
+    tl.addLabel("dock", 2.0);
+    tl.addLabel("mid", 0.5); // added out of chronological order
+
+    const labelsArr = tl.getLabelsArray();
+    assert.deepEqual(
+        labelsArr.map((l) => `${l.label}@${l.time}`),
+        ["launch@0", "mid@0.5", "orbit@1", "dock@2"],
+        "getLabelsArray() must be sorted chronologically"
+    );
+
+    tl.seek("orbit");
+    assert.ok(Math.abs(tl.time() - 1.0) < 1e-3);
+    assert.ok(Math.abs(ship.x - 100) < 1e-2, `seek('orbit') expected x=100, got ${ship.x}`);
+
+    tl.pause("mid");
+    assert.equal(tl.paused(), true);
+    assert.ok(Math.abs(ship.x - 50) < 1e-2, `pause('mid') expected x=50, got ${ship.x}`);
+
+    tl.play("orbit");
+    assert.equal(tl.paused(), false);
+    assert.equal(tl.reversed(), false);
+    g.tick(0.5); // t = 1.5 -> x = 200
+    assert.ok(Math.abs(ship.x - 200) < 1e-2, `play('orbit') + 0.5s expected x=200, got ${ship.x}`);
+
+    tl.reverse("dock");
+    assert.equal(tl.reversed(), true);
+    assert.equal(tl.paused(), false);
+    g.tick(0.5); // t = 1.5 -> x = 200
+    assert.ok(Math.abs(ship.x - 200) < 1e-2, `reverse('dock') + 0.5s expected x=200, got ${ship.x}`);
+
+    // 3. gsap.quickSetter(target, prop, unit) on plain JS object and mock DOM element (including CSS custom var)
+    const plain = { x: 0, rot: "" };
+    const setXNum = g.quickSetter(plain, "x");
+    setXNum(42);
+    assert.equal(plain.x, 42);
+    const setXUnit = g.quickSetter(plain, "x", "px");
+    setXUnit(125);
+    assert.equal(plain.x, "125px");
+
+    const dom = makeMockEl();
+    const setW = g.quickSetter(dom, "width", "%");
+    setW(75);
+    assert.equal(dom.style.width, "75%");
+    const setCssVar = g.quickSetter(dom, "--progress", "%");
+    setCssVar(64);
+    assert.equal(dom.style.getPropertyValue("--progress"), "64%");
+    const setDomX = g.quickSetter(dom, "x", "px");
+    setDomX(90);
+    assert.ok(String(dom.style.transform).includes("90"), `expected transform with 90px, got ${dom.style.transform}`);
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

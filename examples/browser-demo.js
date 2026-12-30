@@ -233,7 +233,7 @@ gsap.to("#prism", {
 
 document.getElementById("btn-scramble").addEventListener("click", () => {
   gsap.to(scramOut, {
-    scrambleText: { text: "GSAP-C v2.10 · 23/23 SWEEP VS GSAP 3.15.1", chars: "01ABCDEF#*", speed: 0.4 },
+    scrambleText: { text: "GSAP-C v3.0 · 23/23 SWEEP VS GSAP 3.15.1", chars: "01ABCDEF#*", speed: 0.4 },
     duration: 1.2, ease: "none",
   });
 });

@@ -348,8 +348,22 @@ class TweenHandle {
         this._yoyo = !!(meta && meta.yoyo);
         this._paused = !!(meta && meta.paused);
         this._reversed = !!(meta && meta.reversed);
+        this._easeId = meta && Number.isFinite(meta.easeId) ? (meta.easeId | 0) : 0;
+        this._easeP1 = meta && Number.isFinite(meta.easeP1) ? meta.easeP1 : 0;
+        this._easeP2 = meta && Number.isFinite(meta.easeP2) ? meta.easeP2 : 0;
+        this.vars = meta && meta.vars && typeof meta.vars === "object"
+            ? { ...meta.vars }
+            : (spec && spec.toVars && typeof spec.toVars === "object" ? { ...spec.toVars } : {});
         this._id = null;
         this._killed = false;
+    }
+    get ratio() {
+        const p = this.progress();
+        const w = this._gsap._w;
+        if (w && typeof w.wasm_ease_eval === "function") {
+            return w.wasm_ease_eval(this._easeId, p, this._easeP1, this._easeP2);
+        }
+        return p;
     }
     targets() {
         return this._targets ? this._targets.slice() : [];
@@ -627,6 +641,7 @@ class TimelineHandle {
         this._yoyo = !!(meta && meta.yoyo);
         this._paused = !!(meta && meta.paused);
         this._reversed = !!(meta && meta.reversed);
+        this.vars = meta && meta.vars && typeof meta.vars === "object" ? { ...meta.vars } : {};
         this._killed = false;
         this._id = null;
         this.labels = Object.create(null);
@@ -734,6 +749,16 @@ class TimelineHandle {
             delete this.labels[name];
         }
         return this;
+    }
+    getLabelsArray() {
+        const names = Object.keys(this.labels);
+        const arr = new Array(names.length);
+        for (let i = 0; i < names.length; i++) {
+            const label = names[i];
+            arr[i] = { label, time: this.labels[label] };
+        }
+        arr.sort((a, b) => a.time - b.time);
+        return arr;
     }
     remove(child) {
         if (typeof child === "string") return this.removeLabel(child);
@@ -1001,14 +1026,32 @@ class TimelineHandle {
         const p = this.progress();
         return p >= 0 && p < 1 - 1e-9;
     }
-    play() {
+    _resolveSeekTarget(pos) {
+        if (typeof pos === "number") return Number.isFinite(pos) ? Math.max(0, pos) : null;
+        if (typeof pos === "string") {
+            const s = pos.trim();
+            if (Object.hasOwn(this.labels, s)) return this.labels[s];
+            const res = this._resolvePosition(s);
+            return res.hasPos ? res.pos : null;
+        }
+        return null;
+    }
+    play(from) {
+        if (from !== undefined && from !== null) {
+            const t = this._resolveSeekTarget(from);
+            if (t !== null) this.seek(t);
+        }
         this._paused = false;
         this._reversed = false;
         if (this.then === null) delete this.then;
         this._gsap._w.wasm_timeline_play(this._h);
         return this;
     }
-    pause() {
+    pause(atTime) {
+        if (atTime !== undefined && atTime !== null) {
+            const t = this._resolveSeekTarget(atTime);
+            if (t !== null) this.seek(t);
+        }
         this._paused = true;
         this._gsap._w.wasm_timeline_pause(this._h);
         return this;
@@ -1022,7 +1065,11 @@ class TimelineHandle {
         }
         return this;
     }
-    reverse() {
+    reverse(from) {
+        if (from !== undefined && from !== null) {
+            const t = this._resolveSeekTarget(from);
+            if (t !== null) this.seek(t);
+        }
         this._paused = false;
         this._reversed = true;
         if (this.then === null) delete this.then;
@@ -1048,9 +1095,10 @@ class TimelineHandle {
         return this;
     }
     seek(t) {
-        if (!Number.isFinite(t)) return this;
+        const targetTime = this._resolveSeekTarget(t);
+        if (targetTime === null) return this;
         this._gsap._ensureTrackDirty(1);
-        this._gsap._w.wasm_timeline_seek(this._h, t);
+        this._gsap._w.wasm_timeline_seek(this._h, targetTime);
         this._gsap._syncDirty(true, true, true);
         this._gsap._syncJsPropDrivers();
         return this;
@@ -1806,7 +1854,11 @@ export class GsapWasm {
                                 ? this._w.wasm_last_bulk_handle()
                                 : 0;
                             const grpSpec = { targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride };
-                            const grpMeta = { duration, delay: baseDelay, repeat, repeatDelay, yoyo, paused: !!vars.paused, reversed: !!vars.reversed };
+                            const grpMeta = {
+                                duration, delay: baseDelay, repeat, repeatDelay, yoyo,
+                                paused: !!vars.paused, reversed: !!vars.reversed,
+                                easeId: ease.id, easeP1: ease.p1, easeP2: ease.p2, vars
+                            };
                             const grpHandle = new TweenHandle(this, [], list.slice(), bulkH, list.slice(), grpSpec, grpMeta);
                             if (!_skipTrack) {
                                 this._registerId(vars.id, grpHandle);
@@ -2067,7 +2119,11 @@ export class GsapWasm {
         }
 
         const twSpec = { targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride };
-        const twMeta = { duration, delay: baseDelay, repeat, repeatDelay, yoyo, paused: !!vars.paused, reversed: !!vars.reversed };
+        const twMeta = {
+            duration, delay: baseDelay, repeat, repeatDelay, yoyo,
+            paused: !!vars.paused, reversed: !!vars.reversed,
+            easeId: ease.id, easeP1: ease.p1, easeP2: ease.p2, vars
+        };
         const twHandle = new TweenHandle(this, handles, null, 0, list.slice(), twSpec, twMeta);
 
         if (!_skipTrack) {
@@ -2606,6 +2662,7 @@ export class GsapWasm {
             yoyo: !!vars.yoyo,
             paused: !!vars.paused,
             reversed: !!vars.reversed,
+            vars,
         };
         const tl = new TimelineHandle(this, h, vars.defaults || null, tlMeta);
         this._registerId(vars.id, tl);

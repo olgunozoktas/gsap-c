@@ -367,7 +367,7 @@ def gen_bulk_chart(theme_name, t):
         f'  <text x="24" y="{h-9}" font-family="{FONT}" font-size="10" fill="{t["muted"]}">'
         f'Logarithmic X-axis (1 ms – 3,500 ms). Pure uniform JS .fill() beats WASM when no easing/lifecycle engine is needed; WASM wins 2.8x on hetero &amp; 76x on 2D stagger.</text>'
     )
-    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.10 Bulk SoA 50k and 2D Grid Stagger Benchmark")
+    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v3.0 Bulk SoA 50k and 2D Grid Stagger Benchmark")
 
 
 def gen_gpui_formal_chart(theme_name, t):
@@ -375,7 +375,7 @@ def gen_gpui_formal_chart(theme_name, t):
     parts = [header_block(
         t,
         "Native C11/C23 O(active) GPUI Host — 0.39% @ 240 Hz & 8/8 Formal Gate",
-        "Zero-write yoyo 2-CL tick + fused ease cache + per-anim controls: 0.0015 ms @ 100 · 0.0160 ms @ 1k · 0.320 ms @ 10k",
+        "Zero-write yoyo 2-CL tick + fused ease cache + batch/seek/reverse/per-anim: 0.0015 ms @ 100 · 0.0160 ms @ 1k · 0.320 ms @ 10k",
         [("10% Animation Budget Window", t["track"]), ("GSAP-C P95 (0.0163 ms)", t["c_native"]), ("Formal Gate PASS", t["c_simd_hi"])],
         w,
     )]
@@ -417,8 +417,8 @@ def gen_gpui_formal_chart(theme_name, t):
         ("1–3. TLA+/TLC2 (4 specs)", "10.1M+ states · BulkCycle · 0 errors"),
         ("4. AnTT Dependent-Type", "51 declarations admitted · 0 holes"),
         ("5. AnTT Polyglot", "91 proved (34 contracts + 57 guards)"),
-        ("6. C11 + Clang C23 + ASan", "232 core + 535 host · ASan 10k 0.85 ms"),
-        ("7. Parity, Audit & Types", "698 WASM + 15 audit + 22 parity + 19 .d.ts"),
+        ("6. C11 + Clang C23 + ASan", "232 core + 562 host · ASan 10k 0.85 ms"),
+        ("7. Parity, Audit & Types", "698 WASM + 15 audit + 23 parity + 19 .d.ts"),
         ("8. Zero-Node Supply Chain", "6/6 CSP · 0 npm · 0 CDN · 0 innerHTML"),
     ]
     gy = ry + 50
@@ -432,7 +432,7 @@ def gen_gpui_formal_chart(theme_name, t):
         f'  <text x="24" y="{h-11}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">'
         f'CMake find_package(gsap_c 2.0 REQUIRED) &amp; pkg-config verified with C11/C23 · 100 bindings 0.0015 ms · 1k P95 0.0163 ms.</text>'
     )
-    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v2.10 Native C11/C23 GPUI Host Budget and 8/8 Formal Verification")
+    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v3.0 Native C11/C23 GPUI Host Budget and 8/8 Formal Verification")
 
 
 def main():

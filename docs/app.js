@@ -1712,6 +1712,81 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 30: v3.0 Label Transport (seek/play/reverse), Live WASM tw.ratio & quickSetter(unit)
+  // --------------------------------------------------------------------------
+  let d30Tl = null;
+  let d30RatioTw = null;
+  let d30SetDotX = null;
+  const d30Stat = document.getElementById("d30-stat");
+  const d30Readout = document.getElementById("d30-readout");
+  const d30RatioFill = document.getElementById("d30-ratio-fill");
+  const d30MeterDot = document.getElementById("d30-meter-dot");
+  {
+    const craft = document.getElementById("d30-craft");
+    const pillsWrap = document.getElementById("d30-labels");
+    const btnLaunch = document.getElementById("d30-play-launch");
+    const btnOrbit = document.getElementById("d30-play-orbit");
+    const btnDockRev = document.getElementById("d30-rev-dock");
+    const btnPauseMid = document.getElementById("d30-pause-mid");
+    const scrub = document.getElementById("d30-scrub");
+    if (craft && pillsWrap && d30Stat && d30Readout) {
+      d30Tl = gsap.timeline({ paused: true });
+      d30Tl.addLabel("launch", 0);
+      d30Tl.to(craft, { x: 110, rotation: 15, duration: 0.8, ease: "power2.out" }, 0);
+      d30Tl.addLabel("orbit", 0.8);
+      d30Tl.to(craft, { x: 240, rotation: 180, scale: 1.18, duration: 0.8, ease: "back.out(1.7)" }, 0.8);
+      d30Tl.addLabel("dock", 1.6);
+      d30Tl.addLabel("boost", 0.4);
+
+      const ratioDriver = { v: 0 };
+      d30RatioTw = gsap.to(ratioDriver, { v: 100, duration: 1.6, ease: "back.out(1.5)", paused: true });
+      d30SetDotX = d30MeterDot ? gsap.quickSetter(d30MeterDot, "x", "px") : null;
+
+      // Render sorted getLabelsArray() pills safely (zero innerHTML!)
+      const arr = d30Tl.getLabelsArray();
+      pillsWrap.textContent = "";
+      for (const item of arr) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn btn-sm";
+        b.textContent = `${item.label} @ ${item.time.toFixed(1)}s`;
+        b.addEventListener("click", () => {
+          d30Tl.seek(item.label).pause();
+          d30RatioTw.progress(d30Tl.progress());
+          if (d30SetDotX) d30SetDotX(Math.max(0, Math.min(194, d30RatioTw.ratio * 160)));
+          d30Stat.textContent = `tl.seek("${item.label}") -> time=${d30Tl.time().toFixed(2)}s`;
+        });
+        pillsWrap.appendChild(b);
+      }
+
+      if (btnLaunch) btnLaunch.addEventListener("click", () => {
+        d30Tl.play("launch");
+        d30Stat.textContent = 'tl.play("launch") -> playing forward from 0.0s';
+      });
+      if (btnOrbit) btnOrbit.addEventListener("click", () => {
+        d30Tl.play("orbit");
+        d30Stat.textContent = 'tl.play("orbit") -> playing forward from 0.8s';
+      });
+      if (btnDockRev) btnDockRev.addEventListener("click", () => {
+        d30Tl.reverse("dock");
+        d30Stat.textContent = 'tl.reverse("dock") -> reversing cleanly from 1.6s';
+      });
+      if (btnPauseMid) btnPauseMid.addEventListener("click", () => {
+        d30Tl.pause("boost");
+        d30Stat.textContent = 'tl.pause("boost") -> paused at 0.4s';
+      });
+      if (scrub) scrub.addEventListener("input", () => {
+        const p = parseFloat(scrub.value);
+        if (Number.isFinite(p)) {
+          d30Tl.pause().progress(p);
+          d30RatioTw.progress(p);
+          if (d30SetDotX) d30SetDotX(Math.max(0, Math.min(194, d30RatioTw.ratio * 160)));
+        }
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();
@@ -1815,6 +1890,17 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
     if (d28Master && d28Readout) {
       d28Readout.textContent =
         `isActive()=${d28Master.isActive()} · paused()=${d28Master.paused()} · reversed()=${d28Master.reversed()} · time()=${d28Master.time().toFixed(2)}s / ${d28Master.duration().toFixed(2)}s · progress()=${d28Master.progress().toFixed(2)}`;
+    }
+
+    // Demo 30 live label transport & WASM tw.ratio readout
+    if (d30Tl && d30RatioTw && d30Readout) {
+      const p30 = d30Tl.progress();
+      d30RatioTw.progress(p30);
+      const r30 = d30RatioTw.ratio;
+      if (d30RatioFill) d30RatioFill.style.width = `${Math.max(0, Math.min(100, r30 * 80)).toFixed(1)}%`;
+      if (d30SetDotX) d30SetDotX(Math.max(0, Math.min(194, r30 * 160)));
+      d30Readout.textContent =
+        `currentLabel()="${d30Tl.currentLabel() || "none"}" · time()=${d30Tl.time().toFixed(2)}s · tw.ratio(back.out)=${r30.toFixed(3)} · tw.vars.ease="${d30RatioTw.vars.ease}"`;
     }
 
     requestAnimationFrame(frame);

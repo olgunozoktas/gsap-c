@@ -1381,6 +1381,9 @@ void gsap_tween_play(gsap_engine_t *e, gsap_handle_t h) {
         tw->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
     }
     tw->total_time = cur;
+    if (tw->repeat == 0 || (cur >= 0.0 && cur < tw->duration)) {
+        tw->local_time = cur;
+    }
     tween_reanchor_start(e, tw, cur);
     apply_overwrite(e, slot, tw->target_id, tw->prop_mask, tw->overwrite);
     tw->state = GSAP_STATE_ACTIVE;
@@ -1411,6 +1414,9 @@ void gsap_tween_reverse(gsap_engine_t *e, gsap_handle_t h) {
     tw->flags |= GSAP_TW_FLAG_REVERSED;
     tw->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
     tw->total_time = cur;
+    if (tw->repeat == 0 || (cur >= 0.0 && cur < tw->duration)) {
+        tw->local_time = cur;
+    }
     tween_reanchor_start(e, tw, cur);
     apply_overwrite(e, slot, tw->target_id, tw->prop_mask, tw->overwrite);
     tw->state = GSAP_STATE_ACTIVE;
@@ -1753,11 +1759,26 @@ static void render_timeline_children(gsap_engine_t *e, uint32_t tl_slot, double 
     if (tl_slot == 0u || tl_slot >= e->max_timelines || depth >= e->max_timelines) return;
     gsap_timeline_t *tl = &e->timelines[tl_slot];
 
-    /* 1. Render all child tweens owned by this timeline */
+    /* 1a. Pass 1: Rewind any future child tweens (tl_time < start_time) FIRST so their
+     *     reset to start_val never overwrites an earlier active tween on the same target! */
     uint32_t cur = tl->first_tween;
     while (cur != GSAP_NO_SLOT) {
-        uint32_t next = e->tweens[cur].tl_next;
-        eval_timeline_child_tween(e, cur, &e->tweens[cur], tl_time);
+        gsap_tween_t *tw = &e->tweens[cur];
+        uint32_t next = tw->tl_next;
+        if (tw->state != GSAP_STATE_FREE && tl_time < tw->start_time) {
+            eval_timeline_child_tween(e, cur, tw, tl_time);
+        }
+        cur = next;
+    }
+
+    /* 1b. Pass 2: Evaluate all active & completed child tweens (tl_time >= start_time) */
+    cur = tl->first_tween;
+    while (cur != GSAP_NO_SLOT) {
+        gsap_tween_t *tw = &e->tweens[cur];
+        uint32_t next = tw->tl_next;
+        if (tw->state != GSAP_STATE_FREE && tl_time >= tw->start_time) {
+            eval_timeline_child_tween(e, cur, tw, tl_time);
+        }
         cur = next;
     }
 

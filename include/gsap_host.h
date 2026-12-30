@@ -205,10 +205,21 @@ gsap_status_t gsap_host_retarget(
     gsap_anim_t *out_anim
 );
 
+uint32_t gsap_host_animate_batch(
+    gsap_host_t *host,
+    const gsap_binding_t *bindings,
+    uint32_t count,
+    const gsap_anim_desc_t *desc,
+    uint64_t stagger_ns,
+    gsap_anim_t *out_anims /* nullable */
+);
+
 gsap_status_t gsap_host_cancel(gsap_host_t *host, gsap_anim_t anim);
 gsap_status_t gsap_host_cancel_binding(gsap_host_t *host, gsap_binding_t binding, uint16_t prop_mask);
 gsap_status_t gsap_host_pause_anim(gsap_host_t *host, gsap_anim_t anim);
 gsap_status_t gsap_host_resume_anim(gsap_host_t *host, gsap_anim_t anim);
+gsap_status_t gsap_host_reverse_anim(gsap_host_t *host, gsap_anim_t anim);
+gsap_status_t gsap_host_seek_anim(gsap_host_t *host, gsap_anim_t anim, double progress);
 gsap_status_t gsap_host_set_anim_timescale(gsap_host_t *host, gsap_anim_t anim, double time_scale);
 gsap_status_t gsap_host_get_anim_progress(const gsap_host_t *host, gsap_anim_t anim, double *out_progress);
 

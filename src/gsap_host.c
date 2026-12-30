@@ -724,6 +724,32 @@ gsap_status_t gsap_host_retarget(
     return schedule_anim(host, binding, desc, GSAP_OVERWRITE_AUTO, out_anim);
 }
 
+uint32_t gsap_host_animate_batch(
+    gsap_host_t *host,
+    const gsap_binding_t *bindings,
+    uint32_t count,
+    const gsap_anim_desc_t *desc,
+    uint64_t stagger_ns,
+    gsap_anim_t *out_anims
+) {
+    if (!host || !bindings || !desc || count == 0u) return 0u;
+    uint32_t started = 0u;
+    for (uint32_t i = 0; i < count; i++) {
+        gsap_anim_desc_t item_desc = *desc;
+        if (stagger_ns > 0u && i > 0u) {
+            uint64_t off = ((uint64_t)i <= (UINT64_MAX / stagger_ns))
+                ? ((uint64_t)i * stagger_ns)
+                : UINT64_MAX;
+            item_desc.delay_ns = sat_add_u64(desc->delay_ns, off);
+        }
+        gsap_anim_t h = GSAP_INVALID_HANDLE;
+        gsap_status_t st = schedule_anim(host, bindings[i], &item_desc, item_desc.overwrite, &h);
+        if (out_anims) out_anims[i] = (st == GSAP_STATUS_OK) ? h : GSAP_INVALID_HANDLE;
+        if (st == GSAP_STATUS_OK) started++;
+    }
+    return started;
+}
+
 gsap_status_t gsap_host_cancel(gsap_host_t *host, gsap_anim_t anim) {
     if (!host || anim == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
     if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
@@ -757,6 +783,40 @@ gsap_status_t gsap_host_resume_anim(gsap_host_t *host, gsap_anim_t anim) {
     if (!host || anim == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
     if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
     gsap_tween_resume(host->engine, anim);
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_reverse_anim(gsap_host_t *host, gsap_anim_t anim) {
+    if (!host || anim == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
+    uint32_t slot = gsap_v_handle_slot(anim);
+    gsap_tween_reverse(host->engine, anim);
+    if (slot < host->max_anims && host->anim_meta[slot].tween_h == anim) {
+        clear_anim_delayed(host, slot);
+    }
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_seek_anim(gsap_host_t *host, gsap_anim_t anim, double progress) {
+    if (!host || anim == GSAP_INVALID_HANDLE || !gsap_is_finite(progress)) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;
+    uint32_t slot = gsap_v_handle_slot(anim);
+    double p = gsap_clamp01(progress);
+    gsap_tween_progress(host->engine, anim, p);
+    const gsap_tween_t *tw = &host->engine->tweens[slot];
+    if (tw->target_id < host->cfg.max_bindings && tw->prop_mask != 0u) {
+        record_pending_dirty(host, tw->target_id, tw->prop_mask);
+    }
+    if (host->engine->dirty_count > 0u) {
+        gsap_clear_frame_buffers(host->engine);
+    }
+    if (slot < host->max_anims && host->anim_meta[slot].tween_h == anim) {
+        clear_anim_delayed(host, slot);
+    }
     maybe_notify_wake(host);
     return GSAP_STATUS_OK;
 }

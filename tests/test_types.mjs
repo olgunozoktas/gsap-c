@@ -71,7 +71,7 @@ if (pkg.files.includes("js/") || pkg.files.includes("js/inspector.js")) {
     console.error("Dev-only js/inspector.js must be excluded from package.json files!");
     ok = false;
 }
-if (!/^2\.\d+\.\d+$/.test(pkg.version) || pkg.types !== "./types/gsap-c.d.ts") {
+if (!/^[23]\.\d+\.\d+$/.test(pkg.version) || pkg.types !== "./types/gsap-c.d.ts") {
     console.error("package.json version/types mismatch!");
     ok = false;
 }

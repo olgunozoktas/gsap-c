@@ -107,6 +107,8 @@ export interface TickOptions {
 }
 
 export interface TweenHandle {
+    readonly vars: TweenVars;
+    readonly ratio: number;
     targets(): unknown[];
     duration(): number;
     totalDuration(): number;
@@ -151,6 +153,7 @@ export interface TweenHandle {
 }
 
 export interface TimelineHandle {
+    readonly vars: TimelineVars;
     readonly labels: Record<string, number>;
     to(targets: unknown, vars: TweenVars, position?: number | string): this;
     from(targets: unknown, vars: TweenVars, position?: number | string): this;
@@ -158,6 +161,7 @@ export interface TimelineHandle {
     set(targets: unknown, vars: TweenVars, position?: number | string): this;
     addLabel(name: string, position?: number | string): this;
     removeLabel(name: string): this;
+    getLabelsArray(): { label: string; time: number }[];
     remove(child: TimelineHandle | TweenHandle | string): this;
     currentLabel(): string | undefined;
     currentLabel(value: string): this;
@@ -180,16 +184,16 @@ export interface TimelineHandle {
     tweenTo(position: number | string, vars?: TweenVars): TweenHandle;
     tweenFromTo(fromPosition: number | string, toPosition: number | string, vars?: TweenVars): TweenHandle;
     isActive(): boolean;
-    pause(): this;
-    play(): this;
+    pause(atTime?: number | string): this;
+    play(from?: number | string): this;
     resume(): this;
-    reverse(): this;
+    reverse(from?: number | string): this;
     paused(): boolean;
     paused(value: boolean): this;
     reversed(): boolean;
     reversed(value: boolean): this;
     restart(): this;
-    seek(time: number): this;
+    seek(time: number | string): this;
     progress(): number;
     progress(value: number): this;
     totalProgress(): number;
@@ -384,7 +388,7 @@ export interface GsapEngine {
     delayedCall(delay: number, fn: (...args: unknown[]) => void, params?: unknown[]): TweenHandle;
     killTweensOf(targets: unknown, propName?: string): void;
     quickTo(target: unknown, prop: string, vars?: TweenVars & SpringOptions & { spring?: boolean }): ((value: number) => TweenHandle | SpringHandle) & { tween?: TweenHandle | SpringHandle | null };
-    quickSetter(target: unknown, prop: string): (value: number) => void;
+    quickSetter(target: unknown, prop: string, unit?: string): (value: number | string) => void;
     createTargetGroup(count: number): TargetGroup;
     registerDOMGroup(elements: ArrayLike<Element>): TargetGroup;
     registerEase(name: string, svgPath: string): number;
