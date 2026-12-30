@@ -2760,4 +2760,258 @@ test("38. v3.8 Zero-Knowledge Audit #13 hardening (J-1..J-8: O(n) ReDoS-free spl
     }
 });
 
+test("39. v3.9 ScrollTrigger fastScrollEnd + preventOverlaps (forward/backward/named groups) & gsap.quickSetter(target, 'css') multi-property object mode", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. fastScrollEnd: slow leave keeps tween playing; fast leave (> threshold px/s) forces progress(1)
+    const objSlow = { x: 0 };
+    const objFast = { x: 0 };
+    const twSlow = g.to(objSlow, { x: 100, duration: 2.0, ease: "none" });
+    const twFast = g.to(objFast, { x: 100, duration: 2.0, ease: "none" });
+    g.scrollTrigger.create({
+        start: 100,
+        end: 300,
+        animation: twSlow,
+        toggleActions: "play none none reverse",
+        fastScrollEnd: 2000,
+    });
+    g.scrollTrigger.create({
+        start: 100,
+        end: 300,
+        animation: twFast,
+        toggleActions: "play none none reverse",
+        fastScrollEnd: 2000,
+    });
+
+    // Establish baseline at y=0, enter both at y=150 slowly (velocity = 150 / 0.2 = 750 px/s)
+    g.scrollTrigger.update(0, 0.1);
+    g.scrollTrigger.update(150, 0.2);
+    g.tick(0.2); // 10% progress (x ~ 10)
+    assert.ok(objFast.x > 5 && objFast.x < 30, `mid-flight before leave (x=${objFast.x})`);
+
+    // Slow leave past end=300: delta = 200px in 1.0s -> 200 px/s < 2000 -> must NOT snap!
+    g.scrollTrigger.update(350, 1.0);
+    assert.ok(objSlow.x < 50, `slow leave did NOT snap objSlow (${objSlow.x})`);
+
+    // Reset back to y=150, then fast leave past end=300: delta = 500px in 0.1s -> 5000 px/s >= 2000 -> forces progress(1)!
+    g.scrollTrigger.update(150, 1.0);
+    g.scrollTrigger.update(650, 0.1);
+    assert.ok(Math.abs(objFast.x - 100) < 1e-3, `fastScrollEnd forced objFast.x=100, got ${objFast.x}`);
+    assert.equal(twFast.progress(), 1, "fastScrollEnd forced twFast.progress() == 1");
+
+    // Fast reverse leave past start=100: delta = -650px in 0.1s -> 6500 px/s -> forces progress(0)!
+    g.scrollTrigger.update(0, 0.1);
+    assert.ok(Math.abs(objFast.x - 0) < 1e-3, `fastScrollEnd backward forced objFast.x=0, got ${objFast.x}`);
+    assert.equal(twFast.progress(), 0, "fastScrollEnd backward forced twFast.progress() == 0");
+    g.scrollTrigger.killAll();
+
+    // 2. preventOverlaps: named group "cards" forces earlier trigger A to progress(1) when B enters,
+    //    while unrelated group "other" stays mid-flight!
+    const cardA = { x: 0 }, cardB = { x: 0 }, cardOther = { x: 0 };
+    const twA = g.to(cardA, { x: 100, duration: 2.0, ease: "none" });
+    const twB = g.to(cardB, { x: 100, duration: 2.0, ease: "none" });
+    const twOther = g.to(cardOther, { x: 100, duration: 2.0, ease: "none" });
+
+    g.scrollTrigger.create({ start: 100, end: 250, animation: twA, toggleActions: "play none none reverse", preventOverlaps: "cards" });
+    g.scrollTrigger.create({ start: 300, end: 450, animation: twB, toggleActions: "play none none reverse", preventOverlaps: "cards" });
+    g.scrollTrigger.create({ start: 100, end: 250, animation: twOther, toggleActions: "play none none reverse", preventOverlaps: "other" });
+
+    g.scrollTrigger.update(0, 0.1);
+    g.scrollTrigger.update(150, 0.2); // enters A & Other
+    g.tick(0.2); // 10% into both A & Other
+    assert.ok(cardA.x < 30 && cardOther.x < 30, "A and Other both mid-flight");
+
+    g.scrollTrigger.update(350, 0.5); // enters B (slow velocity = 400 px/s, no fastScrollEnd)
+    assert.ok(Math.abs(cardA.x - 100) < 1e-3, `preventOverlaps forced same-group cardA to 100, got ${cardA.x}`);
+    assert.equal(twA.progress(), 1, "preventOverlaps forced twA.progress() == 1");
+    assert.ok(cardOther.x < 30, `preventOverlaps did NOT touch different group cardOther (${cardOther.x})`);
+
+    // Scroll backward from 500 -> 150 (enters A back): forces later same-group B back to progress(0)!
+    g.tick(0.2); // advance B slightly
+    assert.ok(cardB.x > 0, "cardB advanced before backward scroll");
+    g.scrollTrigger.update(150, 0.5); // enterBack on A -> forces later B to 0!
+    assert.ok(Math.abs(cardB.x - 0) < 1e-3, `preventOverlaps backward forced later cardB to 0, got ${cardB.x}`);
+    g.scrollTrigger.killAll();
+
+    // 3. gsap.quickSetter(target, "css") multi-property object mode (DOM + plain object + XSS/proto hardened)
+    const setProps = new Map();
+    const domEl = {
+        nodeType: 1,
+        style: {
+            transform: "",
+            opacity: "",
+            borderRadius: "",
+            backgroundColor: "",
+            setProperty(k, v) { setProps.set(k, v); },
+        },
+    };
+    const setCss = g.quickSetter(domEl, "css");
+    setCss({
+        x: 42,
+        y: 18,
+        scale: 1.25,
+        opacity: 0.75,
+        borderRadius: 16,
+        backgroundColor: "#0e7c47",
+        "--glow": "24px",
+        color: "expression(alert(1))", // unsafe CSS sink must be blocked!
+    });
+    assert.ok(domEl.style.transform.includes("translate3d(42px,18px,0px)") || domEl.style.transform.includes("translate3d(42px, 18px"),
+        `quickSetter('css') applied transform: ${domEl.style.transform}`);
+    assert.ok(domEl.style.transform.includes("scale(1.25"), `quickSetter('css') applied scale: ${domEl.style.transform}`);
+    assert.equal(domEl.style.opacity, "0.75", "quickSetter('css') applied opacity");
+    assert.equal(domEl.style.borderRadius, "16px", "quickSetter('css') auto-px borderRadius");
+    assert.equal(domEl.style.backgroundColor, "#0e7c47", "quickSetter('css') applied backgroundColor");
+    assert.equal(setProps.get("--glow"), "24px", "quickSetter('css') applied CSS custom property --glow");
+    assert.equal(domEl.style.color, undefined, "quickSetter('css') blocked unsafe expression() sink");
+
+    const jsObj = { x: 0, y: 0, opacity: 1 };
+    const setObjCss = g.quickSetter(jsObj, "css");
+    setObjCss({ x: 88, y: -12, opacity: 0.4, custom: "ok" });
+    assert.equal(jsObj.x, 88);
+    assert.equal(jsObj.y, -12);
+    assert.equal(jsObj.opacity, 0.4);
+    assert.equal(jsObj.custom, "ok");
+
+    // Invalid selector / null target safe no-op
+    assert.doesNotThrow(() => g.quickSetter("[invalid", "css")({ x: 10 }));
+    assert.doesNotThrow(() => g.quickSetter(null, "css")({ x: 10 }));
+});
+
+test("40. v3.9 Zero-Knowledge Audit #14 regressions (J-1..J-5, D-1: toggleActions fastScrollEnd/preventOverlaps, Symbol group, post-pass ordering, velocity reset, quickSetter hardening & parity)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // J-1: fastScrollEnd respects toggleActions!
+    // (a) "play none none none": fast reverse leave must NOT wipe completed progress back to 0
+    const playOnce = { x: 0 };
+    const twOnce = g.to(playOnce, { x: 100, duration: 1.0, ease: "none" });
+    g.scrollTrigger.create({ start: 100, end: 250, animation: twOnce, toggleActions: "play none none none", fastScrollEnd: 1000 });
+    g.scrollTrigger.update(0, 0.1);
+    g.scrollTrigger.update(150, 0.5);
+    g.tick(1.0); // finished at 100
+    assert.equal(twOnce.progress(), 1);
+    g.scrollTrigger.update(0, 0.05); // fast backward leave (-3000 px/s)
+    assert.equal(twOnce.progress(), 1, "J-1: fastScrollEnd does NOT wipe 'play none none none' on fast leaveBack");
+
+    // (b) "play reverse none none": fast forward leave must force 0 (matching reverse), NOT 1!
+    const playRev = { x: 0 };
+    const twRev = g.to(playRev, { x: 100, duration: 1.0, ease: "none" });
+    g.scrollTrigger.create({ start: 100, end: 250, animation: twRev, toggleActions: "play reverse none none", fastScrollEnd: 1000 });
+    g.scrollTrigger.update(0, 0.1);
+    g.scrollTrigger.update(150, 0.5);
+    g.tick(0.5); // mid-flight at 50
+    g.scrollTrigger.update(600, 0.1); // fast forward leave (4500 px/s)
+    assert.equal(twRev.progress(), 0, "J-1: fastScrollEnd respects onLeave='reverse' -> snaps to 0");
+    g.scrollTrigger.killAll();
+
+    // J-2: preventOverlaps Symbol isolation, scroller/axis scoping, reverse registration order, & play-once backward preservation
+    const symA = { x: 0 }, litB = { x: 0 };
+    const twSymA = g.to(symA, { x: 100, duration: 2.0, ease: "none" });
+    const twLitB = g.to(litB, { x: 100, duration: 2.0, ease: "none" });
+    g.scrollTrigger.create({ start: 100, end: 200, animation: twSymA, preventOverlaps: true });
+    g.scrollTrigger.create({ start: 250, end: 350, animation: twLitB, preventOverlaps: "__default__" });
+    g.scrollTrigger.update(0, 0.1);
+    g.scrollTrigger.update(150, 0.5);
+    g.tick(0.2);
+    g.scrollTrigger.update(300, 0.5);
+    assert.ok(symA.x < 50, `J-2: preventOverlaps:true Symbol does NOT collide with '__default__' (${symA.x})`);
+    g.scrollTrigger.killAll();
+
+    // J-2: Reverse creation order (B created BEFORE A) + play-once backward preservation
+    const revA = { x: 0 }, revB = { x: 0 };
+    const twRevA = g.to(revA, { x: 100, duration: 2.0, ease: "none" });
+    const twRevB = g.to(revB, { x: 100, duration: 2.0, ease: "none" });
+    g.scrollTrigger.create({ start: 300, end: 450, animation: twRevB, toggleActions: "play none none none", preventOverlaps: "revGrp" });
+    g.scrollTrigger.create({ start: 100, end: 250, animation: twRevA, toggleActions: "play none none reverse", preventOverlaps: "revGrp" });
+    g.scrollTrigger.update(0, 0.1);
+    g.scrollTrigger.update(150, 0.5);
+    g.tick(0.2);
+    g.scrollTrigger.update(350, 0.5); // enters B (registered earlier) while leaving A (registered later)
+    assert.equal(twRevA.progress(), 1, "J-2: post-pass preventOverlaps snaps earlier A even when B was created first");
+    g.tick(2.0); // B finishes at 1.0 with "play none none none"
+    assert.equal(twRevB.progress(), 1);
+    g.scrollTrigger.update(150, 0.5); // backward into A -> B has leaveBack='none' & already finished -> must stay 1!
+    assert.equal(twRevB.progress(), 1, "J-2: backward preventOverlaps does NOT wipe completed 'play none none none' trigger");
+    g.scrollTrigger.killAll();
+
+    // J-3: stepDt <= 1e-6 (e.g. refresh()) resets getVelocity() to 0
+    const stVel = g.scrollTrigger.create({ start: 100, end: 300 });
+    g.scrollTrigger.update(0, 0.1);
+    g.scrollTrigger.update(500, 0.1); // 5000 px/s
+    assert.ok(Math.abs(stVel.getVelocity()) > 1000, "velocity recorded before refresh");
+    g.scrollTrigger.refresh();
+    assert.equal(stVel.getVelocity(), 0, "J-3: refresh() resets stale velocity to 0");
+    g.scrollTrigger.killAll();
+
+    // D-1: Custom-scroller-only trigger must NOT attach global window scroll listener
+    const prevWin = globalThis.window;
+    let winScrollAdds = 0;
+    globalThis.window = {
+        scrollY: 0,
+        innerHeight: 800,
+        innerWidth: 1200,
+        addEventListener(ev) { if (ev === "scroll") winScrollAdds++; },
+        removeEventListener() {},
+    };
+    try {
+        const gIso = createGsapSync({ maxTargets: 16, maxTweens: 16, maxTimelines: 4 });
+        const customScroller = { scrollTop: 0, clientHeight: 400, addEventListener() {}, removeEventListener() {} };
+        gIso.scrollTrigger.create({ scroller: customScroller, start: 50, end: 200 });
+        assert.equal(winScrollAdds, 0, "D-1: custom-scroller-only ScrollTrigger does NOT attach window scroll listener");
+        gIso.scrollTrigger.killAll();
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+    }
+
+    // J-4 & J-5: quickSetter("css") security hardening (cssText/behavior/MozBinding/toString bypass/vbscript/data:text/html)
+    //            + Array/NodeList targets, xPercent/yPercent, string transform units, & NaN/Infinity guards!
+    const makeMockDom = () => {
+        const vars = new Map();
+        return {
+            nodeType: 1,
+            style: {
+                transform: "",
+                opacity: "",
+                borderRadius: "",
+                setProperty(k, v) { vars.set(k, v); },
+            },
+            _vars: vars,
+        };
+    };
+    const d1 = makeMockDom();
+    const d2 = makeMockDom();
+    const setBoth = g.quickSetter([d1, d2], "css");
+    setBoth({
+        x: "50px",
+        y: "25%",
+        rotation: "45deg",
+        scale: "1.5",
+        xPercent: -10,
+        opacity: NaN,
+        borderRadius: Infinity,
+        cssText: "color:red",
+        behavior: "url(xss.htc)",
+        MozBinding: "url(xss.xml)",
+        color: { toString() { return "expression(alert(1))"; } },
+        backgroundImage: "vbscript:msgbox(1)",
+        background: "data:text/html,<script>alert(1)</script>",
+    });
+    for (const d of [d1, d2]) {
+        assert.ok(d.style.transform.includes("translate3d(50px"), `J-5: string x:'50px' applied (${d.style.transform})`);
+        assert.ok(d.style.transform.includes("translate(-10%, 25%)") || d.style.transform.includes("translate(-10%,25%)"),
+            `J-5: xPercent + y:'25%' applied (${d.style.transform})`);
+        assert.ok(d.style.transform.includes("rotate(45deg)"), `J-5: string rotation:'45deg' applied (${d.style.transform})`);
+        assert.ok(d.style.transform.includes("scale(1.5"), `J-5: string scale:'1.5' applied (${d.style.transform})`);
+        assert.equal(d.style.opacity, "", "J-5: NaN opacity ignored");
+        assert.equal(d.style.borderRadius, "", "J-5: Infinity borderRadius ignored");
+        assert.equal(d.style.cssText, undefined, "J-4: cssText blocked");
+        assert.equal(d.style.behavior, undefined, "J-4: behavior blocked");
+        assert.equal(d.style.MozBinding, undefined, "J-4: MozBinding blocked");
+        assert.equal(d.style.color, undefined, "J-4: toString() expression() bypass blocked");
+        assert.equal(d.style.backgroundImage, undefined, "J-4: vbscript: blocked");
+        assert.equal(d.style.background, undefined, "J-4: data:text/html blocked");
+    }
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

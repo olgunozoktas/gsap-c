@@ -2478,6 +2478,186 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 39: FASTSCROLLEND, PREVENTOVERLAPS & QUICKSETTER("CSS") (v3.9)
+  // --------------------------------------------------------------------------
+  {
+    const barA = document.getElementById("d39-bar-a");
+    const barB = document.getElementById("d39-bar-b");
+    const pad39 = document.getElementById("d39-pad");
+    const card39 = document.getElementById("d39-css-card");
+    const stat39 = document.getElementById("d39-stat");
+    const readout39 = document.getElementById("d39-readout");
+    const bA = document.getElementById("d39-enter-a");
+    const bB = document.getElementById("d39-enter-b");
+    const bFast = document.getElementById("d39-fast-leave");
+    const bCss = document.getElementById("d39-css-burst");
+    const bReset = document.getElementById("d39-reset");
+
+    if (barA && barB && card39 && stat39 && readout39) {
+      createFullGsap(wasmMod, { maxTargets: 16, maxTweens: 32, maxTimelines: 8 }).then((d39Gsap) => {
+        const d39Scroller = {
+          scrollTop: 0,
+          scrollLeft: 0,
+          clientHeight: 400,
+          clientWidth: 400,
+          scrollHeight: 1600,
+          addEventListener() {},
+          removeEventListener() {},
+          getBoundingClientRect: () => ({ top: 0, bottom: 400, left: 0, right: 400, width: 400, height: 400 }),
+        };
+        const laneA = { p: 0 };
+        const laneB = { p: 0 };
+        let cssCalls39 = 0;
+        const updateReadout39 = () => {
+          readout39.textContent =
+            `laneA=${Math.round(laneA.p * 100)}% · laneB=${Math.round(laneB.p * 100)}% · quickSetterCalls=${cssCalls39}`;
+        };
+        const syncBars39 = (note) => {
+          barA.style.width = `${Math.round(laneA.p * 100)}%`;
+          barB.style.width = `${Math.round(laneB.p * 100)}%`;
+          updateReadout39();
+          if (note) stat39.textContent = note;
+        };
+        const twA39 = d39Gsap.to(laneA, { p: 1, duration: 2.0, ease: "none", onUpdate: () => syncBars39() });
+        const twB39 = d39Gsap.to(laneB, { p: 1, duration: 2.0, ease: "none", onUpdate: () => syncBars39() });
+
+        const stA39 = d39Gsap.scrollTrigger.create({
+          scroller: d39Scroller,
+          start: 100,
+          end: 260,
+          animation: twA39,
+          toggleActions: "play none none reverse",
+          preventOverlaps: "d39",
+          fastScrollEnd: 2000,
+        });
+        const stB39 = d39Gsap.scrollTrigger.create({
+          scroller: d39Scroller,
+          start: 300,
+          end: 460,
+          animation: twB39,
+          toggleActions: "play none none reverse",
+          preventOverlaps: "d39",
+          fastScrollEnd: 2000,
+        });
+        const stepScroll39 = (y, dt) => {
+          d39Scroller.scrollTop = y;
+          d39Gsap.scrollTrigger.update(undefined, dt);
+        };
+        stepScroll39(0, 0.1);
+
+        const setCard39 = gsap.quickSetter(card39, "css");
+        let cssStep39 = 0;
+        const applyCssBurst39 = (idx) => {
+          cssCalls39++;
+          const presets = [
+            { x: 24, y: -4, rotation: 5, scale: 1.07, opacity: 0.94, borderRadius: 22, backgroundColor: "#0891b2", "--glow": "20px" },
+            { x: -24, y: 4, rotation: -5, scale: 1.05, opacity: 0.96, borderRadius: 14, backgroundColor: "#f59e0b", "--glow": "12px" },
+            { x: 0, y: 0, rotation: 0, scale: 1, opacity: 1, borderRadius: 10, backgroundColor: "#0e7c47", "--glow": "0px" },
+          ];
+          setCard39(presets[idx % presets.length]);
+          updateReadout39();
+          stat39.textContent = `quickSetter(el, "css") batched 8 props in 1 call (#${cssCalls39})`;
+        };
+
+        if (bA) {
+          bA.addEventListener("click", () => {
+            const wasBeyondA = d39Scroller.scrollTop > 260;
+            stepScroll39(150, 0.25);
+            d39Gsap.tick(0.35);
+            const pctA = Math.round(laneA.p * 100);
+            syncBars39(
+              wasBeyondA
+                ? `Entered Lane A backward (${pctA}%) — preventOverlaps("d39") snapped Lane B to 0%`
+                : `Entered Lane A (mid-flight at ${pctA}%)`
+            );
+          });
+        }
+        if (bB) {
+          bB.addEventListener("click", () => {
+            const prevA = laneA.p;
+            stepScroll39(350, 0.25);
+            d39Gsap.tick(0.35);
+            syncBars39(
+              prevA < 1
+                ? 'Entered Lane B — preventOverlaps("d39") snapped Lane A to 100%!'
+                : `Entered Lane B (Lane A already at 100%, Lane B at ${Math.round(laneB.p * 100)}%)`
+            );
+          });
+        }
+        if (bFast) {
+          bFast.addEventListener("click", () => {
+            const prevY = d39Scroller.scrollTop;
+            const targetY = 900;
+            const dt = 0.1;
+            const vel = Math.round(Math.abs((targetY - prevY) / dt));
+            stepScroll39(targetY, dt);
+            const snapped = vel >= 2000;
+            syncBars39(
+              snapped
+                ? `Fast flick (${vel} px/s >= 2000) — fastScrollEnd snapped Lane B to ${Math.round(laneB.p * 100)}%!`
+                : `Scrolled to y=${targetY} (${vel} px/s < 2000 threshold, no fast snap)`
+            );
+            void stA39;
+            void stB39;
+          });
+        }
+        if (bCss) {
+          bCss.addEventListener("click", () => {
+            applyCssBurst39(cssStep39++);
+          });
+        }
+        if (pad39) {
+          let padRect39 = null;
+          let padRaf39 = 0;
+          let pendingPt39 = null;
+          pad39.addEventListener("pointerenter", () => {
+            padRect39 = pad39.getBoundingClientRect();
+          }, { passive: true });
+          pad39.addEventListener("pointerleave", () => {
+            padRect39 = null;
+          }, { passive: true });
+          pad39.addEventListener("pointermove", (e) => {
+            pendingPt39 = { x: e.clientX, y: e.clientY };
+            if (padRaf39) return;
+            padRaf39 = requestAnimationFrame(() => {
+              padRaf39 = 0;
+              if (!pendingPt39) return;
+              const r = padRect39 || pad39.getBoundingClientRect();
+              const nx = ((pendingPt39.x - r.left) / Math.max(1, r.width) - 0.5) * 2;
+              const ny = ((pendingPt39.y - r.top) / Math.max(1, r.height) - 0.5) * 2;
+              cssCalls39++;
+              setCard39({
+                x: +(nx * 28).toFixed(1),
+                y: +(ny * 10).toFixed(1),
+                rotation: +(nx * 6).toFixed(1),
+                scale: 1.04,
+                borderRadius: Math.round(14 + Math.abs(nx) * 10),
+              });
+              updateReadout39();
+            });
+          }, { passive: true });
+        }
+        if (bReset) {
+          bReset.addEventListener("click", () => {
+            stepScroll39(0, 0.1);
+            twA39.progress(0).pause();
+            twB39.progress(0).pause();
+            laneA.p = 0;
+            laneB.p = 0;
+            cssStep39 = 0;
+            cssCalls39 = 0;
+            setCard39({ x: 0, y: 0, rotation: 0, scale: 1, opacity: 1, borderRadius: 10, backgroundColor: "#0e7c47", "--glow": "0px" });
+            syncBars39("Reset both lanes & quickSetter target");
+          });
+        }
+        syncBars39();
+      }).catch(() => {
+        stat39.textContent = "Demo 39 initialization failed";
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

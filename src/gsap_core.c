@@ -2123,6 +2123,27 @@ void gsap_timeline_set_delay(gsap_engine_t *e, gsap_handle_t tl_h, double delay)
     }
 }
 
+static void clamp_timeline_raw_time(gsap_engine_t *e, uint32_t slot, uint32_t depth) {
+    if (!e || slot == 0u || slot >= e->max_timelines || depth >= e->max_timelines) return;
+    gsap_timeline_t *tl = &e->timelines[slot];
+    if (tl->state == GSAP_STATE_FREE) return;
+    if (tl->parent_slot == 0u && tl->repeat >= 0) {
+        double dur = tl->duration;
+        double rep_d = (double)tl->repeat;
+        double total_dur = (dur > 0.0) ? (dur * (rep_d + 1.0) + tl->repeat_delay * rep_d) : 0.0;
+        if (gsap_is_finite(total_dur) && tl->raw_time > total_dur) {
+            tl->raw_time = total_dur;
+            uint32_t max_iter = (uint32_t)tl->repeat;
+            if (tl->iteration > max_iter) tl->iteration = max_iter;
+        }
+    }
+    if (tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT &&
+        tl->parent_slot < e->max_timelines &&
+        e->timelines[tl->parent_slot].gen == tl->parent_gen) {
+        clamp_timeline_raw_time(e, tl->parent_slot, depth + 1u);
+    }
+}
+
 void gsap_timeline_set_repeat(gsap_engine_t *e, gsap_handle_t tl_h, int32_t repeat) {
     uint32_t slot = 0u;
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
@@ -2131,6 +2152,7 @@ void gsap_timeline_set_repeat(gsap_engine_t *e, gsap_handle_t tl_h, int32_t repe
     if (tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT) {
         recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
     }
+    clamp_timeline_raw_time(e, slot, 0u);
 }
 
 void gsap_timeline_set_repeat_delay(gsap_engine_t *e, gsap_handle_t tl_h, double rdelay) {
@@ -2141,6 +2163,7 @@ void gsap_timeline_set_repeat_delay(gsap_engine_t *e, gsap_handle_t tl_h, double
     if (tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT) {
         recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
     }
+    clamp_timeline_raw_time(e, slot, 0u);
 }
 
 void gsap_timeline_set_yoyo(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t yoyo) {
@@ -2158,6 +2181,7 @@ void gsap_timeline_set_start_time(gsap_engine_t *e, gsap_handle_t tl_h, double s
     tl->start_time = start_time;
     if (tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT) {
         recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
+        clamp_timeline_raw_time(e, tl->parent_slot, 0u);
     }
 }
 
@@ -2241,6 +2265,68 @@ void gsap_timeline_progress(gsap_engine_t *e, gsap_handle_t tl_h, double p) {
     gsap_timeline_seek(e, tl_h, gsap_clamp01(p) * tl->duration);
 }
 
+void gsap_timeline_total_progress(gsap_engine_t *e, gsap_handle_t tl_h, double tp) {
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
+    if (!tl || !gsap_is_finite(tp)) return;
+    double p = gsap_clamp01(tp);
+    double dur = tl->duration;
+    if (!gsap_is_finite(dur) || dur <= 0.0) {
+        tl->raw_time = 0.0;
+        tl->local_time = 0.0;
+        tl->iteration = 0u;
+        if (slot != 0u) render_timeline_children(e, slot, 0.0, 0u);
+        return;
+    }
+    if (tl->repeat < 0) {
+        gsap_timeline_seek(e, tl_h, p * dur);
+        return;
+    }
+    double rep_d = (double)tl->repeat;
+    double cycle = dur + tl->repeat_delay;
+    double total_dur = dur * (rep_d + 1.0) + tl->repeat_delay * rep_d;
+    if (!gsap_is_finite(total_dur) || total_dur <= 0.0) {
+        gsap_timeline_seek(e, tl_h, p * dur);
+        return;
+    }
+    double eps = total_dur * 1e-12;
+    if (eps < 1e-15) eps = 1e-15;
+    double raw = p * total_dur;
+    int at_end = (p >= 1.0 || raw >= total_dur - eps) ? 1 : 0;
+    double in_cycle;
+    uint32_t iter_u;
+    if (at_end) {
+        raw = total_dur;
+        iter_u = (uint32_t)tl->repeat;
+        in_cycle = dur;
+    } else {
+        double iter_f = (cycle > 0.0) ? gsap_floor(raw / cycle) : 0.0;
+        if (iter_f < 0.0) iter_f = 0.0;
+        if (iter_f > rep_d) iter_f = rep_d;
+        in_cycle = raw - iter_f * cycle;
+        if (in_cycle < 0.0) in_cycle = 0.0;
+        if (in_cycle > dur) in_cycle = dur;
+        iter_u = (iter_f < 4294967295.0) ? (uint32_t)iter_f : (uint32_t)gsap_fmod(iter_f, 2.0);
+    }
+    int yoyo_flip = ((tl->flags & GSAP_TW_FLAG_YOYO) && gsap_v_yoyo_is_odd(iter_u & 1u));
+    int rev_flip  = (tl->parent_slot != 0u && (tl->flags & GSAP_TW_FLAG_REVERSED)) ? 1 : 0;
+    tl->raw_time = raw;
+    tl->local_time = (yoyo_flip ^ rev_flip) ? (dur - in_cycle) : in_cycle;
+    tl->iteration = iter_u;
+    if (!at_end) {
+        tl->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
+        if (tl->state == GSAP_STATE_COMPLETED) {
+            tl->state = GSAP_STATE_ACTIVE;
+        }
+    } else if (tl->parent_slot == 0u && tl->state == GSAP_STATE_ACTIVE && !(tl->flags & GSAP_TW_FLAG_REVERSED)) {
+        tl->state = GSAP_STATE_COMPLETED;
+        tl->flags |= GSAP_TW_FLAG_COMPLETED_EV;
+    }
+    if (slot != 0u) {
+        render_timeline_children(e, slot, tl->local_time, 0u);
+    }
+}
+
 double gsap_timeline_get_progress(const gsap_engine_t *e, gsap_handle_t tl_h) {
     const gsap_timeline_t *tl = resolve_timeline_const(e, tl_h, NULL);
     if (!tl || tl->duration <= 0.0) return 0.0;
@@ -2254,6 +2340,7 @@ void gsap_timeline_set_timescale(gsap_engine_t *e, gsap_handle_t tl_h, double ts
     tl->time_scale = ts;
     if (slot != 0u && tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT) {
         recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
+        clamp_timeline_raw_time(e, tl->parent_slot, 0u);
     }
 }
 
@@ -2299,9 +2386,11 @@ int gsap_timeline_reparent(gsap_engine_t *e, gsap_handle_t child_tl_h, gsap_hand
     if (old_parent != 0u && old_parent != GSAP_NO_SLOT && old_parent != parent_slot &&
         old_parent < e->max_timelines && e->timelines[old_parent].gen == old_parent_gen) {
         recompute_timeline_duration_depth(e, old_parent, 0u);
+        clamp_timeline_raw_time(e, old_parent, 0u);
     }
     if (parent_slot != 0u) {
         recompute_timeline_duration_depth(e, parent_slot, 0u);
+        clamp_timeline_raw_time(e, parent_slot, 0u);
     }
     return 1;
 }
@@ -2341,6 +2430,7 @@ static void kill_timeline_recursive(gsap_engine_t *e, uint32_t slot, uint32_t de
     if (depth == 0u && old_parent != 0u && old_parent != GSAP_NO_SLOT &&
         old_parent < e->max_timelines && e->timelines[old_parent].gen == old_parent_gen) {
         recompute_timeline_duration_depth(e, old_parent, 0u);
+        clamp_timeline_raw_time(e, old_parent, 0u);
     }
 }
 

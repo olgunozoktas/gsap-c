@@ -300,6 +300,8 @@ export interface ScrollTriggerConfig {
     pinType?: "fixed" | "transform";
     refreshPriority?: number;
     invalidateOnRefresh?: boolean;
+    fastScrollEnd?: boolean | number;
+    preventOverlaps?: boolean | string;
     toggleActions?: string;
     onEnter?: (self: ScrollTriggerHandle) => void;
     onLeave?: (self: ScrollTriggerHandle) => void;
@@ -441,6 +443,7 @@ export interface GsapEngine {
     delayedCall(delay: number, fn: (...args: unknown[]) => void, params?: unknown[]): TweenHandle;
     killTweensOf(targets: unknown, props?: string | string[] | Record<string, boolean>): void;
     quickTo(target: unknown, prop: string, vars?: TweenVars & SpringOptions & { spring?: boolean }): ((value: number) => TweenHandle | SpringHandle) & { tween?: TweenHandle | SpringHandle | null };
+    quickSetter(target: unknown, prop: "css"): (vars: Record<string, number | string>) => void;
     quickSetter(target: unknown, prop: string, unit?: string): (value: number | string) => void;
     createTargetGroup(count: number): TargetGroup;
     registerDOMGroup(elements: ArrayLike<Element>): TargetGroup;

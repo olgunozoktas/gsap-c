@@ -404,6 +404,7 @@ void   gsap_timeline_reverse(gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_restart(gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_seek(gsap_engine_t *e, gsap_handle_t tl_h, double time_sec);
 void   gsap_timeline_progress(gsap_engine_t *e, gsap_handle_t tl_h, double p);
+void   gsap_timeline_total_progress(gsap_engine_t *e, gsap_handle_t tl_h, double tp);
 double gsap_timeline_get_progress(const gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_set_timescale(gsap_engine_t *e, gsap_handle_t tl_h, double ts);
 double gsap_timeline_get_timescale(const gsap_engine_t *e, gsap_handle_t tl_h);

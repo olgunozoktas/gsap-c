@@ -369,15 +369,151 @@ function attachFullPlugins(gsap) {
         return updaters;
     };
 
-    // gsap.quickSetter(target, prop, unit?) — immediately syncs WASM + JS/DOM target with optional unit!
+    // gsap.quickSetter(target, prop, unit?) — immediately syncs WASM + JS/DOM target (supports single prop OR multi-prop "css" mode!)
+    const UNSAFE_CSS_RE = /expression\s*\(|javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i;
+    const BLOCKED_CSS_KEYS = new Set(["cssText", "behavior", "MozBinding", "-moz-binding", "webkitBinding", "parentRule", "length"]);
+    const NUM_UNIT_RE = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*([a-z%]*)\s*$/i;
     gsap.quickSetter = (target, prop, unit = "") => {
+        if (prop === "css") {
+            let list = [];
+            if (typeof target === "string") {
+                if (typeof document !== "undefined") {
+                    try { list = Array.from(document.querySelectorAll(target)); } catch { list = []; }
+                }
+            } else if (Array.isArray(target)) {
+                list = target;
+            } else if (target && typeof target === "object" && typeof target.length === "number" &&
+                       !target.nodeType && target !== (typeof window !== "undefined" ? window : null)) {
+                list = Array.from(target);
+            } else if (target && typeof target === "object") {
+                list = [target];
+            }
+            const resolved = [];
+            for (let i = 0; i < list.length; i++) {
+                const el = list[i];
+                if (!el || typeof el !== "object") continue;
+                const isDomTarget = typeof el.nodeType === "number" && el.style !== undefined;
+                resolved.push({ el, isDomTarget, tid: gsap._ensureTarget(el) });
+            }
+            if (resolved.length === 0) return () => {};
+            const UNIT_PX_KEYS = new Set(["top", "left", "right", "bottom", "borderRadius", "fontSize", "padding", "margin"]);
+            const PX_WASM_KEYS = new Set(["x", "y", "z", "width", "height"]);
+            const DEG_WASM_KEYS = new Set(["rotation", "rotationX", "rotationY", "skewX", "skewY"]);
+            return (vars) => {
+                if (!vars || typeof vars !== "object") return;
+                let touchedWasm = false;
+                const ensureWasm = () => {
+                    if (!touchedWasm) {
+                        gsap._ensureViews();
+                        gsap._ensureTrackDirty(1);
+                        touchedWasm = true;
+                    }
+                };
+                const keys = Object.keys(vars);
+                for (let i = 0; i < keys.length; i++) {
+                    const k = keys[i];
+                    const isVar = k.startsWith("--");
+                    if (BLOCKED_CSS_KEYS.has(k) || (!isVar && !isSafeKey(k))) continue;
+                    const v = vars[k];
+                    if (v === undefined || v === null || typeof v === "symbol") continue;
+                    if (typeof v === "number" && !Number.isFinite(v)) continue;
+                    const strVal = typeof v === "string" ? v : String(v);
+                    if (UNSAFE_CSS_RE.test(strVal)) continue;
+
+                    const isNum = typeof v === "number";
+                    const isXY = k === "x" || k === "y";
+                    const isPctKey = k === "xPercent" || k === "yPercent";
+                    const isScaleKey = k === "scale";
+                    const isWasmKey = Object.hasOwn(PROP, k);
+
+                    for (let j = 0; j < resolved.length; j++) {
+                        const { el, isDomTarget, tid } = resolved[j];
+                        if (isPctKey) {
+                            const num = isNum ? v : parseFloat(strVal);
+                            if (!Number.isFinite(num)) continue;
+                            if (isDomTarget) {
+                                gsap._ensureViews();
+                                gsap._domBatcher._ensureCache(gsap._channels, gsap._maxTargets);
+                                gsap._domBatcher.setPercent(tid, k === "yPercent", num);
+                            } else {
+                                el[k] = num;
+                            }
+                            continue;
+                        }
+                        if (isScaleKey) {
+                            let num = NaN;
+                            if (isNum) num = v;
+                            else {
+                                const m = NUM_UNIT_RE.exec(strVal);
+                                if (m && m[2] === "") num = parseFloat(m[1]);
+                            }
+                            if (Number.isFinite(num)) {
+                                ensureWasm();
+                                gsap._w.wasm_target_set(tid, PROP.scaleX, num);
+                                gsap._w.wasm_target_set(tid, PROP.scaleY, num);
+                                if (!isDomTarget) el.scale = num;
+                            }
+                            continue;
+                        }
+                        if (isWasmKey) {
+                            if (isNum) {
+                                ensureWasm();
+                                gsap._w.wasm_target_set(tid, PROP[k], v);
+                                if (!isDomTarget) el[k] = v;
+                                continue;
+                            }
+                            const m = NUM_UNIT_RE.exec(strVal);
+                            if (m) {
+                                const num = parseFloat(m[1]);
+                                const u = m[2].toLowerCase();
+                                if (Number.isFinite(num)) {
+                                    const defU = PX_WASM_KEYS.has(k) ? "px" : (DEG_WASM_KEYS.has(k) ? "deg" : "");
+                                    if (isXY && isDomTarget && u && u !== "px") {
+                                        gsap._ensureViews();
+                                        gsap._domBatcher._ensureCache(gsap._channels, gsap._maxTargets);
+                                        if (u === "%") gsap._domBatcher.setPercent(tid, k === "y", num);
+                                        else gsap._domBatcher.setUnitTranslate(tid, k === "y", strVal);
+                                        continue;
+                                    }
+                                    if (u === "" || u === defU) {
+                                        ensureWasm();
+                                        gsap._w.wasm_target_set(tid, PROP[k], num);
+                                        if (!isDomTarget) el[k] = num;
+                                        continue;
+                                    }
+                                }
+                            } else if (isXY && isDomTarget) {
+                                gsap._ensureViews();
+                                gsap._domBatcher._ensureCache(gsap._channels, gsap._maxTargets);
+                                gsap._domBatcher.setUnitTranslate(tid, k === "y", strVal);
+                                continue;
+                            }
+                        }
+                        if (isDomTarget) {
+                            if (isVar) {
+                                el.style.setProperty(k, strVal);
+                            } else if (isNum && UNIT_PX_KEYS.has(k)) {
+                                el.style[k] = `${v}px`;
+                            } else {
+                                el.style[k] = strVal;
+                            }
+                        } else {
+                            el[k] = v;
+                        }
+                    }
+                }
+                if (touchedWasm) {
+                    gsap._syncDirty(true, true, true);
+                }
+            };
+        }
         if (typeof target === "string" && typeof document !== "undefined") {
-            target = document.querySelector(target);
+            try { target = document.querySelector(target); } catch { target = null; }
         }
         const isCssVar = typeof prop === "string" && prop.startsWith("--");
         const hasProp = typeof prop === "string" && Object.hasOwn(PROP, prop);
         const isScale = prop === "scale";
-        if (!isCssVar && !isSafeKey(prop)) {
+        if (!isCssVar && (BLOCKED_CSS_KEYS.has(prop) || !isSafeKey(prop))) {
             throw new Error(`Unknown or unsafe property: ${prop}`);
         }
         if (!target || typeof target !== "object") {
@@ -425,6 +561,7 @@ function attachFullPlugins(gsap) {
         return (val) => {
             if (typeof val === "string") {
                 if (isDom) {
+                    if (UNSAFE_CSS_RE.test(val)) return;
                     if (isCssVar) {
                         target.style.setProperty(prop, val);
                         return;

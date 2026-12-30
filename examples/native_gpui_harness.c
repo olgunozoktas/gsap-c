@@ -2198,6 +2198,143 @@ static void test_adversarial_contracts(void) {
         CHECK(trw.alloc_calls == allocs_w0, "W: 0 steady-state heap allocations for nested tls & repeat");
         gsap_host_destroy(wh);
     }
+
+    /* X. Native Host Timeline Delay, Total Duration, Total Progress & Full-Cycle Seek (v3.9.0) */
+    {
+        alloc_tracker_t trx = {0};
+        gsap_host_config_t xcfg = gsap_host_default_config();
+        xcfg.max_bindings = 4;
+        xcfg.max_anims = 16;
+        xcfg.max_timelines = 8;
+        xcfg.alloc_fn = tracked_alloc;
+        xcfg.free_fn  = tracked_free;
+        xcfg.alloc_ctx = &trx;
+        gsap_host_t *xh = NULL;
+        CHECK(gsap_host_create(&xcfg, &xh) == GSAP_STATUS_OK, "X: host_create");
+        uint64_t allocs_x0 = trx.alloc_calls;
+
+        gsap_binding_t xb = 0;
+        CHECK(gsap_host_bind(xh, (gsap_view_ref_t){201, 1, 0}, NULL, &xb) == GSAP_STATUS_OK, "X: bind xb");
+
+        gsap_host_tl_desc_t xtld = gsap_host_tl_default_desc();
+        xtld.paused = 0u;
+        gsap_host_tl_t xtl = 0, xchild = 0;
+        CHECK(gsap_host_tl_create(xh, &xtld, &xtl) == GSAP_STATUS_OK, "X: create xtl");
+        CHECK(gsap_host_tl_create(xh, &xtld, &xchild) == GSAP_STATUS_OK, "X: create xchild");
+
+        /* Empty timeline total duration & total progress == 0 */
+        uint64_t tdur = 123u;
+        double tprog = -1.0;
+        CHECK(gsap_host_tl_get_total_duration(xh, xtl, &tdur) == GSAP_STATUS_OK && tdur == 0u, "X: empty total_duration == 0");
+        CHECK(gsap_host_tl_get_total_progress(xh, xtl, &tprog) == GSAP_STATUS_OK && tprog == 0.0, "X: empty total_progress == 0");
+
+        gsap_anim_desc_t xad;
+        memset(&xad, 0, sizeof(xad));
+        xad.struct_size = (uint32_t)sizeof(xad);
+        xad.prop_count = 1;
+        xad.prop_ids[0] = GSAP_PROP_X;
+        xad.has_from = 1;
+        xad.from_vals[0] = 0.0;
+        xad.to_vals[0] = 100.0;
+        xad.duration_ns = 100ULL * NS_PER_MS;
+        xad.ease_id = GSAP_EASE_NONE;
+        CHECK(gsap_host_tl_add(xh, xtl, xb, &xad, 0ULL, NULL) == GSAP_STATUS_OK, "X: add 100ms tween");
+
+        /* set_delay schedules AT_DEADLINE wake; rejects nested child & overflow */
+        CHECK(gsap_host_tl_set_delay(xh, xtl, UINT64_MAX) == GSAP_STATUS_INVALID_ARG, "X: set_delay overflow rejected");
+        CHECK(gsap_host_tl_set_delay(xh, xtl, 200ULL * NS_PER_MS) == GSAP_STATUS_OK, "X: set_delay(200ms)");
+        gsap_wake_t xw = gsap_host_next_wake(xh);
+        CHECK(xw.kind == GSAP_WAKE_AT_DEADLINE && xw.deadline_ns == 200ULL * NS_PER_MS, "X: wake AT_DEADLINE 200ms");
+
+        CHECK(gsap_host_tl_add_tl(xh, xtl, xchild, 0ULL) == GSAP_STATUS_OK, "X: nest xchild");
+        CHECK(gsap_host_tl_set_delay(xh, xchild, 50ULL * NS_PER_MS) == GSAP_STATUS_INVALID_ARG, "X: set_delay rejected on nested child");
+
+        /* total_duration with repeat=1, yoyo=1, repeat_delay=100ms -> 100*2 + 100 = 300ms */
+        CHECK(gsap_host_tl_set_repeat(xh, xtl, 1, 1u, 100ULL * NS_PER_MS) == GSAP_STATUS_OK, "X: set_repeat(1, yoyo=1, rdelay=100ms)");
+        CHECK(gsap_host_tl_get_total_duration(xh, xtl, &tdur) == GSAP_STATUS_OK, "X: get_total_duration");
+        CHECK(tdur == 300ULL * NS_PER_MS, "X: total_duration == 300ms");
+
+        /* seek_total_progress(0.5) -> raw=150ms (inside repeat_delay -> holds end x=100) */
+        CHECK(gsap_host_tl_pause(xh, xtl) == GSAP_STATUS_OK, "X: pause xtl");
+        CHECK(gsap_host_tl_seek_total_progress(xh, xtl, 0.5) == GSAP_STATUS_OK, "X: seek_total_progress(0.5)");
+        double xv = -1.0;
+        gsap_host_get_prop(xh, xb, GSAP_PROP_X, &xv);
+        CHECK_NEAR(xv, 100.0, 1e-6, "X: during repeat_delay x holds 100");
+        CHECK(gsap_host_tl_get_total_progress(xh, xtl, &tprog) == GSAP_STATUS_OK, "X: get_total_progress at 0.5");
+        CHECK_NEAR(tprog, 0.5, 1e-6, "X: total_progress == 0.5");
+
+        /* Remove repeat_delay -> total_duration == 200ms; seek_total_progress(0.75) -> yoyo iter 2 halfway -> x=50 */
+        CHECK(gsap_host_tl_set_repeat(xh, xtl, 1, 1u, 0ULL) == GSAP_STATUS_OK, "X: repeat_delay=0");
+        CHECK(gsap_host_tl_get_total_duration(xh, xtl, &tdur) == GSAP_STATUS_OK && tdur == 200ULL * NS_PER_MS, "X: total_duration == 200ms");
+        CHECK(gsap_host_tl_seek_total_progress(xh, xtl, 0.75) == GSAP_STATUS_OK, "X: seek_total_progress(0.75)");
+        gsap_host_get_prop(xh, xb, GSAP_PROP_X, &xv);
+        CHECK_NEAR(xv, 50.0, 1e-6, "X: yoyo iter 2 midpoint x == 50");
+        CHECK(gsap_host_tl_get_iteration(xh, xtl) == 2u, "X: iteration == 2 at total_progress 0.75");
+        CHECK(gsap_host_tl_get_total_progress(xh, xtl, &tprog) == GSAP_STATUS_OK && fabs(tprog - 0.75) < 1e-6, "X: total_progress == 0.75");
+
+        /* seek_total_progress(1.0) -> yoyo end x == 0 */
+        CHECK(gsap_host_tl_seek_total_progress(xh, xtl, 1.0) == GSAP_STATUS_OK, "X: seek_total_progress(1.0)");
+        gsap_host_get_prop(xh, xb, GSAP_PROP_X, &xv);
+        CHECK_NEAR(xv, 0.0, 1e-6, "X: yoyo end x == 0");
+
+        /* Infinite repeat -> total_duration == UINT64_MAX; seek_total_progress delegates to single-cycle */
+        CHECK(gsap_host_tl_set_repeat(xh, xtl, -1, 0u, 0ULL) == GSAP_STATUS_OK, "X: infinite repeat=-1");
+        CHECK(gsap_host_tl_get_total_duration(xh, xtl, &tdur) == GSAP_STATUS_OK && tdur == UINT64_MAX, "X: infinite total_duration == UINT64_MAX");
+        CHECK(gsap_host_tl_seek_total_progress(xh, xtl, 0.4) == GSAP_STATUS_OK, "X: infinite seek_total_progress(0.4)");
+        gsap_host_get_prop(xh, xb, GSAP_PROP_X, &xv);
+        CHECK_NEAR(xv, 40.0, 1e-6, "X: infinite total_progress(0.4) -> x == 40");
+
+        /* NaN & stale handle checks */
+        CHECK(gsap_host_tl_seek_total_progress(xh, xtl, NAN) == GSAP_STATUS_INVALID_ARG, "X: NaN total_progress rejected");
+        CHECK(gsap_host_tl_destroy(xh, xtl) == GSAP_STATUS_OK, "X: destroy xtl");
+        CHECK(gsap_host_tl_get_total_duration(xh, xtl, &tdur) == GSAP_STATUS_STALE_HANDLE, "X: stale get_total_duration");
+        CHECK(gsap_host_tl_get_total_progress(xh, xtl, &tprog) == GSAP_STATUS_STALE_HANDLE, "X: stale get_total_progress");
+        CHECK(gsap_host_tl_seek_total_progress(xh, xtl, 0.5) == GSAP_STATUS_STALE_HANDLE, "X: stale seek_total_progress");
+        CHECK(gsap_host_tl_set_delay(xh, xtl, 10ULL) == GSAP_STATUS_STALE_HANDLE, "X: stale set_delay");
+
+        /* Audit #14 T-1 & C-1: active seek_total_progress(1.0) completes & wakes IDLE; shrinking repeat clamps raw_time */
+        gsap_host_tl_t r1 = 0;
+        gsap_host_tl_desc_t r1d = gsap_host_tl_default_desc();
+        r1d.paused = 0u;
+        CHECK(gsap_host_tl_create(xh, &r1d, &r1) == GSAP_STATUS_OK, "X14: create r1");
+        CHECK(gsap_host_tl_add(xh, r1, xb, &xad, 0ULL, NULL) == GSAP_STATUS_OK, "X14: add 100ms tween to r1");
+        CHECK(gsap_host_tl_set_repeat(xh, r1, 2, 0u, 0ULL) == GSAP_STATUS_OK, "X14: r1 repeat=2 (300ms)");
+        CHECK(gsap_host_tl_seek_total_progress(xh, r1, 1.0) == GSAP_STATUS_OK, "X14: active seek_total_progress(1.0)");
+        gsap_wake_t w14 = gsap_host_next_wake(xh);
+        CHECK(w14.kind == GSAP_WAKE_IDLE, "X14 C-1: active forward seek(1.0) completes -> IDLE wake");
+        CHECK(gsap_host_tl_seek_total_progress(xh, r1, 0.8) == GSAP_STATUS_OK, "X14: seek(0.8) -> raw=240ms");
+        CHECK(gsap_host_tl_set_repeat(xh, r1, 0, 0u, 0ULL) == GSAP_STATUS_OK, "X14 T-1: shrink repeat=0 clamps raw_time");
+        CHECK(gsap_host_tl_get_total_progress(xh, r1, &tprog) == GSAP_STATUS_OK && fabs(tprog - 1.0) < 1e-6,
+              "X14 T-1: clamped total_progress == 1.0");
+        CHECK(gsap_host_tl_destroy(xh, r1) == GSAP_STATUS_OK, "X14: destroy r1");
+
+        /* Audit #14 C-2: unstarted reversed root timeline with set_delay schedules AT_DEADLINE (no IMMEDIATE busy-spin) */
+        gsap_host_tl_t r2 = 0;
+        CHECK(gsap_host_tl_create(xh, &r1d, &r2) == GSAP_STATUS_OK, "X14 C-2: create r2");
+        CHECK(gsap_host_tl_add(xh, r2, xb, &xad, 0ULL, NULL) == GSAP_STATUS_OK, "X14 C-2: add tween to r2");
+        CHECK(gsap_host_tl_reverse(xh, r2) == GSAP_STATUS_OK, "X14 C-2: reverse r2");
+        CHECK(gsap_host_tl_set_delay(xh, r2, 250ULL * NS_PER_MS) == GSAP_STATUS_OK, "X14 C-2: set_delay(250ms) on reversed r2");
+        w14 = gsap_host_next_wake(xh);
+        CHECK(w14.kind == GSAP_WAKE_AT_DEADLINE && w14.deadline_ns == 250ULL * NS_PER_MS,
+              "X14 C-2: reversed delayed root sleeps AT_DEADLINE 250ms");
+        CHECK(gsap_host_tl_destroy(xh, r2) == GSAP_STATUS_OK, "X14 C-2: destroy r2");
+
+        /* Audit #14 C-3: nested reversed child seek_total_progress flips local_time */
+        gsap_host_tl_t p3 = 0, c3 = 0;
+        r1d.paused = 1u;
+        CHECK(gsap_host_tl_create(xh, &r1d, &p3) == GSAP_STATUS_OK, "X14 C-3: create p3");
+        CHECK(gsap_host_tl_create(xh, &r1d, &c3) == GSAP_STATUS_OK, "X14 C-3: create c3");
+        CHECK(gsap_host_tl_add(xh, c3, xb, &xad, 0ULL, NULL) == GSAP_STATUS_OK, "X14 C-3: add tween to c3");
+        CHECK(gsap_host_tl_add_tl(xh, p3, c3, 0ULL) == GSAP_STATUS_OK, "X14 C-3: nest c3 in p3");
+        CHECK(gsap_host_tl_reverse(xh, c3) == GSAP_STATUS_OK, "X14 C-3: reverse nested c3");
+        CHECK(gsap_host_tl_seek_total_progress(xh, c3, 0.25) == GSAP_STATUS_OK, "X14 C-3: seek nested reversed c3 to 0.25");
+        gsap_host_get_prop(xh, xb, GSAP_PROP_X, &xv);
+        CHECK_NEAR(xv, 75.0, 1e-6, "X14 C-3: nested reversed c3 at 0.25 renders x == 75");
+        CHECK(gsap_host_tl_destroy(xh, p3) == GSAP_STATUS_OK, "X14 C-3: destroy p3 subtree");
+
+        CHECK(trx.alloc_calls == allocs_x0, "X: 0 steady-state heap allocations");
+        gsap_host_destroy(xh);
+    }
 }
 
 /* ============================================================================

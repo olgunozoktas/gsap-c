@@ -20,6 +20,8 @@ const TOGGLE_MAP = Object.assign(Object.create(null), {
     reverse: 7,
 });
 
+const DEFAULT_OVERLAP_GROUP = Symbol("preventOverlaps");
+
 function parseToggleActions(str) {
     if (!str) return [1, 0, 0, 0]; // default "play none none none"
     const parts = String(str).trim().split(/\s+/);
@@ -230,7 +232,8 @@ export class ScrollTriggerManager {
         this._gsap = gsap;
         this._entries = new Map();
         this._scrollerListeners = new Map();
-        this._listening = false;
+        this._listeningScroll = false;
+        this._listeningResize = false;
         this._resizeObserver = null;
         this._lastTs = 0;
         this._onScroll = () => this.update();
@@ -659,6 +662,16 @@ export class ScrollTriggerManager {
             scrubEnabled: scrub >= 0,
             acts,
             wasPinned: false,
+            fastScrollEndThreshold: config.fastScrollEnd === true
+                ? 2500
+                : (typeof config.fastScrollEnd === "number" && Number.isFinite(config.fastScrollEnd) && config.fastScrollEnd > 0
+                    ? config.fastScrollEnd
+                    : 0),
+            overlapGroup: config.preventOverlaps === true
+                ? DEFAULT_OVERLAP_GROUP
+                : (typeof config.preventOverlaps === "string" && config.preventOverlaps.length > 0
+                    ? config.preventOverlaps
+                    : null),
             refreshPriority: Number.isFinite(+config.refreshPriority) ? +config.refreshPriority : 0,
             order: this._entries.size,
             handle: null,
@@ -731,10 +744,17 @@ export class ScrollTriggerManager {
     }
 
     _attachListeners(entry) {
-        if (typeof window !== "undefined" && !this._listening) {
-            this._listening = true;
-            window.addEventListener("scroll", this._onScroll, { passive: true });
-            window.addEventListener("resize", this._onResize, { passive: true });
+        if (typeof window !== "undefined") {
+            const usesWindowScroll = !entry || !entry.scrollerEl;
+            const usesDomLayout = !entry || !entry.scrollerEl || typeof entry.scrollerEl.nodeType === "number";
+            if (usesWindowScroll && !this._listeningScroll) {
+                this._listeningScroll = true;
+                window.addEventListener("scroll", this._onScroll, { passive: true });
+            }
+            if (usesDomLayout && !this._listeningResize) {
+                this._listeningResize = true;
+                window.addEventListener("resize", this._onResize, { passive: true });
+            }
         }
         if (entry && entry.scrollerEl && typeof entry.scrollerEl.addEventListener === "function") {
             if (!this._scrollerListeners.has(entry.scrollerEl)) {
@@ -810,14 +830,46 @@ export class ScrollTriggerManager {
         this.update(undefined, 0);
     }
 
-    _processEntryPostUpdate(entry, scrollPos, stepDt) {
+    _forceAnimProgress(anim, prog) {
+        if (!anim) return;
+        const p = prog >= 1 ? 1 : 0;
+        if (typeof anim.progress === "function") {
+            anim.progress(p);
+        }
+        if (typeof anim.pause === "function") {
+            anim.pause();
+        }
+        this._gsap._syncDirty(true, true, true);
+        this._gsap._syncJsPropDrivers();
+    }
+
+    _isAnimRunning(anim) {
+        if (!anim) return false;
+        if (typeof anim.isActive === "function" && anim.isActive()) return true;
+        const w = this._gsap._w;
+        const h = anim._h || 0;
+        if (h) {
+            if (typeof anim.addLabel === "function") {
+                if (typeof w.wasm_timeline_is_active === "function" && w.wasm_timeline_is_active(h)) return true;
+            } else if (typeof w.wasm_tween_is_active === "function" && w.wasm_tween_is_active(h)) {
+                return true;
+            }
+        }
+        if (Array.isArray(anim._handles) && typeof w.wasm_tween_is_active === "function") {
+            for (let i = 0; i < anim._handles.length; i++) {
+                if (w.wasm_tween_is_active(anim._handles[i])) return true;
+            }
+        }
+        return false;
+    }
+
+    _applyEntryState(entry, scrollPos, stepDt) {
         const w = this._gsap._w;
         const id = entry.id;
-        const handle = entry.handle;
         const prevPos = entry.lastScrollPos;
-        if (prevPos === null) {
+        if (prevPos === null || stepDt <= 1e-6) {
             entry.velocity = 0;
-        } else if (stepDt > 1e-6) {
+        } else {
             entry.velocity = (scrollPos - prevPos) / stepDt;
         }
         entry.lastScrollPos = scrollPos;
@@ -831,6 +883,7 @@ export class ScrollTriggerManager {
 
         const emask = w.wasm_scrolltrigger_event_mask(id);
         const cfg = entry.config;
+
         if (cfg.animation) {
             const hs = Array.isArray(cfg.animation._handles) ? cfg.animation._handles : null;
             const bulkH = cfg.animation._bulkHandle || 0;
@@ -875,13 +928,82 @@ export class ScrollTriggerManager {
                 if (emask & 8) applyAct(entry.acts[3]);
                 this._gsap._syncDirty(true, true, true);
                 this._gsap._syncJsPropDrivers();
+
+                // fastScrollEnd: when leaving fast past threshold, force animation to the end matching toggleActions
+                if (entry.fastScrollEndThreshold > 0 && Math.abs(entry.velocity) >= entry.fastScrollEndThreshold) {
+                    if (emask & 2) {
+                        const leaveAct = entry.acts[1];
+                        if (leaveAct === 7 || leaveAct === 4) {
+                            this._forceAnimProgress(cfg.animation, 0);
+                        } else if (leaveAct === 6 || leaveAct === 1 || leaveAct === 3 || leaveAct === 5 ||
+                                   (leaveAct === 0 && (entry.acts[0] === 1 || entry.acts[0] === 3 || entry.acts[0] === 5))) {
+                            this._forceAnimProgress(cfg.animation, 1);
+                        }
+                    } else if (emask & 8) {
+                        const leaveBackAct = entry.acts[3];
+                        if (leaveBackAct === 7 || leaveBackAct === 4) {
+                            this._forceAnimProgress(cfg.animation, 0);
+                        } else if (leaveBackAct === 6 || leaveBackAct === 1 || leaveBackAct === 3 || leaveBackAct === 5) {
+                            this._forceAnimProgress(cfg.animation, 1);
+                        }
+                    }
+                }
             }
         }
-        if (emask & 1 && cfg.onEnter) cfg.onEnter(handle);
-        if (emask & 2 && cfg.onLeave) cfg.onLeave(handle);
-        if (emask & 4 && cfg.onEnterBack) cfg.onEnterBack(handle);
-        if (emask & 8 && cfg.onLeaveBack) cfg.onLeaveBack(handle);
-        if (cfg.onUpdate) cfg.onUpdate(handle);
+        return { entry, emask };
+    }
+
+    _enforcePreventOverlaps(results) {
+        for (let i = 0; i < results.length; i++) {
+            const { entry, emask } = results[i];
+            if (!entry.overlapGroup || !((emask & 1) || (emask & 4))) continue;
+            const forward = Boolean(emask & 1);
+            for (const other of this._entries.values()) {
+                if (other === entry || other.overlapGroup !== entry.overlapGroup || other.scrubEnabled) continue;
+                if (other.scrollerEl !== entry.scrollerEl || other.horizontal !== entry.horizontal ||
+                    other.containerAnimation !== entry.containerAnimation) continue;
+                const otherAnim = other.config && other.config.animation;
+                if (!otherAnim) continue;
+                const isBefore = (other.startPx < entry.startPx) || (other.startPx === entry.startPx && other.order < entry.order);
+                const isAfter = (other.startPx > entry.startPx) || (other.startPx === entry.startPx && other.order > entry.order);
+                const running = this._isAnimRunning(otherAnim);
+                const curP = typeof otherAnim.progress === "function" ? otherAnim.progress() : 0;
+                if (forward && isBefore) {
+                    const leaveAct = other.acts[1];
+                    if (leaveAct === 7 || leaveAct === 4) {
+                        if (running || curP > 0) this._forceAnimProgress(otherAnim, 0);
+                    } else if (leaveAct === 2) {
+                        if (running && typeof otherAnim.pause === "function") otherAnim.pause();
+                    } else {
+                        if (running || curP < 1) this._forceAnimProgress(otherAnim, 1);
+                    }
+                } else if (!forward && isAfter) {
+                    const leaveBackAct = other.acts[3];
+                    if (leaveBackAct === 7 || leaveBackAct === 4) {
+                        if (running || curP > 0) this._forceAnimProgress(otherAnim, 0);
+                    } else if (leaveBackAct === 6) {
+                        if (running || curP < 1) this._forceAnimProgress(otherAnim, 1);
+                    } else if (leaveBackAct === 2) {
+                        if (running && typeof otherAnim.pause === "function") otherAnim.pause();
+                    } else if (leaveBackAct === 0) {
+                        if (running) this._forceAnimProgress(otherAnim, 1);
+                    }
+                }
+            }
+        }
+    }
+
+    _fireEntryCallbacks(results) {
+        for (let i = 0; i < results.length; i++) {
+            const { entry, emask } = results[i];
+            const cfg = entry.config;
+            const handle = entry.handle;
+            if (emask & 1 && cfg.onEnter) cfg.onEnter(handle);
+            if (emask & 2 && cfg.onLeave) cfg.onLeave(handle);
+            if (emask & 4 && cfg.onEnterBack) cfg.onEnterBack(handle);
+            if (emask & 8 && cfg.onLeaveBack) cfg.onLeaveBack(handle);
+            if (cfg.onUpdate) cfg.onUpdate(handle);
+        }
     }
 
     /**
@@ -905,6 +1027,7 @@ export class ScrollTriggerManager {
 
         // Pass 1: Standard window-vertical triggers + custom scroller/horizontal triggers
         const containerEntries = [];
+        const pass1Results = [];
         for (const entry of this._entries.values()) {
             if (entry.containerAnimation) {
                 containerEntries.push(entry);
@@ -917,11 +1040,13 @@ export class ScrollTriggerManager {
                     fired += w.wasm_scrolltrigger_update_one(entry.id, pos, stepDt);
                     this._gsap._syncDirty(true, true, true);
                 }
-                this._processEntryPostUpdate(entry, pos, stepDt);
+                pass1Results.push(this._applyEntryState(entry, pos, stepDt));
             } else {
-                this._processEntryPostUpdate(entry, y, stepDt);
+                pass1Results.push(this._applyEntryState(entry, y, stepDt));
             }
         }
+        this._enforcePreventOverlaps(pass1Results);
+        this._fireEntryCallbacks(pass1Results);
 
         // Pass 2: containerAnimation triggers (after parent scroll-scrubbed animations have updated!)
         if (containerEntries.length > 0) {
@@ -935,6 +1060,7 @@ export class ScrollTriggerManager {
         if (typeof w.wasm_scrolltrigger_update_one !== "function") return 0;
         let fired = 0;
         const entries = list || this._entries.values();
+        const pass2Results = [];
         for (const entry of entries) {
             if (!entry.containerAnimation) continue;
             const ca = entry.containerAnimation;
@@ -942,8 +1068,10 @@ export class ScrollTriggerManager {
             const virtualPos = p * entry.containerTravel;
             fired += w.wasm_scrolltrigger_update_one(entry.id, virtualPos, dt);
             this._gsap._syncDirty(true, true, true);
-            this._processEntryPostUpdate(entry, virtualPos, dt);
+            pass2Results.push(this._applyEntryState(entry, virtualPos, dt));
         }
+        this._enforcePreventOverlaps(pass2Results);
+        this._fireEntryCallbacks(pass2Results);
         return fired;
     }
 
@@ -1404,11 +1532,12 @@ export class ScrollTriggerManager {
             if (typeof el.removeEventListener === "function") el.removeEventListener("scroll", fn);
         }
         this._scrollerListeners.clear();
-        if (this._listening && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-            window.removeEventListener("scroll", this._onScroll);
-            window.removeEventListener("resize", this._onResize);
+        if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+            if (this._listeningScroll) window.removeEventListener("scroll", this._onScroll);
+            if (this._listeningResize) window.removeEventListener("resize", this._onResize);
         }
-        this._listening = false;
+        this._listeningScroll = false;
+        this._listeningResize = false;
         if (this._resizeObserver) {
             this._resizeObserver.disconnect();
             this._resizeObserver = null;
