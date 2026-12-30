@@ -386,6 +386,9 @@ class TweenHandle {
         if (this._killed || this._paused) return false;
         const w = this._gsap._w;
         if (this._bulkHandle) {
+            if (typeof w.wasm_bulk_is_active === "function") {
+                return w.wasm_bulk_is_active(this._bulkHandle) === 1;
+            }
             const p = w.wasm_bulk_get_progress(this._bulkHandle);
             return p >= 0 && p < 1 - 1e-9;
         }
@@ -408,6 +411,7 @@ class TweenHandle {
         this._paused = false;
         this._reversed = false;
         if (this.then === null) delete this.then;
+        if (this._dynCbs) this._gsap._awaiters.add(this);
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_play(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_play(h);
@@ -415,6 +419,7 @@ class TweenHandle {
     }
     resume() {
         this._paused = false;
+        if (this._dynCbs) this._gsap._awaiters.add(this);
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_resume(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_resume(h);
@@ -424,6 +429,7 @@ class TweenHandle {
         this._paused = false;
         this._reversed = true;
         if (this.then === null) delete this.then;
+        if (this._dynCbs) this._gsap._awaiters.add(this);
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_reverse(this._bulkHandle);
         for (const h of this._handles) w.wasm_tween_reverse(h);
@@ -440,7 +446,9 @@ class TweenHandle {
     restart() {
         this._paused = false;
         this._reversed = false;
+        this._dynStarted = false;
         if (this.then === null) delete this.then;
+        if (this._dynCbs) this._gsap._awaiters.add(this);
         this._gsap._ensureTrackDirty(1);
         const w = this._gsap._w;
         if (this._bulkHandle) w.wasm_bulk_restart(this._bulkHandle);
@@ -524,12 +532,26 @@ class TweenHandle {
         const n = Math.max(1, Math.floor(Number(val) || 1));
         return this.seek(Math.min(this.totalDuration(), (n - 1) * cycle));
     }
+    _syncNativeCbFlags(entry) {
+        const w = this._gsap._w;
+        if (!this._h || typeof w.wasm_tween_set_cb_flags !== "function") return;
+        let flags = 0;
+        if (entry) {
+            if (entry.onStart) flags |= CB_START;
+            if (entry.onUpdate) flags |= CB_UPDATE;
+            if (entry.onRepeat) flags |= CB_REPEAT;
+            if (entry.onComplete) flags |= CB_COMPLETE;
+            if (entry.onReverseComplete) flags |= CB_REVERSE_COMPLETE;
+        }
+        w.wasm_tween_set_cb_flags(this._h, flags);
+    }
     eventCallback(type, callback, params = []) {
         const VALID = type === "onStart" || type === "onUpdate" || type === "onRepeat" ||
                       type === "onComplete" || type === "onReverseComplete";
         if (!VALID) return callback === undefined ? null : this;
         const map = this._gsap._callbacks;
         if (callback === undefined) {
+            if (this._dynCbs && this._dynCbs[type]) return this._dynCbs[type];
             if (type === "onComplete" && this._dynOnComplete) return this._dynOnComplete;
             const entry = this._h ? map.get(this._h) : null;
             return (entry && entry[type]) || null;
@@ -537,23 +559,28 @@ class TweenHandle {
         const wrapped = (typeof callback === "function")
             ? (params && params.length > 0 ? () => callback(...params) : callback)
             : null;
-        const existingEntry = this._h ? map.get(this._h) : null;
-        const hasArmedNativeComplete = !!(existingEntry && typeof existingEntry.onComplete === "function");
-        if (type === "onComplete" && !hasArmedNativeComplete) {
-            this._dynOnComplete = wrapped;
+        const w = this._gsap._w;
+        const canArmNative = !!(this._h && typeof w.wasm_tween_set_cb_flags === "function");
+        if (!canArmNative) {
+            if (!this._dynCbs && wrapped) this._dynCbs = Object.create(null);
+            if (this._dynCbs) {
+                if (wrapped) this._dynCbs[type] = wrapped;
+                else delete this._dynCbs[type];
+                if (Object.keys(this._dynCbs).length === 0) this._dynCbs = null;
+            }
             if (wrapped) {
-                if (this._killed || (!this._paused && !this.isActive())) {
-                    const fn = this._dynOnComplete;
-                    this._dynOnComplete = null;
-                    fn();
+                if (type === "onComplete" && (this._killed || (!this._paused && !this.isActive()))) {
+                    wrapped();
                 } else {
                     this._gsap._awaiters.add(this);
                 }
+            } else if (!this._dynCbs && !this._resolve) {
+                this._gsap._awaiters.delete(this);
             }
             return this;
         }
         if (this._h) {
-            let entry = existingEntry;
+            let entry = map.get(this._h);
             if (!entry && wrapped) {
                 entry = {};
                 map.set(this._h, entry);
@@ -561,6 +588,11 @@ class TweenHandle {
             if (entry) {
                 if (wrapped) entry[type] = wrapped;
                 else delete entry[type];
+                if (type === "onComplete") this._dynOnComplete = null;
+                this._syncNativeCbFlags(entry);
+                if (type === "onComplete" && wrapped && (this._killed || (!this._paused && !this.isActive()))) {
+                    wrapped();
+                }
             }
         }
         return this;
@@ -624,6 +656,17 @@ class TweenHandle {
         }
         return this;
     }
+    revert() {
+        const snap = this._revertSnap;
+        if (snap && snap.length > 0) {
+            this.kill();
+            this._gsap._restoreRevertSnap(snap);
+            return this;
+        }
+        this.seek(0);
+        this.kill();
+        return this;
+    }
 }
 
 class TimelineHandle {
@@ -684,10 +727,11 @@ class TimelineHandle {
             }
         }
 
-        // Label or label+=offset / label-=offset
+        // Label or label+=offset / label-=offset (uses JS this.labels so removeLabel() is honored!)
         const lm = /^([^+\-=]+)([+-]=\d*\.?\d+)?$/.exec(s);
         if (lm) {
-            const ltime = this._gsap._getLabelTime(this._h, lm[1].trim());
+            const lname = lm[1].trim();
+            const ltime = Object.hasOwn(this.labels, lname) ? this.labels[lname] : -1;
             if (ltime >= 0) {
                 let off = 0;
                 if (lm[2]) {
@@ -760,6 +804,21 @@ class TimelineHandle {
         arr.sort((a, b) => a.time - b.time);
         return arr;
     }
+    getNestedLabelTime(label) {
+        if (typeof label !== "string" || label.length === 0) return undefined;
+        if (Object.hasOwn(this.labels, label)) return this.labels[label];
+        for (let i = 0; i < this._children.length; i++) {
+            const ch = this._children[i];
+            if (ch instanceof TimelineHandle) {
+                const sub = ch.getNestedLabelTime(label);
+                if (sub !== undefined) {
+                    const ts = ch.timeScale() || 1;
+                    return ch._startTime + sub / ts;
+                }
+            }
+        }
+        return undefined;
+    }
     remove(child) {
         if (typeof child === "string") return this.removeLabel(child);
         const idx = this._children.indexOf(child);
@@ -823,9 +882,9 @@ class TimelineHandle {
     add(child, position) {
         const { hasPos, pos } = this._resolvePosition(position);
         const start = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
-        this._lastStart = start;
-        this._hasLastChild = true;
         if (typeof child === "string") {
+            this._lastStart = start;
+            this._hasLastChild = true;
             this._gsap._addLabel(this._h, child, start);
             if (child && child !== "__proto__" && child !== "constructor" && child !== "prototype") {
                 this.labels[child] = start;
@@ -834,11 +893,17 @@ class TimelineHandle {
         } else if (typeof child === "function") {
             return this.call(child, [], start);
         } else if (child instanceof TimelineHandle) {
+            if (!this._gsap._w.wasm_timeline_reparent(child._h, this._h, start, 1)) {
+                return this;
+            }
+            this._lastStart = start;
+            this._hasLastChild = true;
             this._lastDur = child.duration();
             child._startTime = start;
-            this._gsap._w.wasm_timeline_reparent(child._h, this._h, start, 1);
             this._children.push(child);
         } else if (child instanceof TweenHandle) {
+            this._lastStart = start;
+            this._hasLastChild = true;
             child._startTime = start;
             if (child._spec) {
                 child._spec.tlHandle = this._h;
@@ -1022,6 +1087,10 @@ class TimelineHandle {
     }
     isActive() {
         if (this._killed || this._paused) return false;
+        const w = this._gsap._w;
+        if (typeof w.wasm_timeline_is_active === "function") {
+            return w.wasm_timeline_is_active(this._h) === 1;
+        }
         if (this._repeat < 0) return true;
         const p = this.progress();
         return p >= 0 && p < 1 - 1e-9;
@@ -1031,6 +1100,8 @@ class TimelineHandle {
         if (typeof pos === "string") {
             const s = pos.trim();
             if (Object.hasOwn(this.labels, s)) return this.labels[s];
+            const nested = this.getNestedLabelTime(s);
+            if (nested !== undefined) return nested;
             const res = this._resolvePosition(s);
             return res.hasPos ? res.pos : null;
         }
@@ -1159,6 +1230,19 @@ class TimelineHandle {
         walk(this);
         return out;
     }
+    _syncNativeCbFlags(entry) {
+        const w = this._gsap._w;
+        if (!this._h || typeof w.wasm_timeline_set_cb_flags !== "function") return;
+        let flags = 0;
+        if (entry) {
+            if (entry.onStart) flags |= CB_START;
+            if (entry.onUpdate) flags |= CB_UPDATE;
+            if (entry.onRepeat) flags |= CB_REPEAT;
+            if (entry.onComplete) flags |= CB_COMPLETE;
+            if (entry.onReverseComplete) flags |= CB_REVERSE_COMPLETE;
+        }
+        w.wasm_timeline_set_cb_flags(this._h, flags);
+    }
     eventCallback(type, callback, params = []) {
         const VALID = type === "onStart" || type === "onUpdate" || type === "onRepeat" ||
                       type === "onComplete" || type === "onReverseComplete";
@@ -1172,9 +1256,9 @@ class TimelineHandle {
         const wrapped = (typeof callback === "function")
             ? (params && params.length > 0 ? () => callback(...params) : callback)
             : null;
-        const existingEntry = map.get(this._h);
-        const hasArmedNativeComplete = !!(existingEntry && typeof existingEntry.onComplete === "function");
-        if (type === "onComplete" && !hasArmedNativeComplete) {
+        const w = this._gsap._w;
+        const canArmNative = !!(this._h && typeof w.wasm_timeline_set_cb_flags === "function");
+        if (!canArmNative && type === "onComplete") {
             this._dynOnComplete = wrapped;
             if (wrapped) {
                 if (this._killed || (!this._paused && !this.isActive())) {
@@ -1187,7 +1271,7 @@ class TimelineHandle {
             }
             return this;
         }
-        let entry = existingEntry;
+        let entry = map.get(this._h);
         if (!entry && wrapped) {
             entry = {};
             map.set(this._h, entry);
@@ -1195,6 +1279,11 @@ class TimelineHandle {
         if (entry) {
             if (wrapped) entry[type] = wrapped;
             else delete entry[type];
+            if (type === "onComplete") this._dynOnComplete = null;
+            this._syncNativeCbFlags(entry);
+            if (type === "onComplete" && wrapped && (this._killed || (!this._paused && !this.isActive()))) {
+                wrapped();
+            }
         }
         return this;
     }
@@ -1232,6 +1321,15 @@ class TimelineHandle {
         this._resolvePromise();
         this._gsap._w.wasm_timeline_kill(this._h);
         this._gsap._tlCallbacks.delete(this._h);
+        return this;
+    }
+    revert() {
+        for (let i = this._children.length - 1; i >= 0; i--) {
+            const ch = this._children[i];
+            if (ch && typeof ch.revert === "function") ch.revert();
+            else if (ch && typeof ch.kill === "function") ch.kill();
+        }
+        this.kill();
         return this;
     }
 }
@@ -1638,6 +1736,153 @@ export class GsapWasm {
         }
     }
 
+    _captureRevertSnap(list, vars, fromVars) {
+        const n = list.length;
+        if (n === 0 || n > 64) return null;
+        const propKeys = [];
+        const addKeys = (src) => {
+            if (!src || typeof src !== "object") return;
+            for (const k in src) {
+                if (!Object.hasOwn(src, k)) continue;
+                if (RESERVED_VARS.has(k) || k === "__proto__" || k === "constructor" || k === "prototype") continue;
+                if (propKeys.indexOf(k) === -1) propKeys.push(k);
+                if (k === "scale") {
+                    if (propKeys.indexOf("scaleX") === -1) propKeys.push("scaleX");
+                    if (propKeys.indexOf("scaleY") === -1) propKeys.push("scaleY");
+                }
+            }
+        };
+        addKeys(vars);
+        addKeys(fromVars);
+
+        const BASE_DOM_KEYS = ["transform", "opacity", "width", "height", "color", "backgroundColor"];
+        const WASM_NAMES = ["x", "y", "z", "scaleX", "scaleY", "rotation", "rotationX", "rotationY", "skewX", "skewY", "opacity", "width", "height", "r", "g", "b"];
+        const snap = new Array(n);
+        for (let i = 0; i < n; i++) {
+            const t = list[i];
+            if (!t || typeof t !== "object") { snap[i] = null; continue; }
+            const isDom = isDOMElement(t);
+            const tid = this._targetMap.get(t);
+            const wasmVals = new Float64Array(16);
+            if (tid !== undefined) {
+                for (let p = 0; p < 16; p++) wasmVals[p] = this._ch[p][tid];
+            } else {
+                wasmVals[3] = 1;  // scaleX
+                wasmVals[4] = 1;  // scaleY
+                wasmVals[10] = 1; // opacity
+                if (!isDom) {
+                    if (typeof t.scale === "number" && Number.isFinite(t.scale)) {
+                        wasmVals[3] = t.scale;
+                        wasmVals[4] = t.scale;
+                    }
+                    for (let p = 0; p < 16; p++) {
+                        const nm = WASM_NAMES[p];
+                        if (Object.hasOwn(t, nm) && typeof t[nm] === "number" && Number.isFinite(t[nm])) {
+                            wasmVals[p] = t[nm];
+                        }
+                    }
+                }
+            }
+            if (isDom) {
+                const styles = Object.create(null);
+                for (let j = 0; j < BASE_DOM_KEYS.length; j++) {
+                    const sk = BASE_DOM_KEYS[j];
+                    styles[sk] = t.style[sk] ?? "";
+                }
+                for (let j = 0; j < propKeys.length; j++) {
+                    const pk = propKeys[j];
+                    if (pk.startsWith("--")) {
+                        styles[pk] = typeof t.style.getPropertyValue === "function" ? t.style.getPropertyValue(pk) : "";
+                    } else if (!Object.hasOwn(PROP, pk) && pk !== "scale" && pk !== "xPercent" && pk !== "yPercent") {
+                        styles[pk] = t.style[pk] ?? "";
+                    }
+                }
+                const b = this._domBatcher;
+                const domPct = (tid !== undefined && b)
+                    ? {
+                        hasPct: b.hasPct[tid],
+                        xPct: b.xPct[tid],
+                        yPct: b.yPct[tid],
+                        xUnit: b.xUnitStr ? b.xUnitStr.get(tid) : undefined,
+                        yUnit: b.yUnitStr ? b.yUnitStr.get(tid) : undefined,
+                        touchedMask: b.touchedMask[tid],
+                    }
+                    : { hasPct: 0, xPct: 0, yPct: 0, xUnit: undefined, yUnit: undefined, touchedMask: 0 };
+                snap[i] = { target: t, isDom: true, styles, domPct, wasmVals };
+            } else {
+                const props = Object.create(null);
+                const deleteKeys = [];
+                for (let j = 0; j < propKeys.length; j++) {
+                    const pk = propKeys[j];
+                    if (Object.hasOwn(t, pk)) props[pk] = t[pk];
+                    else deleteKeys.push(pk);
+                }
+                snap[i] = { target: t, isDom: false, props, deleteKeys, wasmVals };
+            }
+        }
+        return snap;
+    }
+
+    _restoreRevertSnap(snap) {
+        if (!snap || snap.length === 0) return;
+        this._ensureViews();
+        const b = this._domBatcher;
+        for (let i = 0; i < snap.length; i++) {
+            const s = snap[i];
+            if (!s || !s.target) continue;
+            const t = s.target;
+            const tid = this._targetMap.get(t);
+            if (tid !== undefined && s.wasmVals) {
+                for (let p = 0; p < 16; p++) {
+                    this._w.wasm_target_set(tid, p, s.wasmVals[p]);
+                }
+            }
+            if (s.isDom) {
+                if (tid !== undefined && s.domPct && b) {
+                    b.hasPct[tid] = s.domPct.hasPct;
+                    b.xPct[tid] = s.domPct.xPct;
+                    b.yPct[tid] = s.domPct.yPct;
+                    b.touchedMask[tid] = s.domPct.touchedMask;
+                    if (s.domPct.xUnit !== undefined) {
+                        if (!b.xUnitStr) b.xUnitStr = new Map();
+                        b.xUnitStr.set(tid, s.domPct.xUnit);
+                    } else if (b.xUnitStr) {
+                        b.xUnitStr.delete(tid);
+                    }
+                    if (s.domPct.yUnit !== undefined) {
+                        if (!b.yUnitStr) b.yUnitStr = new Map();
+                        b.yUnitStr.set(tid, s.domPct.yUnit);
+                    } else if (b.yUnitStr) {
+                        b.yUnitStr.delete(tid);
+                    }
+                }
+                const keys = Object.keys(s.styles);
+                for (let j = 0; j < keys.length; j++) {
+                    const k = keys[j];
+                    const v = s.styles[k];
+                    if (k.startsWith("--")) {
+                        if (v === "" && typeof t.style.removeProperty === "function") t.style.removeProperty(k);
+                        else if (typeof t.style.setProperty === "function") t.style.setProperty(k, v);
+                    } else {
+                        t.style[k] = v;
+                    }
+                }
+            } else {
+                const keys = Object.keys(s.props);
+                for (let j = 0; j < keys.length; j++) {
+                    const k = keys[j];
+                    t[k] = s.props[k];
+                }
+                if (s.deleteKeys) {
+                    for (let j = 0; j < s.deleteKeys.length; j++) {
+                        delete t[s.deleteKeys[j]];
+                    }
+                }
+            }
+        }
+        this._w.wasm_clear_frame_buffers();
+    }
+
     _createTweens(targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride, _skipTrack = false) {
         this._ensureViews();
         this._ensureTrackDirty(1);
@@ -1656,6 +1901,7 @@ export class GsapWasm {
         if (this._activeContext && this._activeContext._snapshot) {
             this._activeContext._snapshot(list);
         }
+        const revertSnap = list.length <= 64 ? this._captureRevertSnap(list, vars, fromVars) : null;
 
         if (vars.keyframes && modeFlags === 0) {
             return this._createKeyframes(list, vars, tlHandle, hasPos, posOverride);
@@ -1860,6 +2106,7 @@ export class GsapWasm {
                                 easeId: ease.id, easeP1: ease.p1, easeP2: ease.p2, vars
                             };
                             const grpHandle = new TweenHandle(this, [], list.slice(), bulkH, list.slice(), grpSpec, grpMeta);
+                            grpHandle._revertSnap = revertSnap;
                             if (!_skipTrack) {
                                 this._registerId(vars.id, grpHandle);
                                 if (this._activeContext) this._activeContext._track(grpHandle, list);
@@ -2125,6 +2372,7 @@ export class GsapWasm {
             easeId: ease.id, easeP1: ease.p1, easeP2: ease.p2, vars
         };
         const twHandle = new TweenHandle(this, handles, null, 0, list.slice(), twSpec, twMeta);
+        twHandle._revertSnap = revertSnap;
 
         if (!_skipTrack) {
             this._registerId(vars.id, twHandle);
@@ -3060,8 +3308,26 @@ export class GsapWasm {
                 this._awaiters.delete(anim);
                 continue;
             }
-            if (anim._killed || (!anim._paused && !anim.isActive())) {
+            const dc = anim._dynCbs;
+            const active = !anim._killed && !anim._paused && anim.isActive();
+            if (dc && !anim._killed && !anim._paused) {
+                if (!anim._dynStarted && typeof dc.onStart === "function") {
+                    anim._dynStarted = true;
+                    dc.onStart();
+                }
+                if (typeof dc.onUpdate === "function") {
+                    dc.onUpdate();
+                }
+            }
+            if (anim._killed || (!anim._paused && !active)) {
                 this._awaiters.delete(anim);
+                if (dc && !anim._killed) {
+                    if (anim._reversed && typeof dc.onReverseComplete === "function") {
+                        dc.onReverseComplete();
+                    } else if (!anim._reversed && typeof dc.onComplete === "function") {
+                        dc.onComplete();
+                    }
+                }
                 anim._resolvePromise();
             }
         }

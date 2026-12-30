@@ -1787,6 +1787,54 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 31: v3.1 tw.revert(), tl.revert() & tl.getNestedLabelTime()
+  // --------------------------------------------------------------------------
+  {
+    const card = document.getElementById("d31-card");
+    const stat = document.getElementById("d31-stat");
+    const readout = document.getElementById("d31-readout");
+    const btnPlay = document.getElementById("d31-play");
+    const btnNested = document.getElementById("d31-nested");
+    const btnRevert = document.getElementById("d31-revert");
+    if (card && stat && readout) {
+      let d31Master = null;
+      const buildMaster = () => {
+        if (d31Master) d31Master.revert();
+        const sub = gsap.timeline();
+        sub.to(card, { x: 220, rotation: 180, opacity: 0.45, duration: 0.8, ease: "power2.out" }, 0);
+        sub.addLabel("deep-apex", 0.4);
+        sub.timeScale(2);
+
+        const m = gsap.timeline({ paused: true });
+        m.to(card, { x: 90, duration: 0.5, ease: "power1.out" }, 0);
+        m.add(sub, 0.5);
+        d31Master = m;
+        return m;
+      };
+      buildMaster();
+
+      if (btnPlay) btnPlay.addEventListener("click", () => {
+        const m = buildMaster();
+        m.play(0);
+        stat.textContent = "Playing multi-segment timeline (master + 2x nested child)";
+        readout.textContent = `getNestedLabelTime("deep-apex") = ${m.getNestedLabelTime("deep-apex").toFixed(2)}s`;
+      });
+      if (btnNested) btnNested.addEventListener("click", () => {
+        const m = d31Master && !d31Master._killed ? d31Master : buildMaster();
+        const t = m.getNestedLabelTime("deep-apex");
+        m.seek("deep-apex").pause();
+        stat.textContent = `master.seek("deep-apex") -> jumped to ${t.toFixed(2)}s`;
+        readout.textContent = `time()=${m.time().toFixed(2)}s · inline opacity=${card.style.opacity || "0.92"} · transform=${card.style.transform || "none"}`;
+      });
+      if (btnRevert) btnRevert.addEventListener("click", () => {
+        if (d31Master) d31Master.revert();
+        stat.textContent = "tl.revert() restored exact pre-animation inline styles & killed timeline!";
+        readout.textContent = `Reverted · opacity=${card.style.opacity || "(clean)"} · transform=${card.style.transform || "(clean)"}`;
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

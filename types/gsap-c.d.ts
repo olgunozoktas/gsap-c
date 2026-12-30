@@ -149,6 +149,7 @@ export interface TweenHandle {
     timeScale(): number;
     timeScale(value: number): this;
     kill(): this;
+    revert(): this;
     scrollTrigger?: ScrollTriggerHandle;
 }
 
@@ -162,6 +163,7 @@ export interface TimelineHandle {
     addLabel(name: string, position?: number | string): this;
     removeLabel(name: string): this;
     getLabelsArray(): { label: string; time: number }[];
+    getNestedLabelTime(label: string): number | undefined;
     remove(child: TimelineHandle | TweenHandle | string): this;
     currentLabel(): string | undefined;
     currentLabel(value: string): this;
@@ -217,6 +219,7 @@ export interface TimelineHandle {
     timeScale(): number;
     timeScale(value: number): this;
     kill(): this;
+    revert(): this;
     scrollTrigger?: ScrollTriggerHandle;
 }
 

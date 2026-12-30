@@ -361,29 +361,87 @@ function attachFullPlugins(gsap) {
 
     // gsap.quickSetter(target, prop, unit?) — immediately syncs WASM + JS/DOM target with optional unit!
     gsap.quickSetter = (target, prop, unit = "") => {
+        if (typeof target === "string" && typeof document !== "undefined") {
+            target = document.querySelector(target);
+        }
         const isCssVar = typeof prop === "string" && prop.startsWith("--");
         const hasProp = typeof prop === "string" && Object.hasOwn(PROP, prop);
+        const isScale = prop === "scale";
         if (!isCssVar && !isSafeKey(prop)) {
             throw new Error(`Unknown or unsafe property: ${prop}`);
         }
-        const isDom = !!(target && typeof target === "object" && typeof target.nodeType === "number" && target.style !== undefined);
-        if (!hasProp && !isDom && !isCssVar) {
-            throw new Error(`Unknown or unsafe property: ${prop}`);
+        if (!target || typeof target !== "object") {
+            return () => {};
         }
+        const isDom = typeof target.nodeType === "number" && target.style !== undefined;
         const unitStr = typeof unit === "string" ? unit : "";
-        const isObj = target && typeof target === "object" && !isDom;
+        const isObj = !isDom;
         const pid = hasProp ? PROP[prop] : -1;
+        const isTransformProp = isScale || (pid >= 0 && pid <= 9);
+        const isXY = prop === "x" || prop === "y";
         const defaultDomUnit = (prop === "x" || prop === "y" || prop === "z" || prop === "width" || prop === "height")
             ? "px"
-            : ((prop === "rotation" || prop === "skewX" || prop === "skewY") ? "deg" : "");
-        const useWasmDom = isDom && hasProp && (unitStr === "" || unitStr === defaultDomUnit);
-        const tid = (useWasmDom || (isObj && hasProp && unitStr === "")) ? gsap._ensureTarget(target) : -1;
+            : ((prop === "rotation" || prop === "rotationX" || prop === "rotationY" || prop === "skewX" || prop === "skewY") ? "deg" : "");
+        const useWasmDom = isDom && (hasProp || isScale) && (unitStr === "" || unitStr === defaultDomUnit);
+        const useDomBatcherUnit = isDom && isXY && unitStr !== "" && unitStr !== "px";
+        const tid = (useWasmDom || useDomBatcherUnit || (isDom && isTransformProp) || (isObj && (hasProp || isScale) && unitStr === ""))
+            ? gsap._ensureTarget(target)
+            : -1;
+
+        const applyWasmNumber = (n) => {
+            if (tid < 0) return;
+            gsap._ensureViews();
+            gsap._ensureTrackDirty(1);
+            if (isScale) {
+                gsap._w.wasm_target_set(tid, PROP.scaleX, n);
+                gsap._w.wasm_target_set(tid, PROP.scaleY, n);
+            } else if (pid >= 0) {
+                gsap._w.wasm_target_set(tid, pid, n);
+            }
+            gsap._syncDirty(true, true, true);
+        };
+
+        const applyDomUnitTranslate = (n, u) => {
+            if (tid < 0) return;
+            gsap._ensureViews();
+            gsap._domBatcher._ensureCache(gsap._channels, gsap._maxTargets);
+            if (u === "%") {
+                gsap._domBatcher.setPercent(tid, prop === "y", n);
+            } else {
+                gsap._domBatcher.setUnitTranslate(tid, prop === "y", `${n}${u}`);
+            }
+        };
 
         return (val) => {
             if (typeof val === "string") {
                 if (isDom) {
-                    if (isCssVar) target.style.setProperty(prop, val);
-                    else target.style[prop] = val;
+                    if (isCssVar) {
+                        target.style.setProperty(prop, val);
+                        return;
+                    }
+                    if (isTransformProp) {
+                        const m = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*([a-z%]*)\s*$/i.exec(val);
+                        if (m) {
+                            const num = parseFloat(m[1]);
+                            const u = m[2] || unitStr;
+                            if (Number.isFinite(num)) {
+                                if (isXY && u && u !== "px") {
+                                    applyDomUnitTranslate(num, u);
+                                } else {
+                                    applyWasmNumber(num);
+                                }
+                                return;
+                            }
+                        }
+                        if (isXY) {
+                            gsap._ensureViews();
+                            gsap._domBatcher._ensureCache(gsap._channels, gsap._maxTargets);
+                            gsap._domBatcher.setUnitTranslate(tid, prop === "y", val);
+                            return;
+                        }
+                        return;
+                    }
+                    target.style[prop] = val;
                     return;
                 }
                 if (isObj) {
@@ -393,11 +451,12 @@ function attachFullPlugins(gsap) {
             }
             const n = +val;
             if (!Number.isFinite(n)) return;
-            if (useWasmDom) {
-                gsap._ensureViews();
-                gsap._ensureTrackDirty(1);
-                gsap._w.wasm_target_set(tid, pid, n);
-                gsap._syncDirty(true, true, true);
+            if (useDomBatcherUnit) {
+                applyDomUnitTranslate(n, unitStr);
+                return;
+            }
+            if (useWasmDom || (isDom && isTransformProp)) {
+                applyWasmNumber(n);
                 return;
             }
             if (isDom) {
@@ -409,12 +468,12 @@ function attachFullPlugins(gsap) {
             if (isObj) {
                 if (unitStr) {
                     target[prop] = `${n}${unitStr}`;
-                } else {
-                    gsap._ensureViews();
-                    gsap._ensureTrackDirty(1);
-                    gsap._w.wasm_target_set(tid, pid, n);
+                } else if (tid >= 0 && (pid >= 0 || isScale)) {
+                    applyWasmNumber(n);
                     target[prop] = n;
-                    gsap._syncDirty(true, true, true);
+                    if (isScale) { target.scaleX = n; target.scaleY = n; }
+                } else {
+                    target[prop] = n;
                 }
             }
         };

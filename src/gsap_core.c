@@ -1319,7 +1319,7 @@ static double tween_current_total_time(const gsap_engine_t *e, const gsap_tween_
     double raw = (tw->flags & GSAP_TW_FLAG_REVERSED)
         ? ((tw->start_time - tl_now) * tw->time_scale)
         : ((tl_now - tw->start_time) * tw->time_scale);
-    if (raw < 0.0) raw = 0.0;
+    if (raw < 0.0 && (tw->flags & GSAP_TW_FLAG_REVERSED)) raw = 0.0;
     if (tw->repeat >= 0) {
         double td = tween_total_duration(tw);
         if (raw > td) raw = td;
@@ -1361,7 +1361,9 @@ void gsap_tween_pause(gsap_engine_t *e, gsap_handle_t h) {
     if (!tw || tw->state != GSAP_STATE_ACTIVE) return;
     double cur = tween_current_total_time(e, tw);
     tw->total_time = cur;
-    if (tw->repeat == 0 || (!(tw->flags & GSAP_TW_FLAG_REVERSED) && cur >= 0.0 && cur < tw->duration)) {
+    if (cur < 0.0) {
+        tw->local_time = 0.0;
+    } else if (tw->repeat == 0 || (!(tw->flags & GSAP_TW_FLAG_REVERSED) && cur < tw->duration)) {
         tw->local_time = cur;
     }
     tw->state = GSAP_STATE_PAUSED;
@@ -1381,7 +1383,9 @@ void gsap_tween_play(gsap_engine_t *e, gsap_handle_t h) {
         tw->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
     }
     tw->total_time = cur;
-    if (tw->repeat == 0 || (cur >= 0.0 && cur < tw->duration)) {
+    if (cur < 0.0) {
+        tw->local_time = 0.0;
+    } else if (tw->repeat == 0 || cur < tw->duration) {
         tw->local_time = cur;
     }
     tween_reanchor_start(e, tw, cur);
@@ -1408,6 +1412,7 @@ void gsap_tween_reverse(gsap_engine_t *e, gsap_handle_t h) {
     if (!tw) return;
     /* Idempotent reverse (sets REVERSED, never toggles; unpauses; re-anchors smoothly!) */
     double cur = tween_current_total_time(e, tw);
+    if (cur < 0.0) cur = 0.0;
     if (tw->state == GSAP_STATE_COMPLETED && !(tw->flags & GSAP_TW_FLAG_REVERSED) && tw->repeat >= 0) {
         cur = tween_total_duration(tw);
     }
@@ -1493,6 +1498,12 @@ double gsap_tween_get_timescale(const gsap_engine_t *e, gsap_handle_t h) {
     return e->tweens[gsap_v_handle_slot(h)].time_scale;
 }
 
+void gsap_tween_set_cb_flags(gsap_engine_t *e, gsap_handle_t h, uint32_t cb_flags) {
+    gsap_tween_t *tw = resolve_tween(e, h, NULL);
+    if (!tw) return;
+    tw->cb_flags = cb_flags;
+}
+
 void gsap_tween_kill(gsap_engine_t *e, gsap_handle_t h) {
     uint32_t slot = 0;
     if (!resolve_tween(e, h, &slot)) return;
@@ -1566,24 +1577,33 @@ int gsap_tween_reparent(gsap_engine_t *e, gsap_handle_t tw_h, gsap_handle_t pare
 
 static void render_timeline_children(gsap_engine_t *e, uint32_t tl_slot, double tl_time, uint32_t depth);
 
-static void eval_timeline_child_tween(gsap_engine_t *e, uint32_t slot, gsap_tween_t *tw, double tl_time) {
-    if (tw->state == GSAP_STATE_FREE) return;
+static int eval_timeline_child_tween(
+    gsap_engine_t *e,
+    uint32_t slot,
+    gsap_tween_t *tw,
+    double tl_time,
+    int force_render
+) {
+    if (tw->state == GSAP_STATE_FREE) return 0;
     double raw = (tl_time - tw->start_time) * tw->time_scale;
     const double TINY = 1e-9;
 
     if (raw < 0.0) {
         /* Rewind previously rendered or fired child cleanly to start (fixes seek/yoyo/reverse/restart!) */
         if (tw->flags & (GSAP_TW_FLAG_RENDERED | GSAP_TW_FLAG_COMPLETED_EV | GSAP_TW_FLAG_STARTED_EV)) {
+            int did_render = 0;
             if ((tw->flags & GSAP_TW_FLAG_RENDERED) && !(tw->flags & GSAP_TW_FLAG_DELAYED_CALL)) {
                 render_tween_at_ratio(e, tw, 0.0, 0.0);
+                did_render = 1;
             }
             tw->local_time = 0.0;
             tw->total_time = 0.0;
             tw->prev_total_time = -1.0;
             tw->iteration = 0;
             tw->flags &= ~(GSAP_TW_FLAG_RENDERED | GSAP_TW_FLAG_COMPLETED_EV | GSAP_TW_FLAG_STARTED_EV);
+            return did_render;
         }
-        return;
+        return 0;
     }
 
     if (!(tw->flags & GSAP_TW_FLAG_INITED)) {
@@ -1661,6 +1681,9 @@ static void eval_timeline_child_tween(gsap_engine_t *e, uint32_t slot, gsap_twee
         if (tw->cb_flags & GSAP_CB_UPDATE) {
             push_event(e, gsap_v_pack_handle(slot, tw->gen), GSAP_EV_UPDATE);
         }
+    } else if (force_render && !(tw->flags & GSAP_TW_FLAG_DELAYED_CALL)) {
+        /* A later child tween was just rewound on this scrub; restore this earlier tween's exact value */
+        render_tween_at_ratio(e, tw, p, local_t);
     }
 
     if (completed) {
@@ -1674,6 +1697,7 @@ static void eval_timeline_child_tween(gsap_engine_t *e, uint32_t slot, gsap_twee
     } else {
         tw->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
     }
+    return 0;
 }
 
 static void sync_nested_timeline(gsap_engine_t *e, uint32_t child_slot, double parent_local_time, uint32_t depth) {
@@ -1759,25 +1783,59 @@ static void render_timeline_children(gsap_engine_t *e, uint32_t tl_slot, double 
     if (tl_slot == 0u || tl_slot >= e->max_timelines || depth >= e->max_timelines) return;
     gsap_timeline_t *tl = &e->timelines[tl_slot];
 
-    /* 1a. Pass 1: Rewind any future child tweens (tl_time < start_time) FIRST so their
-     *     reset to start_val never overwrites an earlier active tween on the same target! */
+    /* 1a. Pass 1: Rewind any future child tweens (tl_time < start_time) in REVERSE list order
+     *     so earliest future tween's start_val wins on backward scrubs to t=0! */
+    uint32_t rev_slots[256];
+    uint32_t total_future = 0u;
     uint32_t cur = tl->first_tween;
     while (cur != GSAP_NO_SLOT) {
         gsap_tween_t *tw = &e->tweens[cur];
         uint32_t next = tw->tl_next;
         if (tw->state != GSAP_STATE_FREE && tl_time < tw->start_time) {
-            eval_timeline_child_tween(e, cur, tw, tl_time);
+            if (total_future < 256u) rev_slots[total_future] = cur;
+            total_future++;
         }
         cur = next;
     }
 
-    /* 1b. Pass 2: Evaluate all active & completed child tweens (tl_time >= start_time) */
+    int rewound_any = 0;
+    if (total_future <= 256u) {
+        for (uint32_t k = total_future; k > 0u; k--) {
+            uint32_t s = rev_slots[k - 1u];
+            if (eval_timeline_child_tween(e, s, &e->tweens[s], tl_time, 0)) rewound_any = 1;
+        }
+    } else {
+        uint32_t remaining = total_future;
+        while (remaining > 0u) {
+            uint32_t chunk_start = (remaining > 256u) ? (remaining - 256u) : 0u;
+            uint32_t chunk_n = remaining - chunk_start;
+            uint32_t seen = 0u;
+            cur = tl->first_tween;
+            while (cur != GSAP_NO_SLOT && seen < remaining) {
+                gsap_tween_t *tw = &e->tweens[cur];
+                uint32_t next = tw->tl_next;
+                if (tw->state != GSAP_STATE_FREE && tl_time < tw->start_time) {
+                    if (seen >= chunk_start) rev_slots[seen - chunk_start] = cur;
+                    seen++;
+                }
+                cur = next;
+            }
+            for (uint32_t k = chunk_n; k > 0u; k--) {
+                uint32_t s = rev_slots[k - 1u];
+                if (eval_timeline_child_tween(e, s, &e->tweens[s], tl_time, 0)) rewound_any = 1;
+            }
+            remaining = chunk_start;
+        }
+    }
+
+    /* 1b. Pass 2: Evaluate all active & completed child tweens (tl_time >= start_time).
+     *     If Pass 1 rewound any later tween, force earlier completed tweens to restore their end value! */
     cur = tl->first_tween;
     while (cur != GSAP_NO_SLOT) {
         gsap_tween_t *tw = &e->tweens[cur];
         uint32_t next = tw->tl_next;
         if (tw->state != GSAP_STATE_FREE && tl_time >= tw->start_time) {
-            eval_timeline_child_tween(e, cur, tw, tl_time);
+            (void)eval_timeline_child_tween(e, cur, tw, tl_time, rewound_any);
         }
         cur = next;
     }
@@ -1871,6 +1929,17 @@ double gsap_timeline_duration(const gsap_engine_t *e, gsap_handle_t tl_h) {
     const gsap_timeline_t *tl = resolve_timeline_const(e, tl_h, NULL);
     if (!tl) return 0.0;
     return tl->duration;
+}
+
+int gsap_timeline_is_active(const gsap_engine_t *e, gsap_handle_t tl_h) {
+    const gsap_timeline_t *tl = resolve_timeline_const(e, tl_h, NULL);
+    return (tl && tl->state == GSAP_STATE_ACTIVE) ? 1 : 0;
+}
+
+void gsap_timeline_set_cb_flags(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t cb_flags) {
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
+    if (!tl) return;
+    tl->cb_flags = cb_flags;
 }
 
 void gsap_timeline_play(gsap_engine_t *e, gsap_handle_t tl_h) {
@@ -2585,6 +2654,14 @@ double gsap_bulk_get_progress(const gsap_engine_t *e, uint32_t bh) {
     double total = bb->duration + (bb->has_stagger ? bb->max_delay : 0.0);
     if (total <= 0.0) return 1.0;
     return gsap_clamp01(bb->local_time / total);
+}
+
+int gsap_bulk_is_active(const gsap_engine_t *e, uint32_t bh) {
+    if (!e || bh == 0u) return 0;
+    uint32_t slot_p1 = bh & 0xFFu;
+    if (slot_p1 == 0u || slot_p1 > GSAP_MAX_BULK_BATCHES) return 0;
+    const gsap_bulk_batch_t *bb = &e->bulk_batches[slot_p1 - 1u];
+    return (bb->active && !bb->paused && bb->gen == (bh >> 8)) ? 1 : 0;
 }
 
 void gsap_bulk_set_timescale(gsap_engine_t *e, uint32_t bh, double ts) {

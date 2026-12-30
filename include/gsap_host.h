@@ -214,6 +214,27 @@ uint32_t gsap_host_animate_batch(
     gsap_anim_t *out_anims /* nullable */
 );
 
+typedef struct {
+    uint32_t struct_size;
+    uint32_t prop_count;
+    uint32_t prop_ids[GSAP_PROP_COUNT];
+    double   to_vals[GSAP_PROP_COUNT];
+    double   stiffness;                      /* <= 0 => default 220.0 */
+    double   damping;                        /* <= 0 => default 18.0 */
+    double   mass;                           /* <= 0 => default 1.0 */
+    double   initial_vel[GSAP_PROP_COUNT];   /* optional units/sec when has_initial_vel == 1 */
+    uint32_t has_initial_vel;                /* 0 => auto-inherit live velocity on retarget */
+    uint32_t cb_flags;                       /* GSAP_CB_* */
+    uint64_t user_tag;
+} gsap_spring_desc_t;
+
+GSAP_HOST_NODISCARD
+gsap_status_t gsap_host_spring_to(
+    gsap_host_t *host,
+    gsap_binding_t binding,
+    const gsap_spring_desc_t *desc
+);
+
 gsap_status_t gsap_host_cancel(gsap_host_t *host, gsap_anim_t anim);
 gsap_status_t gsap_host_cancel_binding(gsap_host_t *host, gsap_binding_t binding, uint16_t prop_mask);
 gsap_status_t gsap_host_pause_anim(gsap_host_t *host, gsap_anim_t anim);

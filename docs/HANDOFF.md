@@ -152,10 +152,32 @@ Shipped the **v3.0.0** milestone across the C11/C23 core, Native GPUI Host, JS/W
   - Added **Test 23** in `tests/test_full_parity.mjs` (**23/23 PASS**) and **Demo 30** (`#label-transport-ratio`: interactive label pills, label transport buttons, live WASM `tw.ratio` curve meter, and `quickSetter(dot, "x", "px")`) in `docs/index.html` + `docs/app.js` (30 live demos total).
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v3.1.0 • Native GPUI Velocity-Preserving `gsap_host_spring_to` + `tw.revert()` / `tl.revert()` + `tl.getNestedLabelTime()`
+
+Added zero-allocation analytical velocity-preserving springs directly to the Native C11/C23 GPUI Host Adapter, GSAP 3.11+ `tw.revert()` / `tl.revert()`, recursive `tl.getNestedLabelTime()` (with nested label seek support), and a fresh zero-knowledge adversarial code audit:
+- **Native C11/C23 GPUI Host (`include/gsap_host.h`, `src/gsap_host.c`, `examples/native_gpui_harness.c`)**:
+  - Added `gsap_spring_desc_t` and `gsap_host_spring_to(host, binding, desc)` backed by a pre-allocated single-arena dense spring pool (`0 steady-state allocations`, single `if (host->live_spring_count > 0u)` check = zero overhead when unused).
+  - Re-calling `gsap_host_spring_to` mid-flight automatically inherits the exact analytical instantaneous velocity from `gsap_spring_eval` so momentum carries smoothly without discontinuity! Integrated into `gsap_host_advance`, `gsap_host_next_wake`, `gsap_host_get_stats`, `gsap_host_unbind`, `gsap_host_cancel_binding`, `schedule_anim` overwrite protection, and `reduced_motion` policies.
+  - Added **Section P** & **Section Q** in `examples/native_gpui_harness.c` (**614/614 PASS** across GCC C11, Clang C23, and ASan/UBSan; 0 layout invalidations, 0 steady-state allocs).
+- **JS/WASM/Types & Demo 31 (`js/gsap-wasm.js`, `js/all.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`, `examples/browser-demo.*`)**:
+  - Added `TweenHandle.revert()` (lightweight snapshot capture for `<= 64` targets keeping 10k/50k bulk benchmarks zero-alloc; restores exact pre-tween JS properties, deletes newly added JS keys, restores brand-new target WASM channels, DOM inline styles, DOMBatcher `xPercent`/`yPercent`/units, and CSS `--vars`) and `TimelineHandle.revert()` (reverse-order child unwind).
+  - Added `TimelineHandle.getNestedLabelTime(label)` (timeScale-aware recursive nested label lookup) and wired nested labels into `tl.seek`/`play`/`pause`/`reverse("nested-label")`.
+  - Added **Tests 24–25** in `tests/test_full_parity.mjs` (**25/25 PASS**) and **Demo 31** (`#tween-revert-nested-labels`) in `docs/index.html` + `docs/app.js` (31 live demos total).
+- **Zero-Knowledge Adversarial Audit Hardening (8/8 findings fixed & regression-tested)**:
+  1. `src/gsap_core.c`: Reverse-order Pass 1 future-tween rewind + `force_render` Pass 2 in `render_timeline_children` for exact multi-segment backward scrubs (`tests/test_core.c`: **237/237 PASS**).
+  2. `src/gsap_host.c` & `src/gsap_core.c`: Skip `GSAP_STATE_PAUSED` in `gsap_host_advance` smart deadline clamp & `gsap_host_get_stats`; preserve negative delayed `total_time` on pause and sync `m->start_engine_ns`/`m->delayed` in `gsap_host_resume_anim`.
+  3. `js/gsap-wasm.js`: Populate default `wasmVals` on brand-new targets, delete newly added plain JS keys, and snapshot/restore `DOMBatcher` `xPct`/`yPct`/units in `revert()`.
+  4. `js/all.js`: Harden `gsap.quickSetter(target, prop, unit)` for CSS selectors, arbitrary plain JS keys, DOM transform units (`%`, `vw`, `em`) via `DOMBatcher`, and numeric `"50px"` strings.
+  5. `src/gsap_host.c`: Check `gsap_host_spring_to` pool capacity before killing competing tweens, emit `GSAP_EV_COMPLETE` when all channels are already settled, and match real-time velocity under `GSAP_REDUCED_MOTION_SHORTEN_10X` (`v0_norm = v_abs / (span * ts)`).
+  6. `src/gsap_host.c`: Validate `desc->struct_size` before copying in `gsap_host_animate_batch`; arm, forward, and clean up `GSAP_EV_REVERSE_COMPLETE` in `gsap_host_advance`.
+  7. `include/gsap.h`, `src/gsap_core.c`, `src/gsap_wasm.c`, `js/gsap-wasm.js`: Added `gsap_bulk_is_active`, `gsap_timeline_is_active`, `gsap_tween_set_cb_flags`, `gsap_timeline_set_cb_flags` + bulk `_dynCbs` dispatch so reversed `await tl`/`await bulkTw` resolve cleanly and dynamic `eventCallback()` arms all 5 events natively!
+  8. `js/gsap-wasm.js`: Check `wasm_timeline_reparent` return before mutating `_children` (cycle guard) and resolve `_resolvePosition` labels from `this.labels` so `removeLabel()` prevents `seek()`.
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**: 237/237 C11 core + 614/614 C11/C23/ASan host + 25/25 full parity) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v3.1.0 Candidate**:
-  - Native C11/C23 Core/Host: Add native C timeline support to `gsap_host.h` (`gsap_host_timeline_create` / `gsap_host_timeline_add` / `gsap_host_timeline_seek` / `gsap_host_timeline_pause` / `gsap_host_timeline_resume`) OR native C spring retarget helper `gsap_host_spring_to` with instantaneous velocity preservation across bindings!
-  - JS/WASM: Add `TweenHandle.revert()` (single-tween revert matching GSAP 3.11+ `tw.revert()`), `TimelineHandle.revert()`, `gsap.timeline().addLabel()` relative chaining, and `gsap.utils.interpolate` complex object/color array parity check + Demo 31.
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v3.0.0) to pick up `0.39% @ 240 Hz` frames, `animate_batch`, `seek_anim`, `reverse_anim`, and per-animation `pause_anim`/`resume_anim`/`set_anim_timescale`/`get_anim_progress`.
+- **v3.2.0 Candidate**:
+  - Native C11/C23 Core/Host: Add `gsap_host_timeline_*` native C timeline choreography API OR extend `GsapHost.tla` / `BulkCycle.tla` formal model for host spring & batch invariants.
+  - JS/WASM: Add `TweenHandle.yoyo(val)` / `repeat(val)` / `repeatDelay(val)` / `delay(val)` / `duration(val)` live setter overloads + `TimelineHandle.getLabelsArray()` nested option + Demo 32.
+- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v3.1.0) to pick up velocity-preserving `gsap_host_spring_to`, `animate_batch`, `seek_anim`, `reverse_anim`, and `0.39% @ 240 Hz` frames.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

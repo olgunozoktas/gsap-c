@@ -1356,4 +1356,178 @@ test("23. v3.0 tw.vars/ratio, tl.vars/getLabelsArray, label seek/play/pause/reve
     assert.ok(String(dom.style.transform).includes("90"), `expected transform with 90px, got ${dom.style.transform}`);
 });
 
+// 24. v3.1 tw.revert(), tl.revert() (JS + DOM + CSS --vars) & tl.getNestedLabelTime() + nested label seek
+test("24. v3.1 tw.revert(), tl.revert(), tl.getNestedLabelTime() & nested label seek", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. Single tween revert on plain JS object
+    const obj = { x: 15, y: 25 };
+    const tw = g.to(obj, { x: 200, y: 300, duration: 1.0, ease: "none" });
+    g.tick(0.5);
+    assert.ok(obj.x > 90 && obj.y > 140);
+    tw.revert();
+    assert.equal(obj.x, 15, "tw.revert() restores exact pre-tween x");
+    assert.equal(obj.y, 25, "tw.revert() restores exact pre-tween y");
+    assert.equal(tw.isActive(), false);
+    g.tick(0.5);
+    assert.equal(obj.x, 15, "reverted tween stays killed on subsequent ticks");
+
+    // 2. Single tween revert on mock DOM element (inline style + CSS custom property)
+    const el = makeMockEl();
+    el.style.opacity = "0.85";
+    el.style.setProperty("--glow", "4px");
+    const twDom = g.to(el, { x: 120, opacity: 0.2, "--glow": "28px", duration: 1.0, ease: "none" });
+    g.tick(0.5);
+    assert.notEqual(el.style.opacity, "0.85");
+    twDom.revert();
+    assert.equal(el.style.opacity, "0.85", "tw.revert() restores DOM opacity");
+    assert.equal(el.style.transform, "", "tw.revert() clears inline transform");
+    assert.equal(el.style.getPropertyValue("--glow"), "4px", "tw.revert() restores CSS custom var");
+
+    // 3. Multi-segment Timeline revert() restores TRUE pre-timeline state (reverse child unwind)
+    const ship = { x: 10, rotation: 0 };
+    const tl = g.timeline();
+    tl.to(ship, { x: 100, duration: 0.5, ease: "none" }, 0);
+    tl.to(ship, { x: 250, rotation: 90, duration: 0.5, ease: "none" }, 0.5);
+    g.tick(0.8);
+    assert.ok(ship.x > 150 && ship.rotation > 40);
+    tl.revert();
+    assert.equal(ship.x, 10, "tl.revert() restores original pre-timeline x=10 across chained tweens");
+    assert.equal(ship.rotation, 0, "tl.revert() restores original rotation=0");
+    assert.equal(tl.isActive(), false);
+
+    // 4. Nested timeline getNestedLabelTime() (including child timeScale=2) + master.seek("nested-label")
+    const pod = { x: 0 };
+    const child = g.timeline();
+    child.to(pod, { x: 100, duration: 1.0, ease: "none" }, 0);
+    child.addLabel("halfway", 0.5);
+    child.addLabel("touchdown", 1.0);
+    child.timeScale(2); // 1.0s child runs in 0.5s of master time; halfway(0.5) => 0.25s offset!
+
+    const master = g.timeline({ paused: true });
+    master.addLabel("intro", 0);
+    master.to({ z: 0 }, { z: 10, duration: 1.0, ease: "none" }, 0);
+    master.add(child, 1.0);
+
+    assert.equal(master.getNestedLabelTime("intro"), 0);
+    assert.ok(Math.abs(master.getNestedLabelTime("halfway") - 1.25) < 1e-6, `expected 1.25, got ${master.getNestedLabelTime("halfway")}`);
+    assert.ok(Math.abs(master.getNestedLabelTime("touchdown") - 1.5) < 1e-6);
+    assert.equal(master.getNestedLabelTime("missing"), undefined);
+
+    master.seek("halfway");
+    assert.ok(Math.abs(master.time() - 1.25) < 1e-3);
+    assert.ok(Math.abs(pod.x - 50) < 1e-2, `master.seek('halfway') expected pod.x=50, got ${pod.x}`);
+});
+
+await (async () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. HIGH-3: brand-new target revert() restores WASM channels, deletes added JS keys, and clears xPercent/yPercent
+    const freshObj = { x: 12 };
+    const twFresh = g.to(freshObj, { x: 250, bonusKey: 99, duration: 0.2, ease: "none" });
+    g.tick(0.2);
+    assert.ok(Math.abs(freshObj.x - 250) < 1e-3);
+    assert.equal(freshObj.bonusKey, 99);
+    twFresh.revert();
+    assert.ok(Math.abs(freshObj.x - 12) < 1e-3, `revert restored freshObj.x=12, got ${freshObj.x}`);
+    assert.ok(Math.abs(g.getProperty(freshObj, "x") - 12) < 1e-3, `revert restored WASM x=12, got ${g.getProperty(freshObj, "x")}`);
+    assert.equal("bonusKey" in freshObj, false, "revert deleted absent key added by tween");
+
+    const pctEl = makeMockEl();
+    const twPct = g.to(pctEl, { xPercent: 50, x: 40, duration: 0.2, ease: "none" });
+    g.tick(0.2);
+    assert.ok(pctEl.style.transform.includes("50%"), `expected 50% transform, got ${pctEl.style.transform}`);
+    twPct.revert();
+    assert.equal(pctEl.style.transform, "");
+    g.to(pctEl, { x: 20, duration: 0.1, ease: "none" });
+    g.tick(0.1);
+    assert.equal(pctEl.style.transform.includes("50%"), false, `xPercent must NOT leak after revert: ${pctEl.style.transform}`);
+
+    // 2. MEDIUM-HIGH-7: reversed await tl & bulkTw resolve, dynamic eventCallback arms C/WASM natively
+    const revObj = { x: 0 };
+    let dynUpdates = 0;
+    let dynRevComplete = 0;
+    const revTl = g.timeline();
+    revTl.to(revObj, { x: 100, duration: 0.2, ease: "none" });
+    revTl.eventCallback("onUpdate", () => { dynUpdates++; });
+    revTl.eventCallback("onReverseComplete", () => { dynRevComplete++; });
+    g.tick(0.1);
+    assert.ok(dynUpdates >= 1, `dynamic timeline onUpdate fired (${dynUpdates})`);
+    revTl.reverse();
+    let tlResolved = false;
+    const tlP = revTl.then(() => { tlResolved = true; });
+    g.tick(0.2);
+    await tlP;
+    assert.equal(tlResolved, true, "reversed timeline .then() resolved");
+    assert.equal(dynRevComplete, 1, "dynamic timeline onReverseComplete fired natively");
+
+    const twDynObj = { x: 0 };
+    let twUpdates = 0;
+    let twRevDone = 0;
+    const twDyn = g.to(twDynObj, { x: 80, duration: 0.2, ease: "none", id: "dyn-ind" });
+    twDyn.eventCallback("onUpdate", () => { twUpdates++; });
+    twDyn.eventCallback("onReverseComplete", () => { twRevDone++; });
+    g.tick(0.1);
+    assert.ok(twUpdates >= 1, `dynamic tween onUpdate fired (${twUpdates})`);
+    twDyn.reverse();
+    g.tick(0.2);
+    assert.equal(twRevDone, 1, "dynamic tween onReverseComplete fired natively");
+
+    const bulkTargets = Array.from({ length: 12 }, () => ({ x: 0 }));
+    const bulkTw = g.to(bulkTargets, { x: 100, duration: 0.2, ease: "none" });
+    g.tick(0.1);
+    bulkTw.reverse();
+    let bulkResolved = false;
+    const bulkP = bulkTw.then(() => { bulkResolved = true; });
+    g.tick(0.2);
+    await bulkP;
+    assert.equal(bulkResolved, true, "reversed bulk tween .then() resolved");
+
+    // 3. MEDIUM-8: cycle rejection in TimelineHandle.add() + removeLabel() prevents seek()
+    const cycA = g.timeline({ paused: true });
+    const cycB = g.timeline({ paused: true });
+    cycA.addLabel("keep", 0.5).addLabel("drop", 1.0);
+    cycA.add(cycB, 0);
+    cycB.add(cycA, 0); // cycle MUST be rejected!
+    assert.equal(cycB.getChildren().includes(cycA), false, "cycle child NOT pushed to _children");
+    assert.equal(cycA.getNestedLabelTime("missing"), undefined, "getNestedLabelTime terminates safely");
+    assert.equal(cycA.getById("missing"), undefined, "getById terminates safely");
+
+    cycA.to({ x: 0 }, { x: 50, duration: 2.0, ease: "none" }, 0);
+    cycA.removeLabel("drop");
+    cycA.seek(0.2);
+    cycA.seek("drop"); // must be a no-op since "drop" was removed!
+    assert.ok(Math.abs(cycA.time() - 0.2) < 1e-3, `removed label must not seek, got time=${cycA.time()}`);
+
+    // 4. HIGH-4: quickSetter supports selector targets, arbitrary JS keys, DOM % / vw units, and "50px" strings without invalid style.x
+    const jsAny = { score: 0 };
+    const setScore = g.quickSetter(jsAny, "score");
+    setScore(42);
+    assert.equal(jsAny.score, 42);
+
+    const qsDom = makeMockEl();
+    const prevDoc = globalThis.document;
+    globalThis.document = { querySelector: (sel) => (sel === "#qs-el" ? qsDom : null) };
+    try {
+        const setSel = g.quickSetter("#qs-el", "x", "%");
+        setSel(25);
+        assert.ok(qsDom.style.transform.includes("translate(25%,0%)"), `expected 25% transform, got ${qsDom.style.transform}`);
+        assert.equal(qsDom.style.x, undefined, "quickSetter must NOT write invalid style.x");
+    } finally {
+        globalThis.document = prevDoc;
+    }
+
+    const setDomXVw = g.quickSetter(qsDom, "x", "vw");
+    setDomXVw(10);
+    assert.ok(qsDom.style.transform.includes("10vw"), `expected 10vw transform, got ${qsDom.style.transform}`);
+
+    const setDomXPxStr = g.quickSetter(qsDom, "x");
+    setDomXPxStr("50px");
+    assert.ok(qsDom.style.transform.includes("translate3d(50px"), `expected translate3d(50px,...), got ${qsDom.style.transform}`);
+    assert.equal(qsDom.style.x, undefined, "string '50px' must NOT write invalid style.x");
+
+    passed++;
+    console.log("  PASS: 25. v3.1 Zero-Knowledge audit hardening (brand-new revert, reversed .then, dynamic eventCallback, cycle guard, removeLabel, quickSetter)");
+})();
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

@@ -525,6 +525,56 @@ static void test_zero_write_yoyo_and_repeat_delay(gsap_engine_t *e) {
     gsap_tween_kill(e, h);
 }
 
+static void test_backward_timeline_scrub_audit(gsap_engine_t *e) {
+    gsap_engine_reset(e);
+    uint32_t tid = gsap_target_create(e);
+    gsap_target_set(e, tid, GSAP_PROP_X, 10.0);
+
+    gsap_handle_t tl = gsap_timeline_create(e, GSAP_INVALID_HANDLE, 0.0, 0, 0.0, 0u, 1u, 0u);
+    /* Segment 1 [0..1]: 10 -> 50 */
+    gsap_handle_t t1 = gsap_tween_begin(e, tid, tl, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, GSAP_TW_FLAG_FROM_TO);
+    gsap_tween_add_prop(e, t1, GSAP_PROP_X, 10.0, 50.0);
+    gsap_tween_commit(e, t1, 0.0, 1);
+    /* Segment 2 [1..2]: 50 -> 100 */
+    gsap_handle_t t2 = gsap_tween_begin(e, tid, tl, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, GSAP_TW_FLAG_FROM_TO);
+    gsap_tween_add_prop(e, t2, GSAP_PROP_X, 50.0, 100.0);
+    gsap_tween_commit(e, t2, 1.0, 1);
+    /* Segment 3 [2..3]: 100 -> 200 */
+    gsap_handle_t t3 = gsap_tween_begin(e, tid, tl, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, GSAP_TW_FLAG_FROM_TO);
+    gsap_tween_add_prop(e, t3, GSAP_PROP_X, 100.0, 200.0);
+    gsap_tween_commit(e, t3, 2.0, 1);
+
+    /* Forward to end */
+    gsap_timeline_seek(e, tl, 3.0);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 200.0, 1e-6, "Audit HIGH-1: forward seek 3.0 => 200");
+
+    /* Backward scrub to 0.0: reverse Pass 1 MUST restore earliest segment start (10, NOT 100!) */
+    gsap_timeline_seek(e, tl, 0.0);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 10.0, 1e-6, "Audit HIGH-1: backward seek 0.0 => 10");
+
+    /* Forward to 3.0, then backward scrub to 1.0 (end of already-completed Seg 1, start of Seg 2, before Seg 3) */
+    gsap_timeline_seek(e, tl, 3.0);
+    gsap_timeline_seek(e, tl, 1.0);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 50.0, 1e-6, "Audit HIGH-1: backward seek 1.0 => 50");
+
+    /* Now with a gap: Seg 1 [0..1] 10->50, Seg 2 [2..3] 100->200; scrub 3.0 -> 1.5 MUST keep 50 (Pass 2 force_render!) */
+    gsap_timeline_kill(e, tl);
+    gsap_target_set(e, tid, GSAP_PROP_X, 10.0);
+    gsap_handle_t tl2 = gsap_timeline_create(e, GSAP_INVALID_HANDLE, 0.0, 0, 0.0, 0u, 1u, 0u);
+    gsap_handle_t g1 = gsap_tween_begin(e, tid, tl2, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, GSAP_TW_FLAG_FROM_TO);
+    gsap_tween_add_prop(e, g1, GSAP_PROP_X, 10.0, 50.0);
+    gsap_tween_commit(e, g1, 0.0, 1);
+    gsap_handle_t g2 = gsap_tween_begin(e, tid, tl2, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, GSAP_TW_FLAG_FROM_TO);
+    gsap_tween_add_prop(e, g2, GSAP_PROP_X, 100.0, 200.0);
+    gsap_tween_commit(e, g2, 2.0, 1);
+
+    gsap_timeline_seek(e, tl2, 3.0);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 200.0, 1e-6, "Audit HIGH-1 gap: seek 3.0 => 200");
+    gsap_timeline_seek(e, tl2, 1.5);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 50.0, 1e-6, "Audit HIGH-1 gap: backward seek 1.5 restores completed Seg 1 => 50 (not g2.start=100)");
+    gsap_timeline_kill(e, tl2);
+}
+
 int main(void) {
     size_t bytes = gsap_engine_required_bytes(4096, 4096, 64, 1024);
     void *mem = malloc(bytes);
@@ -543,6 +593,7 @@ int main(void) {
     test_audit_regressions();
     test_spring_physics(e);
     test_zero_write_yoyo_and_repeat_delay(e);
+    test_backward_timeline_scrub_audit(e);
 
     printf("ALL %d NATIVE C11 TESTS PASSED!\n", g_pass);
     free(mem);

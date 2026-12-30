@@ -841,6 +841,221 @@ static void test_adversarial_contracts(void) {
 
         gsap_host_destroy(sh);
     }
+
+    /* P. v3.1 Velocity-Preserving Native Host Springs: gsap_host_spring_to (0 steady allocs) */
+    {
+        alloc_tracker_t tr = {0};
+        gsap_host_config_t cfg = gsap_host_default_config();
+        cfg.max_bindings = 8; cfg.max_anims = 16;
+        cfg.alloc_fn = tracked_alloc; cfg.free_fn = tracked_free; cfg.alloc_ctx = &tr;
+        gsap_host_t *sph = NULL;
+        CHECK(gsap_host_create(&cfg, &sph) == GSAP_STATUS_OK, "spring-host: create");
+        uint64_t allocs_after_create = tr.alloc_calls;
+
+        gsap_binding_t sb = 0;
+        CHECK(gsap_host_bind(sph, (gsap_view_ref_t){2026u, 1u, 0u}, NULL, &sb) == GSAP_STATUS_OK, "spring-host: bind");
+
+        gsap_spring_desc_t sd = {0};
+        sd.struct_size = sizeof(gsap_spring_desc_t);
+        sd.prop_count = 1u;
+        sd.prop_ids[0] = GSAP_PROP_X;
+        sd.to_vals[0] = 200.0;
+        sd.stiffness = 220.0;
+        sd.damping = 14.0;
+        sd.mass = 1.0;
+        sd.cb_flags = GSAP_CB_START | GSAP_CB_COMPLETE;
+        sd.user_tag = 777u;
+
+        CHECK(gsap_host_spring_to(sph, sb, &sd) == GSAP_STATUS_OK, "spring-host: spring_to(200)");
+        CHECK(gsap_host_next_wake(sph).kind == GSAP_WAKE_IMMEDIATE, "spring-host: wake IMMEDIATE");
+
+        /* Advance 100ms in 5 x 20ms steps so velocity is strongly positive */
+        uint64_t t = 0;
+        for (int k = 0; k < 5; k++) {
+            t += 20 * NS_PER_MS;
+            gsap_host_advance(sph, t);
+        }
+        double x_at_100 = 0.0;
+        CHECK(gsap_host_get_prop(sph, sb, GSAP_PROP_X, &x_at_100) == GSAP_STATUS_OK, "spring-host: get_prop @ 100ms");
+        CHECK(x_at_100 > 50.0 && x_at_100 < 220.0, "spring-host: moved smoothly toward 200");
+
+        /* Mid-flight retarget back to 50: inherited positive velocity MUST carry x past x_at_100 on next 16ms tick! */
+        sd.to_vals[0] = 50.0;
+        CHECK(gsap_host_spring_to(sph, sb, &sd) == GSAP_STATUS_OK, "spring-host: mid-flight retarget to 50");
+        t += 16 * NS_PER_MS;
+        gsap_host_advance(sph, t);
+        double x_after_retarget = 0.0;
+        CHECK(gsap_host_get_prop(sph, sb, GSAP_PROP_X, &x_after_retarget) == GSAP_STATUS_OK, "spring-host: get_prop after retarget");
+        CHECK(x_after_retarget > x_at_100, "spring-host: velocity continuity carries momentum past retarget point");
+
+        /* Advance until settled -> lands exactly on 50.0 and wake goes IDLE */
+        for (int k = 0; k < 120; k++) {
+            t += 20 * NS_PER_MS;
+            gsap_host_advance(sph, t);
+        }
+        double x_final = 0.0;
+        CHECK(gsap_host_get_prop(sph, sb, GSAP_PROP_X, &x_final) == GSAP_STATUS_OK, "spring-host: get_prop settled");
+        CHECK_NEAR(x_final, 50.0, 1e-6, "spring-host: settled exactly at 50.0");
+        CHECK(gsap_host_next_wake(sph).kind == GSAP_WAKE_IDLE, "spring-host: wake IDLE after settle");
+
+        /* Verify dirty change span & zero steady-state allocations */
+        gsap_change_span_t sspan = {0};
+        CHECK(gsap_host_read_changes(sph, &sspan) == GSAP_STATUS_OK && sspan.count == 1u, "spring-host: produced dirty span");
+        CHECK(gsap_host_acknowledge(sph, sspan.change_gen) == GSAP_STATUS_OK, "spring-host: ack span");
+        CHECK(tr.alloc_calls == allocs_after_create, "spring-host: 0 steady-state allocations");
+
+        /* Reduced-motion complete immediately + NaN/stale rejection */
+        gsap_host_set_reduced_motion(sph, GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY);
+        sd.to_vals[0] = 333.0;
+        CHECK(gsap_host_spring_to(sph, sb, &sd) == GSAP_STATUS_OK, "spring-host: reduced-motion complete immediately");
+        CHECK(gsap_host_get_prop(sph, sb, GSAP_PROP_X, &x_final) == GSAP_STATUS_OK && fabs(x_final - 333.0) < 1e-6,
+              "spring-host: reduced-motion snapped x=333");
+        sd.to_vals[0] = NAN;
+        CHECK(gsap_host_spring_to(sph, sb, &sd) == GSAP_STATUS_INVALID_ARG, "spring-host: reject NaN to_val");
+        CHECK(gsap_host_unbind(sph, sb) == GSAP_STATUS_OK, "spring-host: unbind");
+        sd.to_vals[0] = 10.0;
+        CHECK(gsap_host_spring_to(sph, sb, &sd) == GSAP_STATUS_STALE_HANDLE, "spring-host: reject stale binding");
+
+        gsap_host_destroy(sph);
+    }
+
+    /* Q. Zero-Knowledge Audit Regressions (HIGH-2 paused/delayed wake & stats, HIGH-5 spring capacity/settled/SHORTEN_10X, MEDIUM-HIGH-6 batch ABI & reverse-complete) */
+    {
+        gsap_host_config_t qcfg = gsap_host_default_config();
+        qcfg.max_bindings = 16;
+        qcfg.max_anims = 8;
+        qcfg.max_dt_ns = 50 * NS_PER_MS;
+        gsap_host_t *qh = NULL;
+        CHECK(gsap_host_create(&qcfg, &qh) == GSAP_STATUS_OK && qh != NULL, "audit-Q: host created");
+
+        gsap_binding_t qb1 = GSAP_INVALID_HANDLE, qb2 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(qh, (gsap_view_ref_t){1001, 1, 0}, NULL, &qb1) == GSAP_STATUS_OK, "audit-Q: bind qb1");
+        CHECK(gsap_host_bind(qh, (gsap_view_ref_t){1002, 1, 0}, NULL, &qb2) == GSAP_STATUS_OK, "audit-Q: bind qb2");
+
+        /* Q1. Paused anim must NOT block AT_DEADLINE sleep clamp OR pollute stats */
+        gsap_anim_desc_t d_imm = {0};
+        d_imm.struct_size = sizeof(d_imm);
+        d_imm.prop_count = 1;
+        d_imm.prop_ids[0] = GSAP_PROP_X;
+        d_imm.to_vals[0] = 100.0;
+        d_imm.duration_ns = 500 * NS_PER_MS;
+        d_imm.ease_id = GSAP_EASE_NONE;
+        gsap_anim_t a_paused = 0;
+        CHECK(gsap_host_animate(qh, qb1, &d_imm, &a_paused) == GSAP_STATUS_OK, "audit-Q1: start imm anim");
+        CHECK(gsap_host_pause_anim(qh, a_paused) == GSAP_STATUS_OK, "audit-Q1: pause imm anim");
+
+        gsap_anim_desc_t d_del = d_imm;
+        d_del.delay_ns = 1000 * NS_PER_MS;
+        gsap_anim_t a_del = 0;
+        CHECK(gsap_host_animate(qh, qb2, &d_del, &a_del) == GSAP_STATUS_OK, "audit-Q1: start delayed anim");
+
+        gsap_host_stats_t st = {0};
+        gsap_host_get_stats(qh, &st);
+        CHECK(st.active_anims == 0u && st.delayed_anims == 1u, "audit-Q1: stats exclude paused anim");
+
+        gsap_wake_t wq = gsap_host_next_wake(qh);
+        CHECK(wq.kind == GSAP_WAKE_AT_DEADLINE && wq.deadline_ns == 1000 * NS_PER_MS, "audit-Q1: wake AT_DEADLINE 1000ms");
+        /* Sleep straight to 1050ms -> smart clamp lets 1000ms delay elapse + 50ms active (x == 10.0) */
+        CHECK(gsap_host_advance(qh, 1050 * NS_PER_MS) == GSAP_STATUS_OK, "audit-Q1: advance past deadline");
+        double qx2 = 0.0;
+        CHECK(gsap_host_get_prop(qh, qb2, GSAP_PROP_X, &qx2) == GSAP_STATUS_OK, "audit-Q1: get_prop delayed");
+        CHECK_NEAR(qx2, 10.0, 1e-3, "audit-Q1: paused anim did NOT break smart AT_DEADLINE clamp");
+
+        /* Q2. Delayed anim paused mid-delay preserves remaining delay after resume */
+        gsap_host_cancel_binding(qh, qb1, 0);
+        gsap_host_cancel_binding(qh, qb2, 0);
+        gsap_host_set_prop(qh, qb1, GSAP_PROP_X, 0.0);
+        gsap_anim_t a_d2 = 0;
+        CHECK(gsap_host_animate(qh, qb1, &d_del, &a_d2) == GSAP_STATUS_OK, "audit-Q2: start 1000ms delayed");
+        CHECK(gsap_host_advance(qh, 1250 * NS_PER_MS) == GSAP_STATUS_OK, "audit-Q2: advance 200ms into delay");
+        CHECK(gsap_host_pause_anim(qh, a_d2) == GSAP_STATUS_OK, "audit-Q2: pause mid-delay (800ms left)");
+        CHECK(gsap_host_advance(qh, 2250 * NS_PER_MS) == GSAP_STATUS_OK, "audit-Q2: advance 1000ms while paused");
+        CHECK(gsap_host_resume_anim(qh, a_d2) == GSAP_STATUS_OK, "audit-Q2: resume delayed anim");
+        gsap_wake_t wq2 = gsap_host_next_wake(qh);
+        CHECK(wq2.kind == GSAP_WAKE_AT_DEADLINE && wq2.deadline_ns >= 3000 * NS_PER_MS && wq2.deadline_ns <= 3100 * NS_PER_MS,
+              "audit-Q2: resumed delayed anim preserves ~800ms remaining deadline");
+
+        /* Q3. Bad struct_size in animate_batch rejected safely BEFORE copy */
+        gsap_anim_desc_t bad_desc = d_imm;
+        bad_desc.struct_size = 4u;
+        gsap_binding_t b_arr[2] = { qb1, qb2 };
+        CHECK(gsap_host_animate_batch(qh, b_arr, 2u, &bad_desc, 0u, NULL) == 0u,
+              "audit-Q3: animate_batch rejects bad struct_size");
+
+        /* Q4. Reverse completion emits GSAP_EV_REVERSE_COMPLETE and cleans up live_anim */
+        gsap_host_cancel_binding(qh, qb1, 0);
+        gsap_host_cancel_binding(qh, qb2, 0);
+        gsap_host_set_prop(qh, qb1, GSAP_PROP_X, 0.0);
+        gsap_anim_desc_t d_rev = d_imm;
+        d_rev.duration_ns = 200 * NS_PER_MS;
+        d_rev.cb_flags = GSAP_CB_REVERSE_COMPLETE;
+        d_rev.user_tag = 4242u;
+        gsap_anim_t a_rev = 0;
+        CHECK(gsap_host_animate(qh, qb1, &d_rev, &a_rev) == GSAP_STATUS_OK, "audit-Q4: start anim for reverse");
+        uint64_t qt = 2250 * NS_PER_MS;
+        qt += 40 * NS_PER_MS; gsap_host_advance(qh, qt);
+        qt += 40 * NS_PER_MS; gsap_host_advance(qh, qt);
+        CHECK(gsap_host_reverse_anim(qh, a_rev) == GSAP_STATUS_OK, "audit-Q4: reverse_anim");
+        for (int k = 0; k < 5; k++) { qt += 30 * NS_PER_MS; gsap_host_advance(qh, qt); }
+        uint32_t rev_ev_n = gsap_host_drain_events(qh, NULL, NULL);
+        CHECK(rev_ev_n == 1u, "audit-Q4: emitted GSAP_EV_REVERSE_COMPLETE");
+        CHECK(gsap_host_next_wake(qh).kind == GSAP_WAKE_IDLE, "audit-Q4: reverse complete cleaned up live anim -> IDLE");
+
+        /* Q5. All-settled spring emits COMPLETE; capacity overflow preserves competing tween; SHORTEN_10X velocity exact */
+        gsap_host_set_prop(qh, qb2, GSAP_PROP_X, 50.0);
+        gsap_spring_desc_t sp_settle = {0};
+        sp_settle.struct_size = sizeof(sp_settle);
+        sp_settle.prop_count = 1;
+        sp_settle.prop_ids[0] = GSAP_PROP_X;
+        sp_settle.to_vals[0] = 50.0;
+        sp_settle.cb_flags = GSAP_CB_COMPLETE;
+        CHECK(gsap_host_spring_to(qh, qb2, &sp_settle) == GSAP_STATUS_OK, "audit-Q5: all-settled spring_to");
+        CHECK(gsap_host_drain_events(qh, NULL, NULL) == 1u, "audit-Q5: all-settled spring emitted COMPLETE");
+
+        /* Fill spring pool (max_springs == max_anims == 8) then verify 9th fails WITHOUT killing competing tween! */
+        gsap_binding_t fill_b = GSAP_INVALID_HANDLE;
+        gsap_spring_desc_t sp_all = {0};
+        sp_all.struct_size = sizeof(sp_all);
+        sp_all.prop_count = 8u;
+        for (uint32_t p = 0; p < 8u; p++) {
+            sp_all.prop_ids[p] = p;
+            sp_all.to_vals[p] = 100.0;
+        }
+        CHECK(gsap_host_bind(qh, (gsap_view_ref_t){2000u, 1u, 0u}, NULL, &fill_b) == GSAP_STATUS_OK, "audit-Q5: bind filler");
+        CHECK(gsap_host_spring_to(qh, fill_b, &sp_all) == GSAP_STATUS_OK, "audit-Q5: fill 8 springs");
+        gsap_host_set_prop(qh, qb1, GSAP_PROP_X, 0.0);
+        gsap_anim_t a_keep = 0;
+        CHECK(gsap_host_animate(qh, qb1, &d_imm, &a_keep) == GSAP_STATUS_OK, "audit-Q5: start competing tween");
+        gsap_spring_desc_t sp_over = sp_settle;
+        sp_over.to_vals[0] = 200.0;
+        CHECK(gsap_host_spring_to(qh, qb1, &sp_over) == GSAP_STATUS_CAPACITY_EXCEEDED, "audit-Q5: 9th spring returns CAPACITY_EXCEEDED");
+        double keep_prog = -1.0;
+        CHECK(gsap_host_get_anim_progress(qh, a_keep, &keep_prog) == GSAP_STATUS_OK, "audit-Q5: competing tween survived failed spring_to");
+        gsap_host_unbind(qh, fill_b);
+        gsap_host_cancel_binding(qh, qb1, 0);
+
+        /* SHORTEN_10X velocity check: v0 = +1000 px/s, dt = 1ms -> delta ~ +1.0 px (NOT +10.0 px!) */
+        gsap_host_set_reduced_motion(qh, GSAP_REDUCED_MOTION_SHORTEN_10X);
+        gsap_host_set_prop(qh, qb2, GSAP_PROP_X, 0.0);
+        gsap_spring_desc_t sp10 = {0};
+        sp10.struct_size = sizeof(sp10);
+        sp10.prop_count = 1;
+        sp10.prop_ids[0] = GSAP_PROP_X;
+        sp10.to_vals[0] = 100.0;
+        sp10.has_initial_vel = 1;
+        sp10.initial_vel[0] = 1000.0;
+        sp10.stiffness = 100.0;
+        sp10.damping = 20.0;
+        sp10.mass = 1.0;
+        CHECK(gsap_host_spring_to(qh, qb2, &sp10) == GSAP_STATUS_OK, "audit-Q5: SHORTEN_10X spring_to");
+        qt += 1 * NS_PER_MS;
+        gsap_host_advance(qh, qt);
+        double x10 = 0.0;
+        CHECK(gsap_host_get_prop(qh, qb2, GSAP_PROP_X, &x10) == GSAP_STATUS_OK, "audit-Q5: get_prop after 1ms");
+        CHECK(x10 > 0.5 && x10 < 2.5, "audit-Q5: SHORTEN_10X preserves real-time velocity (~1px/ms, no 10x spike)");
+
+        gsap_host_destroy(qh);
+    }
 }
 
 /* ============================================================================
