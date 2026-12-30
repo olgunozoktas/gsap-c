@@ -1011,7 +1011,7 @@ static void update_timeline_duration_depth(gsap_engine_t *e, uint32_t tl_slot, d
             gsap_timeline_t *par = &e->timelines[tl->parent_slot];
             if (par->state != GSAP_STATE_FREE && par->gen == tl->parent_gen) {
                 double rep_d = (tl->repeat < 0) ? 0.0 : (double)tl->repeat;
-                double tl_tot = tl->duration * (rep_d + 1.0) + tl->repeat_delay * rep_d;
+                double tl_tot = (tl->duration > 0.0) ? (tl->duration * (rep_d + 1.0) + tl->repeat_delay * rep_d) : 0.0;
                 double ts = (tl->time_scale > 0.0) ? tl->time_scale : 1.0;
                 update_timeline_duration_depth(e, tl->parent_slot, tl->start_time + tl_tot / ts, depth + 1u);
             }
@@ -1042,7 +1042,7 @@ static void recompute_timeline_duration_depth(gsap_engine_t *e, uint32_t tl_slot
         const gsap_timeline_t *ch = &e->timelines[c];
         if (ch->state != GSAP_STATE_FREE && ch->parent_slot == tl_slot && ch->parent_gen == tl->gen) {
             double rep_d = (ch->repeat < 0) ? 0.0 : (double)ch->repeat;
-            double ch_tot = ch->duration * (rep_d + 1.0) + ch->repeat_delay * rep_d;
+            double ch_tot = (ch->duration > 0.0) ? (ch->duration * (rep_d + 1.0) + ch->repeat_delay * rep_d) : 0.0;
             double ts = (ch->time_scale > 0.0) ? ch->time_scale : 1.0;
             double end = ch->start_time + ch_tot / ts;
             if (gsap_is_finite(end) && end > max_end) max_end = end;
@@ -2464,56 +2464,7 @@ void gsap_timeline_kill(gsap_engine_t *e, gsap_handle_t tl_h) {
     kill_timeline_recursive(e, slot, 0u);
 }
 
-int gsap_timeline_shift_children(
-    gsap_engine_t *e,
-    gsap_handle_t tl_h,
-    double delta_sec,
-    uint32_t adjust_labels,
-    double ignore_before_sec
-) {
-    uint32_t slot = 0u;
-    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
-    if (!tl || slot == 0u || !gsap_is_finite(delta_sec) || !gsap_is_finite(ignore_before_sec)) {
-        return 0;
-    }
-    uint16_t my_gen = tl->gen;
-    uint32_t cur = tl->first_tween;
-    uint32_t guard = 0u;
-    while (cur != GSAP_NO_SLOT && cur < e->max_tweens && guard < e->max_tweens) {
-        gsap_tween_t *tw = &e->tweens[cur];
-        if (tw->state != GSAP_STATE_FREE && tw->start_time >= ignore_before_sec) {
-            double ns = tw->start_time + delta_sec;
-            if (gsap_is_finite(ns)) {
-                tw->start_time = (ns < 0.0) ? 0.0 : ns;
-            }
-        }
-        cur = tw->tl_next;
-        guard++;
-    }
-    for (uint32_t c = 1u; c < e->timeline_count; c++) {
-        if (c != slot && e->timelines[c].state != GSAP_STATE_FREE &&
-            e->timelines[c].parent_slot == slot && e->timelines[c].parent_gen == my_gen) {
-            if (e->timelines[c].start_time >= ignore_before_sec) {
-                double ns = e->timelines[c].start_time + delta_sec;
-                if (gsap_is_finite(ns)) {
-                    e->timelines[c].start_time = (ns < 0.0) ? 0.0 : ns;
-                }
-            }
-        }
-    }
-    if (adjust_labels) {
-        for (uint32_t i = 0u; i < tl->label_count; i++) {
-            if (tl->labels[i].time >= ignore_before_sec) {
-                double ns = tl->labels[i].time + delta_sec;
-                if (gsap_is_finite(ns)) {
-                    tl->labels[i].time = (ns < 0.0) ? 0.0 : ns;
-                }
-            }
-        }
-    }
-    recompute_timeline_duration_depth(e, slot, 0u);
-    clamp_timeline_raw_time(e, slot, 0u);
-
+static void resync_timeline_ancestor_after_mutation(gsap_engine_t *e, uint32_t slot) {
     /* Walk up to root user timeline ancestor and resync iteration/local_time/completed consistently */
     uint32_t root = slot;
     uint32_t steps = 0u;
@@ -2534,6 +2485,10 @@ int gsap_timeline_shift_children(
         rtl->raw_time = 0.0;
         rtl->local_time = 0.0;
         rtl->iteration = 0u;
+        rtl->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
+        if (rtl->state == GSAP_STATE_COMPLETED) {
+            rtl->state = GSAP_STATE_ACTIVE;
+        }
     } else if (rtl->repeat < 0) {
         double cycle = dur + rtl->repeat_delay;
         double raw = (rtl->raw_time < 0.0) ? 0.0 : rtl->raw_time;
@@ -2592,6 +2547,108 @@ int gsap_timeline_shift_children(
     if (has_started) {
         render_timeline_children(e, root, rtl->local_time, 0u);
     }
+}
+
+int gsap_timeline_clear(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t clear_labels) {
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
+    if (!tl || slot == 0u) return 0;
+
+    uint16_t my_gen = tl->gen;
+    /* Detach child tween list BEFORE freeing slots so free_tween_slot does O(1) per tween (Audit #16 C-1) */
+    uint32_t cur = tl->first_tween;
+    tl->first_tween = GSAP_NO_SLOT;
+    uint32_t guard = 0u;
+    while (cur != GSAP_NO_SLOT && cur < e->max_tweens && guard < e->max_tweens) {
+        uint32_t next = e->tweens[cur].tl_next;
+        e->tweens[cur].timeline_slot = 0u;
+        e->tweens[cur].tl_next = GSAP_NO_SLOT;
+        free_tween_slot(e, cur);
+        cur = next;
+        guard++;
+    }
+
+    for (uint32_t c = 1u; c < e->timeline_count; c++) {
+        if (c != slot && e->timelines[c].state != GSAP_STATE_FREE &&
+            e->timelines[c].parent_slot == slot && e->timelines[c].parent_gen == my_gen) {
+            kill_timeline_recursive(e, c, 1u);
+        }
+    }
+
+    if (clear_labels) {
+        tl->label_count = 0u;
+    }
+
+    tl->duration = 0.0;
+    tl->local_time = 0.0;
+    tl->raw_time = 0.0;
+    tl->iteration = 0u;
+    tl->flags &= ~(GSAP_TW_FLAG_STARTED_EV | GSAP_TW_FLAG_COMPLETED_EV);
+    if (tl->state == GSAP_STATE_COMPLETED) {
+        tl->state = GSAP_STATE_ACTIVE;
+    }
+
+    if (tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT && tl->parent_slot < e->max_timelines) {
+        gsap_timeline_t *par = &e->timelines[tl->parent_slot];
+        if (par->state != GSAP_STATE_FREE && par->gen == tl->parent_gen) {
+            recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
+            clamp_timeline_raw_time(e, tl->parent_slot, 0u);
+            resync_timeline_ancestor_after_mutation(e, tl->parent_slot);
+        }
+    }
+    return 1;
+}
+
+int gsap_timeline_shift_children(
+    gsap_engine_t *e,
+    gsap_handle_t tl_h,
+    double delta_sec,
+    uint32_t adjust_labels,
+    double ignore_before_sec
+) {
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
+    if (!tl || slot == 0u || !gsap_is_finite(delta_sec) || !gsap_is_finite(ignore_before_sec)) {
+        return 0;
+    }
+    uint16_t my_gen = tl->gen;
+    uint32_t cur = tl->first_tween;
+    uint32_t guard = 0u;
+    while (cur != GSAP_NO_SLOT && cur < e->max_tweens && guard < e->max_tweens) {
+        gsap_tween_t *tw = &e->tweens[cur];
+        if (tw->state != GSAP_STATE_FREE && tw->start_time >= ignore_before_sec) {
+            double ns = tw->start_time + delta_sec;
+            if (gsap_is_finite(ns)) {
+                tw->start_time = (ns < 0.0) ? 0.0 : ns;
+            }
+        }
+        cur = tw->tl_next;
+        guard++;
+    }
+    for (uint32_t c = 1u; c < e->timeline_count; c++) {
+        if (c != slot && e->timelines[c].state != GSAP_STATE_FREE &&
+            e->timelines[c].parent_slot == slot && e->timelines[c].parent_gen == my_gen) {
+            if (e->timelines[c].start_time >= ignore_before_sec) {
+                double ns = e->timelines[c].start_time + delta_sec;
+                if (gsap_is_finite(ns)) {
+                    e->timelines[c].start_time = (ns < 0.0) ? 0.0 : ns;
+                }
+            }
+        }
+    }
+    if (adjust_labels) {
+        for (uint32_t i = 0u; i < tl->label_count; i++) {
+            if (tl->labels[i].time >= ignore_before_sec) {
+                double ns = tl->labels[i].time + delta_sec;
+                if (gsap_is_finite(ns)) {
+                    tl->labels[i].time = (ns < 0.0) ? 0.0 : ns;
+                }
+            }
+        }
+    }
+    recompute_timeline_duration_depth(e, slot, 0u);
+    clamp_timeline_raw_time(e, slot, 0u);
+    resync_timeline_ancestor_after_mutation(e, slot);
     return 1;
 }
 

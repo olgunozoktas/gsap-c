@@ -409,6 +409,13 @@ gsap_status_t gsap_host_tl_get_state(
     gsap_host_tl_state_t *out_state
 );
 
+/* In-place zero-alloc child & nested sub-timeline clearing (keeps timeline handle valid for reuse) */
+gsap_status_t gsap_host_tl_clear(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    uint32_t clear_labels
+);
+
 /* Native Host Multi-Step Keyframe Sequences (Zero Steady-State Allocations; auto-reclaims when out_tl == NULL) */
 #define GSAP_HOST_MAX_KEYFRAMES 32u
 
@@ -453,6 +460,26 @@ gsap_status_t gsap_host_sample_binding(
     const gsap_host_t *host,
     gsap_binding_t binding,
     double out_values[GSAP_PROP_COUNT]
+);
+
+typedef struct {
+    uint32_t struct_size;
+    uint32_t view_gen;
+    uint64_t view_id;
+    double   values[GSAP_PROP_COUNT];
+    double   spring_velocities[GSAP_PROP_COUNT];
+    uint16_t pending_prop_mask;
+    uint16_t active_spring_mask;
+    uint32_t damage_flags;
+    uint32_t active_anim_count;
+    uint32_t active_spring_count;
+    uint32_t is_animating;
+} gsap_host_binding_state_t;
+
+gsap_status_t gsap_host_get_binding_state(
+    const gsap_host_t *host,
+    gsap_binding_t binding,
+    gsap_host_binding_state_t *out_state
 );
 
 /* Borrowed Dirty-Change Spans & Acknowledgment */

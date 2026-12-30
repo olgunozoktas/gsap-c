@@ -2764,6 +2764,107 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 41: DRAGGABLE.HITTEST() & SCROLLTRIGGER PINREPARENT / ANTICIPATEPIN (v3.11)
+  // --------------------------------------------------------------------------
+  {
+    const arena41 = document.getElementById("d41-arena");
+    const puck41 = document.getElementById("d41-puck");
+    const zone41 = document.getElementById("d41-zone");
+    const stat41 = document.getElementById("d41-stat");
+    const readout41 = document.getElementById("d41-readout");
+    const btnOut = document.getElementById("d41-pos-out");
+    const btnEdge = document.getElementById("d41-pos-edge");
+    const btnHalf = document.getElementById("d41-pos-half");
+    const btnFull = document.getElementById("d41-pos-full");
+    const threshBtns = document.querySelectorAll(".d41-thresh");
+
+    if (arena41 && puck41 && zone41 && stat41 && readout41) {
+      let activeThresh41 = "50%";
+
+      const evalHit41 = (note) => {
+        const hitActive = Draggable.hitTest(puck41, zone41, activeThresh41);
+        const h0 = Draggable.hitTest(puck41, zone41, 0);
+        const h20 = Draggable.hitTest(puck41, zone41, "20px");
+        const h50 = Draggable.hitTest(puck41, zone41, "50%");
+        const h100 = Draggable.hitTest(puck41, zone41, "100%");
+        zone41.style.borderColor = hitActive ? "#10b981" : "rgba(148,163,184,0.45)";
+        zone41.style.background = hitActive ? "rgba(16,185,129,0.20)" : "rgba(148,163,184,0.08)";
+        puck41.style.boxShadow = hitActive
+          ? "0 0 0 3px rgba(16,185,129,0.45), 0 6px 18px rgba(16,185,129,0.35)"
+          : "0 4px 12px rgba(0,0,0,0.22)";
+        if (note) {
+          stat41.textContent = note;
+        } else {
+          stat41.textContent = hitActive
+            ? `HIT! Draggable.hitTest(puck, dropZone, "${activeThresh41}") === true`
+            : `Miss — Draggable.hitTest(puck, dropZone, "${activeThresh41}") === false`;
+        }
+        readout41.textContent =
+          `threshold="${activeThresh41}" · hit(0)=${h0} · hit("20px")=${h20} · hit("50%")=${h50} · hit("100%")=${h100}`;
+      };
+
+      const [drag41] = Draggable.create(gsap, puck41, {
+        type: "x,y",
+        bounds: arena41,
+        onPress: () => gsap.killTweensOf(puck41),
+        onDrag: () => evalHit41(),
+        onDragEnd: () => evalHit41(),
+      });
+
+      const computePresetX41 = (mode) => {
+        const baseL = puck41.offsetLeft || 20;
+        const pW = puck41.offsetWidth || 56;
+        const zL = zone41.offsetLeft || 220;
+        const zW = zone41.offsetWidth || 140;
+        const maxX = Math.max(0, (arena41.clientWidth || 440) - baseL - pW);
+        let raw = 0;
+        if (mode === "out") raw = 0;
+        else if (mode === "edge") raw = (zL - baseL) - pW + 14;
+        else if (mode === "half") raw = (zL - baseL) - Math.round(pW * 0.25);
+        else raw = (zL - baseL) + Math.round((zW - pW) * 0.5);
+        return Math.max(0, Math.min(maxX, raw));
+      };
+
+      const moveToPreset41 = (mode, label) => {
+        const targetX = computePresetX41(mode);
+        gsap.to(puck41, {
+          x: targetX,
+          y: 0,
+          duration: 0.35,
+          ease: "power2.out",
+          overwrite: true,
+          onUpdate: () => {
+            drag41.update();
+            evalHit41();
+          },
+          onComplete: () => {
+            drag41.update();
+            evalHit41(`${label} · active="${activeThresh41}" -> ${Draggable.hitTest(puck41, zone41, activeThresh41)}`);
+          },
+        });
+      };
+
+      if (btnOut) btnOut.addEventListener("click", () => moveToPreset41("out", "Outside (0% overlap)"));
+      if (btnEdge) btnEdge.addEventListener("click", () => moveToPreset41("edge", "Edge kiss (14px)"));
+      if (btnHalf) btnHalf.addEventListener("click", () => moveToPreset41("half", "Overlap (>=50%)"));
+      if (btnFull) btnFull.addEventListener("click", () => moveToPreset41("full", "Full inside (100%)"));
+
+      for (const btn of threshBtns) {
+        btn.addEventListener("click", () => {
+          activeThresh41 = btn.getAttribute("data-thresh") || "0";
+          for (const b of threshBtns) b.classList.toggle("btn-primary", b === btn);
+          evalHit41();
+        });
+      }
+
+      // Initialize at Half overlap so the initial visual demonstrates live hitTest feedback immediately
+      gsap.set(puck41, { x: computePresetX41("half"), y: 0 });
+      drag41.update();
+      evalHit41('Ready — drag the puck or click presets ("50%" threshold active)');
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

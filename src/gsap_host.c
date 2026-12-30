@@ -2380,21 +2380,28 @@ gsap_status_t gsap_host_tl_shift_children(
     double ignore_s = (double)eff_ignore_ns * 1e-9;
     const double max_sec = (double)GSAP_HOST_MAX_TIME_NS * 1e-9;
 
-    /* Pre-validate that positive shift will not push any child/label past GSAP_HOST_MAX_TIME_NS */
+    /* Pre-validate that positive shift will not push any child/label or ancestor duration past GSAP_HOST_MAX_TIME_NS (Audit #16 C-3) */
     if (delta_s > 0.0) {
         const gsap_engine_t *e = host->engine;
         const gsap_timeline_t *etl = &e->timelines[slot];
         uint16_t my_gen = etl->gen;
+        double cand_dur = etl->duration;
+
         uint32_t cur = etl->first_tween;
         uint32_t guard = 0u;
         while (cur != GSAP_NO_SLOT && cur < e->max_tweens && guard < e->max_tweens) {
             const gsap_tween_t *tw = &e->tweens[cur];
             if (tw->state != GSAP_STATE_FREE && tw->start_time >= ignore_s) {
                 double ns = tw->start_time + delta_s;
-                double end_s = ns + tw->duration;
+                double tw_td = (tw->repeat < 0)
+                    ? tw->duration
+                    : (tw->duration * ((double)tw->repeat + 1.0) + tw->repeat_delay * (double)tw->repeat);
+                double tw_ts = (tw->time_scale > 0.0) ? tw->time_scale : 1.0;
+                double end_s = ns + tw_td / tw_ts;
                 if (!gsap_is_finite(ns) || !gsap_is_finite(end_s) || ns > max_sec || end_s > max_sec) {
                     return GSAP_STATUS_INVALID_ARG;
                 }
+                if (end_s > cand_dur) cand_dur = end_s;
             }
             cur = tw->tl_next;
             guard++;
@@ -2403,11 +2410,16 @@ gsap_status_t gsap_host_tl_shift_children(
             if (c != slot && e->timelines[c].state != GSAP_STATE_FREE &&
                 e->timelines[c].parent_slot == slot && e->timelines[c].parent_gen == my_gen) {
                 if (e->timelines[c].start_time >= ignore_s) {
-                    double ns = e->timelines[c].start_time + delta_s;
-                    double cdur = e->timelines[c].duration;
-                    if (!gsap_is_finite(ns) || ns > max_sec || !gsap_is_finite(ns + cdur) || (ns + cdur) > max_sec) {
+                    const gsap_timeline_t *ch = &e->timelines[c];
+                    double ns = ch->start_time + delta_s;
+                    double rep_d = (ch->repeat < 0) ? 0.0 : (double)ch->repeat;
+                    double ch_tot = (ch->duration > 0.0) ? (ch->duration * (rep_d + 1.0) + ch->repeat_delay * rep_d) : 0.0;
+                    double ch_ts = (ch->time_scale > 0.0) ? ch->time_scale : 1.0;
+                    double end_s = ns + ch_tot / ch_ts;
+                    if (!gsap_is_finite(ns) || !gsap_is_finite(end_s) || ns > max_sec || end_s > max_sec) {
                         return GSAP_STATUS_INVALID_ARG;
                     }
+                    if (end_s > cand_dur) cand_dur = end_s;
                 }
             }
         }
@@ -2421,9 +2433,48 @@ gsap_status_t gsap_host_tl_shift_children(
                 }
             }
         }
+
+        /* Propagate candidate duration upward through every ancestor accounting for repeat/repeat_delay/time_scale */
+        double cur_dur = cand_dur;
+        uint32_t anc = slot;
+        uint32_t asteps = 0u;
+        while (e->timelines[anc].parent_slot != 0u &&
+               e->timelines[anc].parent_slot != GSAP_NO_SLOT &&
+               e->timelines[anc].parent_slot < e->max_timelines &&
+               asteps < e->max_timelines) {
+            uint32_t p = e->timelines[anc].parent_slot;
+            if (e->timelines[p].state == GSAP_STATE_FREE || e->timelines[p].gen != e->timelines[anc].parent_gen) break;
+            const gsap_timeline_t *at = &e->timelines[anc];
+            double rep_d = (at->repeat < 0) ? 0.0 : (double)at->repeat;
+            double at_tot = (cur_dur > 0.0) ? (cur_dur * (rep_d + 1.0) + at->repeat_delay * rep_d) : 0.0;
+            double at_ts = (at->time_scale > 0.0) ? at->time_scale : 1.0;
+            double par_end = at->start_time + at_tot / at_ts;
+            if (!gsap_is_finite(par_end) || par_end > max_sec) {
+                return GSAP_STATUS_INVALID_ARG;
+            }
+            cur_dur = (par_end > e->timelines[p].duration) ? par_end : e->timelines[p].duration;
+            anc = p;
+            asteps++;
+        }
     }
 
+    /* Cancel active scrub on this timeline AND any ancestor timeline (Audit #16 C-3 & GsapHostShift.tla T-1) */
     cancel_tl_scrub(host, slot);
+    {
+        uint32_t anc = slot;
+        uint32_t asteps = 0u;
+        while (host->engine->timelines[anc].parent_slot != 0u &&
+               host->engine->timelines[anc].parent_slot != GSAP_NO_SLOT &&
+               host->engine->timelines[anc].parent_slot < host->max_timelines &&
+               asteps < host->max_timelines) {
+            uint32_t p = host->engine->timelines[anc].parent_slot;
+            if (host->engine->timelines[p].state == GSAP_STATE_FREE ||
+                host->engine->timelines[p].gen != host->engine->timelines[anc].parent_gen) break;
+            cancel_tl_scrub(host, p);
+            anc = p;
+            asteps++;
+        }
+    }
     if (!gsap_timeline_shift_children(host->engine, tl, delta_s, adjust_labels ? 1u : 0u, ignore_s)) {
         return GSAP_STATUS_INVALID_ARG;
     }
@@ -2465,6 +2516,69 @@ gsap_status_t gsap_host_tl_get_state(
                             (etl->parent_slot != 0u && (etl->flags & GSAP_TW_FLAG_COMPLETED_EV))) ? 1u : 0u;
     out_state->is_nested = (etl->parent_slot != 0u) ? 1u : 0u;
     out_state->delayed = host->tl_meta[slot].delayed ? 1u : 0u;
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_tl_clear(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    uint32_t clear_labels
+) {
+    if (!host || tl == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+    uint32_t slot = gsap_v_handle_slot(tl);
+    const gsap_timeline_t *etl = &host->engine->timelines[slot];
+    uint16_t my_gen = etl->gen;
+
+    /* Cancel active scrub on this timeline and any ancestor timeline (GsapHostShift.tla WakeAndStateSound) */
+    cancel_tl_scrub(host, slot);
+    uint32_t anc = slot;
+    uint32_t asteps = 0u;
+    while (host->engine->timelines[anc].parent_slot != 0u &&
+           host->engine->timelines[anc].parent_slot != GSAP_NO_SLOT &&
+           host->engine->timelines[anc].parent_slot < host->max_timelines &&
+           asteps < host->max_timelines) {
+        uint32_t p = host->engine->timelines[anc].parent_slot;
+        if (host->engine->timelines[p].state == GSAP_STATE_FREE ||
+            host->engine->timelines[p].gen != host->engine->timelines[anc].parent_gen) break;
+        cancel_tl_scrub(host, p);
+        anc = p;
+        asteps++;
+    }
+
+    /* Clear direct child tween metadata */
+    uint32_t cur = etl->first_tween;
+    uint32_t guard = 0u;
+    while (cur != GSAP_NO_SLOT && cur < host->max_anims && guard < host->max_anims) {
+        uint32_t next = host->engine->tweens[cur].tl_next;
+        clear_anim_delayed(host, cur);
+        host->anim_meta[cur].live = 0u;
+        host->anim_meta[cur].tween_h = GSAP_INVALID_HANDLE;
+        cur = next;
+        guard++;
+    }
+
+    /* Recursively clear nested child sub-timeline metadata (keeping `slot` itself live) */
+    for (uint32_t c = 1u; c < host->max_timelines; c++) {
+        if (c != slot && host->tl_meta[c].live &&
+            host->engine->timelines[c].state != GSAP_STATE_FREE &&
+            host->engine->timelines[c].parent_slot == slot &&
+            host->engine->timelines[c].parent_gen == my_gen) {
+            clear_tl_subtree_meta(host, c, 1u);
+        }
+    }
+
+    if (!gsap_timeline_clear(host->engine, tl, clear_labels ? 1u : 0u)) {
+        return GSAP_STATUS_STALE_HANDLE;
+    }
+
+    sync_host_tl_delay(host, slot);
+    if (anc != slot) {
+        sync_host_tl_delay(host, anc);
+    }
+    harvest_engine_dirty(host);
+    harvest_engine_events(host);
+    maybe_notify_wake(host);
     return GSAP_STATUS_OK;
 }
 
@@ -3010,6 +3124,114 @@ gsap_status_t gsap_host_sample_binding(
     for (uint32_t p = 0; p < GSAP_PROP_COUNT; p++) {
         out_values[p] = channels[(size_t)p * stride + slot];
     }
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_get_binding_state(
+    const gsap_host_t *host,
+    gsap_binding_t binding,
+    gsap_host_binding_state_t *out_state
+) {
+    if (!host || !out_state) return GSAP_STATUS_INVALID_ARG;
+    if (out_state->struct_size != 0u && out_state->struct_size != (uint32_t)sizeof(gsap_host_binding_state_t)) {
+        return GSAP_STATUS_ABI_MISMATCH;
+    }
+    const host_binding_slot_t *b = resolve_binding_const(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+
+    memset(out_state, 0, sizeof(*out_state));
+    out_state->struct_size = (uint32_t)sizeof(gsap_host_binding_state_t);
+    out_state->view_id = b->view_id;
+    out_state->view_gen = b->view_gen;
+
+    const double *channels = host->engine->channels;
+    const size_t stride = (size_t)host->engine->max_targets;
+    const size_t slot = (size_t)b->target_id;
+    for (uint32_t p = 0u; p < GSAP_PROP_COUNT; p++) {
+        out_state->values[p] = channels[(size_t)p * stride + slot];
+    }
+
+    if (b->target_id < host->cfg.max_bindings && host->pending[b->target_id].live) {
+        out_state->pending_prop_mask = host->pending[b->target_id].mask;
+        out_state->damage_flags = classify_damage(out_state->pending_prop_mask);
+    }
+
+    uint32_t active_anims = 0u;
+    for (uint32_t i = 0u; i < host->live_anim_count; i++) {
+        uint32_t aslot = host->live_anims[i];
+        if (aslot >= host->max_anims) continue;
+        const host_anim_meta_t *m = &host->anim_meta[aslot];
+        if (m->live == 1u && m->binding == binding &&
+            host->engine->tweens[aslot].state == GSAP_STATE_ACTIVE) {
+            active_anims++;
+        }
+    }
+
+    for (uint32_t i = 0u; i < host->live_tl_count; i++) {
+        uint32_t tslot = host->live_tls[i];
+        if (tslot == 0u || tslot >= host->max_timelines) continue;
+        const gsap_timeline_t *etl = &host->engine->timelines[tslot];
+        if (etl->state == GSAP_STATE_FREE || etl->first_tween == GSAP_NO_SLOT) continue;
+        /* Walk upward tracking paused_below: a paused child is NOT driven even if an ancestor is scrubbing (Audit #16 C-4) */
+        uint32_t cur_anc = tslot;
+        uint32_t steps = 0u;
+        int paused_below = 0;
+        int driven = -1;
+        while (steps < host->max_timelines) {
+            const gsap_timeline_t *at = &host->engine->timelines[cur_anc];
+            if (host->tl_meta[cur_anc].scrub_active) {
+                driven = (!paused_below && at->duration > 0.0) ? 1 : 0;
+                break;
+            }
+            if (at->state == GSAP_STATE_PAUSED) {
+                paused_below = 1;
+            }
+            if (at->parent_slot == 0u || at->parent_slot == GSAP_NO_SLOT || at->parent_slot >= host->max_timelines) {
+                break;
+            }
+            uint32_t p = at->parent_slot;
+            if (host->engine->timelines[p].state == GSAP_STATE_FREE ||
+                host->engine->timelines[p].gen != at->parent_gen) {
+                break;
+            }
+            cur_anc = p;
+            steps++;
+        }
+        if (driven < 0) {
+            const gsap_timeline_t *rtl = &host->engine->timelines[cur_anc];
+            driven = (!paused_below && rtl->state == GSAP_STATE_ACTIVE && rtl->duration > 0.0) ? 1 : 0;
+        }
+        if (!driven) continue;
+        uint32_t cur = etl->first_tween;
+        uint32_t guard = 0u;
+        while (cur != GSAP_NO_SLOT && cur < host->max_anims && guard < host->max_anims) {
+            const host_anim_meta_t *m = &host->anim_meta[cur];
+            if (m->live == 2u && m->binding == binding &&
+                host->engine->tweens[cur].state != GSAP_STATE_FREE) {
+                active_anims++;
+            }
+            cur = host->engine->tweens[cur].tl_next;
+            guard++;
+        }
+    }
+
+    uint32_t active_springs = 0u;
+    uint16_t spring_mask = 0u;
+    for (uint32_t j = 0u; j < host->live_spring_count; j++) {
+        const host_spring_t *sp = &host->springs[j];
+        if (sp->binding == binding && sp->prop_id < GSAP_PROP_COUNT) {
+            double nv = 0.0, ndv = 0.0;
+            gsap_spring_eval(sp->elapsed, sp->stiffness, sp->damping, sp->mass, sp->v0_norm, &nv, &ndv);
+            out_state->spring_velocities[sp->prop_id] = sp->span * ndv * sp->time_scale;
+            spring_mask |= (uint16_t)(1u << sp->prop_id);
+            active_springs++;
+        }
+    }
+
+    out_state->active_anim_count = active_anims;
+    out_state->active_spring_count = active_springs;
+    out_state->active_spring_mask = spring_mask;
+    out_state->is_animating = (active_anims > 0u || active_springs > 0u) ? 1u : 0u;
     return GSAP_STATUS_OK;
 }
 

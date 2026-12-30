@@ -298,6 +298,8 @@ export interface ScrollTriggerConfig {
     pin?: boolean | unknown;
     pinSpacing?: boolean;
     pinType?: "fixed" | "transform";
+    pinReparent?: boolean;
+    anticipatePin?: number;
     refreshPriority?: number;
     invalidateOnRefresh?: boolean;
     fastScrollEnd?: boolean | number;
@@ -617,6 +619,51 @@ export declare class RoughEase {
     constructor(gsap: GsapEngine);
     config(vars?: RoughEaseConfig): (progress: number) => number;
     static config(vars?: RoughEaseConfig): (progress: number) => number;
+}
+
+export interface DraggableConfig {
+    type?: "x,y" | "x" | "y" | "rotation";
+    bounds?: unknown;
+    snap?: unknown;
+    liveSnap?: unknown;
+    lockAxis?: boolean;
+    minimumMovement?: number;
+    inertia?: boolean;
+    resistance?: number;
+    onPress?: (e: unknown) => void;
+    onClick?: (e: unknown) => void;
+    onDragStart?: (e: unknown) => void;
+    onDrag?: (e: unknown) => void;
+    onDragEnd?: (e: unknown) => void;
+    onRelease?: (e: unknown) => void;
+    onThrowUpdate?: () => void;
+    onThrowComplete?: () => void;
+    [key: string]: unknown;
+}
+
+export declare class Draggable {
+    readonly target: unknown;
+    readonly vars: DraggableConfig;
+    x: number;
+    y: number;
+    deltaX: number;
+    deltaY: number;
+    rotation: number;
+    isDragging: boolean;
+    isPressed: boolean;
+    lockedAxis: "x" | "y" | null;
+    constructor(gsap: GsapEngine, target: unknown, vars?: DraggableConfig);
+    static create(gsap: GsapEngine, targets: unknown, vars?: DraggableConfig): Draggable[];
+    static hitTest(obj1: unknown, obj2: unknown, threshold?: number | string): boolean;
+    hitTest(target: unknown, threshold?: number | string): boolean;
+    enabled(): boolean;
+    enabled(value: boolean): this;
+    enable(): this;
+    disable(): this;
+    update(): this;
+    startDrag(e?: unknown): this;
+    endDrag(e?: unknown): this;
+    kill(): void;
 }
 
 export type GsapFullInstance = GsapEngine;

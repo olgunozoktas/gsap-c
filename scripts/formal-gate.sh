@@ -53,6 +53,8 @@ echo "[3/8] TLA+ / TLC Exhaustive Model Checks #3–#9 (GsapHost, BulkCycle, Gsa
 
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config GsapHostNested.cfg GsapHostNested.tla | tail -n 8)
 
+(cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config GsapHostShift.cfg GsapHostShift.tla | tail -n 8)
+
 echo "[4/8] AnTT Dependent-Type Kernel Proofs (specs/antt/src/Lib.antt)..."
 (cd "$ROOT/specs/antt" && "$ANTT_CORE_BIN" check --no-cache src/Lib.antt)
 

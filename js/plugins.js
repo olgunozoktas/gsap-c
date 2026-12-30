@@ -1227,6 +1227,96 @@ export class Draggable {
         if (this.vars.onRelease) this.vars.onRelease.call(this, e);
     }
 
+    hitTest(target, threshold) {
+        return Draggable.hitTest(this.target, target, threshold);
+    }
+
+    static hitTest(obj1, obj2, threshold) {
+        const resolveRect = (o, depth = 0) => {
+            if (!o || depth > 8) return null;
+            if (typeof o === "string") {
+                if (typeof document === "undefined" || typeof document.querySelector !== "function") return null;
+                let el = null;
+                try { el = document.querySelector(o); } catch { return null; }
+                return el ? resolveRect(el, depth + 1) : null;
+            }
+            if (typeof o !== "object") return null;
+            if (o.target && typeof o.startDrag === "function") {
+                return resolveRect(o.target, depth + 1);
+            }
+            if ("current" in o && o.current && typeof o.getBoundingClientRect !== "function") {
+                return resolveRect(o.current, depth + 1);
+            }
+            if (Array.isArray(o) || (typeof o.length === "number" && typeof o.getBoundingClientRect !== "function")) {
+                return o.length > 0 ? resolveRect(o[0], depth + 1) : null;
+            }
+            if (typeof o.getBoundingClientRect === "function") {
+                let r = null;
+                try { r = o.getBoundingClientRect(); } catch { return null; }
+                if (!r || !Number.isFinite(r.left) || !Number.isFinite(r.top)) return null;
+                const rawR = Number.isFinite(r.right) ? r.right : r.left + (Number.isFinite(r.width) ? r.width : 0);
+                const rawB = Number.isFinite(r.bottom) ? r.bottom : r.top + (Number.isFinite(r.height) ? r.height : 0);
+                return {
+                    left: Math.min(r.left, rawR),
+                    right: Math.max(r.left, rawR),
+                    top: Math.min(r.top, rawB),
+                    bottom: Math.max(r.top, rawB),
+                };
+            }
+            if (Number.isFinite(o.left) && Number.isFinite(o.top)) {
+                const rawR = Number.isFinite(o.right) ? o.right : o.left + (Number.isFinite(o.width) ? o.width : 0);
+                const rawB = Number.isFinite(o.bottom) ? o.bottom : o.top + (Number.isFinite(o.height) ? o.height : 0);
+                return {
+                    left: Math.min(o.left, rawR),
+                    right: Math.max(o.left, rawR),
+                    top: Math.min(o.top, rawB),
+                    bottom: Math.max(o.top, rawB),
+                };
+            }
+            return null;
+        };
+
+        const r1 = resolveRect(obj1);
+        const r2 = resolveRect(obj2);
+        if (!r1 || !r2) return false;
+
+        const overlapW = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left);
+        const overlapH = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top);
+        if (!(overlapW > 0 && overlapH > 0)) return false;
+
+        if (threshold === undefined || threshold === null || threshold === 0 || threshold === "0") {
+            return true;
+        }
+        if (typeof threshold === "number") {
+            if (Number.isNaN(threshold) || threshold === Infinity) return false;
+            if (threshold <= 0) return true;
+            return overlapW + 1e-9 >= threshold && overlapH + 1e-9 >= threshold;
+        }
+        if (typeof threshold === "string") {
+            const trimmed = threshold.trim();
+            if (!trimmed) return true;
+            const pctMatch = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)%$/i.exec(trimmed);
+            if (pctMatch) {
+                const pct = Number(pctMatch[1]) / 100;
+                if (!Number.isFinite(pct)) return false;
+                if (pct <= 0) return true;
+                if (pct > 1) return false;
+                const area1 = Math.max(0, r1.right - r1.left) * Math.max(0, r1.bottom - r1.top);
+                const area2 = Math.max(0, r2.right - r2.left) * Math.max(0, r2.bottom - r2.top);
+                const minArea = Math.min(area1, area2);
+                if (minArea <= 0) return false;
+                return (overlapW * overlapH) + 1e-9 >= pct * minArea;
+            }
+            const pxMatch = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:px)?$/i.exec(trimmed);
+            if (!pxMatch) return false;
+            const px = Number(pxMatch[1]);
+            if (!Number.isFinite(px)) return false;
+            if (px <= 0) return true;
+            return overlapW + 1e-9 >= px && overlapH + 1e-9 >= px;
+        }
+        return false;
+    }
+
     kill() {
         this.isDragging = false;
         this.isPressed = false;

@@ -3234,4 +3234,273 @@ test("42. v3.10 Zero-Knowledge Audit #15 regressions (C-5, J-1..J-7: refresh no-
     }
 });
 
+// ----------------------------------------------------------------------------
+// 43. v3.11 Draggable.hitTest() & ScrollTrigger pinReparent / anticipatePin
+// ----------------------------------------------------------------------------
+test("43. v3.11 Draggable.hitTest() (0/px/%/Draggable/ref/selector) & ScrollTrigger pinReparent / anticipatePin", () => {
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    try {
+        const makeNode = (name, rect) => {
+            const node = {
+                name,
+                nodeType: 1,
+                parentNode: null,
+                children: [],
+                style: { position: "", top: "", left: "", width: "", height: "", margin: "", transform: "", paddingBottom: "", paddingRight: "" },
+                get nextSibling() {
+                    if (!this.parentNode) return null;
+                    const idx = this.parentNode.children.indexOf(this);
+                    return (idx >= 0 && idx + 1 < this.parentNode.children.length) ? this.parentNode.children[idx + 1] : null;
+                },
+                getBoundingClientRect() { return { ...this._rect }; },
+                _rect: rect || { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 },
+                appendChild(ch) {
+                    if (ch.parentNode && ch.parentNode.children) {
+                        const old = ch.parentNode.children.indexOf(ch);
+                        if (old >= 0) ch.parentNode.children.splice(old, 1);
+                    }
+                    ch.parentNode = this;
+                    this.children.push(ch);
+                    return ch;
+                },
+                insertBefore(ch, ref) {
+                    if (ch.parentNode && ch.parentNode.children) {
+                        const old = ch.parentNode.children.indexOf(ch);
+                        if (old >= 0) ch.parentNode.children.splice(old, 1);
+                    }
+                    ch.parentNode = this;
+                    const idx = ref ? this.children.indexOf(ref) : -1;
+                    if (idx >= 0) this.children.splice(idx, 0, ch);
+                    else this.children.push(ch);
+                    return ch;
+                },
+                removeChild(ch) {
+                    const idx = this.children.indexOf(ch);
+                    if (idx >= 0) this.children.splice(idx, 1);
+                    if (ch.parentNode === this) ch.parentNode = null;
+                    return ch;
+                },
+                addEventListener() {},
+                removeEventListener() {},
+            };
+            return node;
+        };
+
+        const body = makeNode("body", { left: 0, top: 0, right: 1200, bottom: 2000, width: 1200, height: 2000 });
+        const boxA = makeNode("boxA", { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 });
+        const boxB = makeNode("boxB", { left: 80, top: 70, right: 180, bottom: 170, width: 100, height: 100 }); // 20x30 overlap (600 / 10000 = 6%)
+        const boxFar = makeNode("boxFar", { left: 100, top: 0, right: 200, bottom: 100, width: 100, height: 100 }); // touching edge only
+        const badge = makeNode("badge", { left: 90, top: 90, right: 110, bottom: 110, width: 20, height: 20 }); // fully inside boxB (20x20 = 100% of badge!)
+        const bySel = { "#boxA": boxA, "#boxB": boxB };
+
+        globalThis.document = {
+            body,
+            documentElement: { scrollHeight: 3000, scrollWidth: 1200 },
+            createElement(tag) { return makeNode(tag, { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }); },
+            querySelector(sel) { return bySel[sel] || null; },
+            addEventListener() {},
+            removeEventListener() {},
+        };
+        globalThis.window = {
+            scrollX: 0, scrollY: 0, innerWidth: 1200, innerHeight: 800,
+            addEventListener() {}, removeEventListener() {},
+            scrollTo(x, y) { this.scrollX = x; this.scrollY = y; },
+        };
+
+        // 1. Draggable.hitTest static & instance
+        assert.equal(Draggable.hitTest(boxA, boxFar), false, "touching edge without overlap is false");
+        assert.equal(Draggable.hitTest(boxA, boxB), true, "basic overlap is true");
+        assert.equal(Draggable.hitTest(boxA, boxB, 20), true, "20px threshold passes on 20x30 overlap");
+        assert.equal(Draggable.hitTest(boxA, boxB, "20px"), true, "'20px' threshold passes on 20x30 overlap");
+        assert.equal(Draggable.hitTest(boxA, boxB, 25), false, "25px threshold rejects 20x30 overlap (width=20 < 25)");
+        assert.equal(Draggable.hitTest(boxA, boxB, "6%"), true, "6% area overlap passes");
+        assert.equal(Draggable.hitTest(boxA, boxB, "10%"), false, "10% area overlap rejects 6%");
+        assert.equal(Draggable.hitTest(badge, boxB, "100%"), true, "small badge inside large zone hits 100%");
+        assert.equal(Draggable.hitTest(badge, boxB, "101%"), false, ">100% threshold returns false");
+        assert.equal(Draggable.hitTest("#boxA", { current: boxB }, "20px"), true, "selector + React ref works");
+        assert.equal(Draggable.hitTest({ left: 0, top: 0, width: 50, height: 50 }, { left: 25, top: 25, width: 50, height: 50 }, "25%"), true, "plain rect objects work");
+
+        const g = createGsapSync({ maxTargets: 32, maxTweens: 32, maxTimelines: 8 });
+        const dInst = new Draggable(g, boxA, { type: "x,y" });
+        assert.equal(dInst.hitTest(boxB, "20px"), true, "draggableInstance.hitTest() works");
+        assert.equal(Draggable.hitTest(dInst, boxFar), false, "Draggable instance passed to static hitTest()");
+        dInst.kill();
+
+        // 2. ScrollTrigger pinReparent: true + anticipatePin: 1
+        const wrapper = makeNode("wrapper", { left: 0, top: 400, right: 600, bottom: 900, width: 600, height: 500 });
+        const pinCard = makeNode("pinCard", { left: 20, top: 400, right: 320, bottom: 520, width: 300, height: 120 });
+        const afterSibling = makeNode("afterSibling", { left: 20, top: 520, right: 320, bottom: 620, width: 300, height: 100 });
+        body.appendChild(wrapper);
+        wrapper.appendChild(pinCard);
+        wrapper.appendChild(afterSibling);
+
+        const stPin = g.scrollTrigger.create({
+            trigger: pinCard,
+            pin: true,
+            pinType: "fixed",
+            pinReparent: true,
+            anticipatePin: 1,
+            start: 400,
+            end: 800,
+        });
+        assert.ok(stPin.spacer && stPin.spacer.parentNode === wrapper, "pinSpacer mounted in original wrapper");
+        assert.equal(pinCard.parentNode, stPin.spacer, "pinCard starts inside pinSpacer before pinning");
+
+        // Rapid downward scroll toward start=400 (velocity = (360-160)/0.05 = 4000 px/s -> leadPx=120 -> 360+120 >= 400!)
+        g.scrollTrigger.update(160, 0.05);
+        assert.equal(stPin.pinActive, false, "far before start: not pinned yet");
+        g.scrollTrigger.update(360, 0.05);
+        assert.equal(stPin.pinActive, true, "anticipatePin engages fixed pin early at high velocity (360 < 400)");
+        assert.equal(pinCard.style.position, "fixed", "anticipated pin applies position: fixed");
+        assert.equal(pinCard.parentNode, body, "pinReparent moves pinCard to document.body while pinned");
+        assert.equal(stPin.spacer.parentNode, wrapper, "pinSpacer stays in original wrapper while reparented");
+
+        // Full zone 1 pin -> stays in body
+        g.scrollTrigger.update(550, 0.05);
+        assert.equal(stPin.isActive, true, "inside active pin zone");
+        assert.equal(pinCard.parentNode, body, "pinCard remains in body during zone 1");
+
+        // Scroll past end (zone 2) -> restores back inside pinSpacer!
+        g.scrollTrigger.update(900, 0.05);
+        assert.equal(pinCard.parentNode, stPin.spacer, "pinReparent restores pinCard to pinSpacer on unpin (zone 2)");
+        assert.equal(stPin.pinActive, false, "pinActive false in zone 2");
+
+        // Re-pin then refresh() -> restores cleanly during measure and re-pins after!
+        g.scrollTrigger.update(550, 0.05);
+        assert.equal(pinCard.parentNode, body, "re-pinned into body");
+        globalThis.window.scrollY = 550;
+        stPin.refresh();
+        assert.equal(pinCard.parentNode, body, "after refresh at scrollY=550, pinCard re-pinned cleanly into body");
+
+        // kill() restores pinCard to wrapper right before afterSibling and removes spacer!
+        stPin.kill();
+        assert.equal(pinCard.parentNode, wrapper, "kill() restores reparented pinCard back to original wrapper");
+        assert.equal(pinCard.nextSibling, afterSibling, "kill() preserves exact original DOM order before afterSibling");
+        assert.equal(wrapper.children.includes(stPin.spacer), false, "kill() removes pinSpacer cleanly");
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+        if (prevDoc === undefined) delete globalThis.document;
+        else globalThis.document = prevDoc;
+    }
+});
+
+// ----------------------------------------------------------------------------
+// 44. v3.11 Zero-Knowledge Audit #16 Regressions (J-1..J-2)
+// ----------------------------------------------------------------------------
+test("44. v3.11 Zero-Knowledge Audit #16 regressions (J-1..J-2: hitTest Infinity/NaN/nested-unwrap/try-catch & anticipatePin hysteresis/reverse/clearScrollMemory)", () => {
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    try {
+        const makeNode = (name, rect) => ({
+            name,
+            nodeType: 1,
+            parentNode: null,
+            children: [],
+            style: { position: "", top: "", left: "", width: "", height: "", margin: "", transform: "", paddingBottom: "", paddingRight: "" },
+            get nextSibling() {
+                if (!this.parentNode) return null;
+                const idx = this.parentNode.children.indexOf(this);
+                return (idx >= 0 && idx + 1 < this.parentNode.children.length) ? this.parentNode.children[idx + 1] : null;
+            },
+            getBoundingClientRect() { return { ...this._rect }; },
+            _rect: rect || { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 },
+            appendChild(ch) {
+                if (ch.parentNode && ch.parentNode.children) {
+                    const old = ch.parentNode.children.indexOf(ch);
+                    if (old >= 0) ch.parentNode.children.splice(old, 1);
+                }
+                ch.parentNode = this;
+                this.children.push(ch);
+                return ch;
+            },
+            insertBefore(ch, ref) {
+                if (ch.parentNode && ch.parentNode.children) {
+                    const old = ch.parentNode.children.indexOf(ch);
+                    if (old >= 0) ch.parentNode.children.splice(old, 1);
+                }
+                ch.parentNode = this;
+                const idx = ref ? this.children.indexOf(ref) : -1;
+                if (idx >= 0) this.children.splice(idx, 0, ch);
+                else this.children.push(ch);
+                return ch;
+            },
+            removeChild(ch) {
+                const idx = this.children.indexOf(ch);
+                if (idx >= 0) this.children.splice(idx, 1);
+                if (ch.parentNode === this) ch.parentNode = null;
+                return ch;
+            },
+            addEventListener() {},
+            removeEventListener() {},
+        });
+
+        const body = makeNode("body", { left: 0, top: 0, right: 1200, bottom: 2000, width: 1200, height: 2000 });
+        const boxA = makeNode("boxA", { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 });
+        const boxB = makeNode("boxB", { left: 50, top: 50, right: 150, bottom: 150, width: 100, height: 100 });
+        const throwingEl = { getBoundingClientRect() { throw new Error("detached"); } };
+        globalThis.document = {
+            body,
+            documentElement: { scrollHeight: 3000, scrollWidth: 1200 },
+            createElement(tag) { return makeNode(tag, { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }); },
+            querySelector(sel) { return sel === "#boxA" ? boxA : (sel === "#boxB" ? boxB : null); },
+            addEventListener() {},
+            removeEventListener() {},
+        };
+        globalThis.window = {
+            scrollX: 0, scrollY: 0, innerWidth: 1200, innerHeight: 800,
+            addEventListener() {}, removeEventListener() {},
+            scrollTo(x, y) { this.scrollX = x; this.scrollY = y; },
+        };
+
+        // J-1: Infinity / NaN / malformed strings return false; nested unwrap, throwing rect & negative width/height
+        assert.equal(Draggable.hitTest(boxA, boxB, Infinity), false, "J-1: Infinity returns false");
+        assert.equal(Draggable.hitTest(boxA, boxB, NaN), false, "J-1: NaN returns false");
+        assert.equal(Draggable.hitTest(boxA, boxB, "Infinity%"), false, "J-1: 'Infinity%' returns false");
+        assert.equal(Draggable.hitTest(boxA, boxB, "1e999"), false, "J-1: '1e999' returns false");
+        assert.equal(Draggable.hitTest(boxA, boxB, "abc"), false, "J-1: malformed 'abc' returns false");
+        assert.equal(Draggable.hitTest(boxA, boxB, "50%px"), false, "J-1: malformed '50%px' returns false");
+        assert.equal(Draggable.hitTest(["#boxA"], [{ current: boxB }], "25%"), true, "J-1: recursive array->selector/ref unwrap works");
+        assert.equal(Draggable.hitTest(throwingEl, boxB), false, "J-1: throwing getBoundingClientRect caught safely");
+        assert.equal(Draggable.hitTest({ left: 100, top: 100, width: -50, height: -50 }, boxA, "25%"), true, "J-1: negative width/height plain rect normalized");
+
+        // J-2: anticipatePin deceleration hysteresis, reverse zone-2 anticipation & clearScrollMemory cleanup
+        const g = createGsapSync({ maxTargets: 16, maxTweens: 16, maxTimelines: 4 });
+        const wrap = makeNode("wrap", { left: 0, top: 400, right: 600, bottom: 900, width: 600, height: 500 });
+        const card = makeNode("card", { left: 20, top: 400, right: 320, bottom: 520, width: 300, height: 120 });
+        body.appendChild(wrap);
+        wrap.appendChild(card);
+
+        const st = g.scrollTrigger.create({
+            trigger: card, pin: true, pinType: "fixed", pinReparent: true, anticipatePin: 1, start: 400, end: 800,
+        });
+        g.scrollTrigger.update(160, 0.05);
+        g.scrollTrigger.update(360, 0.05); // fast downward approach -> anticipated!
+        assert.equal(st.pinActive, true, "J-2: forward anticipatePin engaged");
+        assert.equal(card.parentNode, body, "J-2: reparented to body");
+        // Deceleration step still moving toward start=400 (360 -> 375 @ v=300): hysteresis holds pin without thrash!
+        g.scrollTrigger.update(375, 0.05);
+        assert.equal(st.pinActive, true, "J-2: deceleration hysteresis holds anticipated pin (zero DOM thrash)");
+        assert.equal(card.parentNode, body, "J-2: stayed in body during deceleration");
+        // clearScrollMemory() cleanly unpins & restores reparented element!
+        g.scrollTrigger.clearScrollMemory();
+        assert.equal(st.pinActive, false, "J-2: clearScrollMemory clears anticipated pin");
+        assert.equal(card.parentNode, st.spacer, "J-2: clearScrollMemory restores pinReparent");
+
+        // Reverse scroll anticipation from zone 2 -> approaching end=800 at high negative velocity
+        g.scrollTrigger.update(1040, 0.05);
+        assert.equal(st.pinActive, false, "J-2: in zone 2 far past end");
+        g.scrollTrigger.update(840, 0.05); // v = -4000 px/s -> lead=120 -> 840-120 <= 800!
+        assert.equal(st.pinActive, true, "J-2: reverse anticipatePin engages approaching endPx");
+        assert.equal(card.parentNode, body, "J-2: reverse anticipatePin reparents to body");
+        st.kill();
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+        if (prevDoc === undefined) delete globalThis.document;
+        else globalThis.document = prevDoc;
+    }
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

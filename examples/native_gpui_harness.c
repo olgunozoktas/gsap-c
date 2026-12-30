@@ -2492,6 +2492,198 @@ static void test_adversarial_contracts(void) {
         CHECK(tryy.alloc_calls == allocs_y0, "Y: 0 steady-state heap allocations");
         gsap_host_destroy(yh);
     }
+
+    /* Section Z: v3.11.0 Native Host gsap_host_tl_clear & gsap_host_get_binding_state */
+    {
+        alloc_tracker_t trz = {0};
+        gsap_host_config_t zcfg = gsap_host_default_config();
+        zcfg.max_bindings = 16;
+        zcfg.max_anims = 32;
+        zcfg.alloc_fn = tracked_alloc; zcfg.free_fn = tracked_free; zcfg.alloc_ctx = &trz;
+        gsap_host_t *zh = NULL;
+        CHECK(gsap_host_create(&zcfg, &zh) == GSAP_STATUS_OK, "Z: create host");
+        uint64_t allocs_z0 = trz.alloc_calls;
+
+        gsap_binding_t zb1 = 0, zb2 = 0;
+        gsap_view_ref_t zv1 = { .view_id = 9001, .generation = 3, .flags = 0 };
+        gsap_view_ref_t zv2 = { .view_id = 9002, .generation = 7, .flags = 0 };
+        double zinit[GSAP_PROP_COUNT] = {0};
+        zinit[GSAP_PROP_X] = 10.0;
+        zinit[GSAP_PROP_OPACITY] = 1.0;
+        CHECK(gsap_host_bind(zh, zv1, zinit, &zb1) == GSAP_STATUS_OK, "Z: bind zb1");
+        CHECK(gsap_host_bind(zh, zv2, zinit, &zb2) == GSAP_STATUS_OK, "Z: bind zb2");
+
+        /* Binding state baseline + ABI/stale validation */
+        gsap_host_binding_state_t bs;
+        memset(&bs, 0, sizeof(bs));
+        bs.struct_size = 7u;
+        CHECK(gsap_host_get_binding_state(zh, zb1, &bs) == GSAP_STATUS_ABI_MISMATCH, "Z: get_binding_state rejects bad struct_size");
+        bs.struct_size = 0u;
+        CHECK(gsap_host_get_binding_state(zh, zb1, &bs) == GSAP_STATUS_OK, "Z: get_binding_state idle ok");
+        CHECK(bs.view_id == 9001u && bs.view_gen == 3u, "Z: view_id & view_gen match");
+        CHECK(fabs(bs.values[GSAP_PROP_X] - 10.0) < 1e-6 && fabs(bs.values[GSAP_PROP_OPACITY] - 1.0) < 1e-6, "Z: initial values match");
+        CHECK(bs.active_anim_count == 0u && bs.active_spring_count == 0u && bs.is_animating == 0u, "Z: idle counts == 0");
+
+        /* Standalone tween + spring simultaneously on zb1 -> single-call snapshot */
+        gsap_anim_desc_t zad = {0};
+        zad.struct_size = sizeof(zad);
+        zad.prop_count = 1;
+        zad.prop_ids[0] = GSAP_PROP_OPACITY;
+        zad.to_vals[0] = 0.2;
+        zad.duration_ns = 200ULL * NS_PER_MS;
+        zad.ease_id = GSAP_EASE_NONE;
+        gsap_anim_t za1 = 0;
+        CHECK(gsap_host_animate(zh, zb1, &zad, &za1) == GSAP_STATUS_OK, "Z: start standalone opacity tween");
+
+        gsap_spring_desc_t zsp = {0};
+        zsp.struct_size = sizeof(zsp);
+        zsp.prop_count = 1;
+        zsp.prop_ids[0] = GSAP_PROP_X;
+        zsp.to_vals[0] = 210.0;
+        zsp.stiffness = 220.0;
+        zsp.damping = 18.0;
+        zsp.mass = 1.0;
+        CHECK(gsap_host_spring_to(zh, zb1, &zsp) == GSAP_STATUS_OK, "Z: start spring on X");
+
+        CHECK(gsap_host_advance(zh, 50ULL * NS_PER_MS) == GSAP_STATUS_OK, "Z: advance 50ms");
+        double v_ref = 0.0;
+        CHECK(gsap_host_get_spring_velocity(zh, zb1, GSAP_PROP_X, &v_ref) == GSAP_STATUS_OK, "Z: get spring vel ref");
+        CHECK(gsap_host_get_binding_state(zh, zb1, &bs) == GSAP_STATUS_OK, "Z: get_binding_state active ok");
+        CHECK(bs.active_anim_count == 1u && bs.active_spring_count == 1u && bs.is_animating == 1u,
+              "Z: reports 1 active anim + 1 active spring + is_animating==1");
+        CHECK(bs.active_spring_mask == (uint16_t)(1u << GSAP_PROP_X), "Z: active_spring_mask == X");
+        CHECK(fabs(bs.spring_velocities[GSAP_PROP_X] - v_ref) < 1e-6 && fabs(v_ref) > 1.0,
+              "Z: spring_velocities[X] matches gsap_host_get_spring_velocity");
+        CHECK((bs.pending_prop_mask & (uint16_t)((1u << GSAP_PROP_X) | (1u << GSAP_PROP_OPACITY))) ==
+              (uint16_t)((1u << GSAP_PROP_X) | (1u << GSAP_PROP_OPACITY)), "Z: pending_prop_mask tracks dirty X+OPACITY");
+        CHECK(bs.damage_flags == GSAP_DAMAGE_COMPOSITE, "Z: damage_flags == COMPOSITE");
+
+        /* Pause standalone tween -> active_anim_count drops to 0 while spring stays 1 */
+        CHECK(gsap_host_pause_anim(zh, za1) == GSAP_STATUS_OK, "Z: pause za1");
+        CHECK(gsap_host_get_binding_state(zh, zb1, &bs) == GSAP_STATUS_OK &&
+              bs.active_anim_count == 0u && bs.active_spring_count == 1u && bs.is_animating == 1u,
+              "Z: paused standalone tween excluded from active_anim_count");
+        CHECK(gsap_host_cancel_binding(zh, zb1, 0xFFFFu) == GSAP_STATUS_OK, "Z: cancel zb1");
+        CHECK(gsap_host_get_binding_state(zh, zb1, &bs) == GSAP_STATUS_OK && bs.is_animating == 0u,
+              "Z: after cancel_binding is_animating == 0");
+
+        /* gsap_host_tl_clear: direct tweens + nested sub-timeline + active scrub + labels keep/clear + reuse */
+        gsap_host_tl_desc_t ztd = gsap_host_tl_default_desc();
+        gsap_host_tl_t zroot = 0, zsub = 0;
+        CHECK(gsap_host_tl_create(zh, &ztd, &zroot) == GSAP_STATUS_OK, "Z: create zroot");
+        CHECK(gsap_host_tl_create(zh, &ztd, &zsub) == GSAP_STATUS_OK, "Z: create zsub");
+        CHECK(gsap_host_tl_add(zh, zsub, zb2, &zad, 0ULL, NULL) == GSAP_STATUS_OK, "Z: add child to zsub (200ms)");
+        CHECK(gsap_host_tl_add_tl(zh, zroot, zsub, 100ULL * NS_PER_MS) == GSAP_STATUS_OK, "Z: nest zsub in zroot @ 100ms");
+        CHECK(gsap_host_tl_add_label(zh, zroot, "intro", 50ULL * NS_PER_MS) == GSAP_STATUS_OK, "Z: add label intro");
+        CHECK(gsap_host_tl_add_label(zh, zsub, "sublbl", 10ULL * NS_PER_MS) == GSAP_STATUS_OK, "Z: add label sublbl");
+
+        /* Active nested timeline child counts toward zb2 binding state */
+        CHECK(gsap_host_get_binding_state(zh, zb2, &bs) == GSAP_STATUS_OK &&
+              bs.active_anim_count == 1u && bs.is_animating == 1u,
+              "Z: active nested timeline child counted in zb2 binding state");
+
+        /* Start scrub on zroot, then clear nested zsub -> must cancel parent zroot scrub & shrink parent duration! */
+        gsap_host_tl_scrub_desc_t zsc = gsap_host_tl_scrub_default_desc();
+        zsc.duration_ns = 200ULL * NS_PER_MS;
+        CHECK(gsap_host_tl_tween_to(zh, zroot, 250ULL * NS_PER_MS, &zsc) == GSAP_STATUS_OK, "Z: scrub zroot");
+        CHECK(gsap_host_tl_is_scrubbing(zh, zroot) == 1u, "Z: zroot scrubbing == 1");
+
+        /* Clear zsub keeping labels -> zsub stays valid, duration=0, parent scrub cancelled! */
+        CHECK(gsap_host_tl_clear(zh, zsub, 0u) == GSAP_STATUS_OK, "Z: clear zsub (keep labels)");
+        gsap_host_tl_state_t zst;
+        memset(&zst, 0, sizeof(zst));
+        CHECK(gsap_host_tl_get_state(zh, zsub, &zst) == GSAP_STATUS_OK &&
+              zst.duration_ns == 0u && zst.label_count == 1u,
+              "Z: zsub cleared in-place, duration==0, label kept");
+        CHECK(gsap_host_tl_is_scrubbing(zh, zroot) == 0u, "Z: clearing nested zsub cancelled parent zroot scrub");
+
+        /* Clear zroot with clear_labels=1 -> destroys nested zsub, keeps zroot alive for reuse, wake IDLE */
+        CHECK(gsap_host_tl_clear(zh, zroot, 1u) == GSAP_STATUS_OK, "Z: clear zroot (clear labels)");
+        CHECK(gsap_host_tl_get_state(zh, zsub, &zst) == GSAP_STATUS_STALE_HANDLE, "Z: nested zsub destroyed by parent clear");
+        CHECK(gsap_host_tl_get_state(zh, zroot, &zst) == GSAP_STATUS_OK &&
+              zst.duration_ns == 0u && zst.label_count == 0u && zst.time_ns == 0u,
+              "Z: zroot remains live with 0 duration & 0 labels");
+        CHECK(gsap_host_next_wake(zh).kind == GSAP_WAKE_IDLE, "Z: cleared empty timeline wakes IDLE");
+
+        /* Reuse cleared zroot handle immediately */
+        CHECK(gsap_host_tl_play(zh, zroot) == GSAP_STATUS_OK, "Z: play cleared zroot");
+        CHECK(gsap_host_tl_add(zh, zroot, zb2, &zad, 0ULL, NULL) == GSAP_STATUS_OK, "Z: reuse zroot with new child");
+        CHECK(gsap_host_tl_get_state(zh, zroot, &zst) == GSAP_STATUS_OK && zst.duration_ns == 200ULL * NS_PER_MS,
+              "Z: reused zroot duration == 200ms");
+        CHECK(gsap_host_next_wake(zh).kind == GSAP_WAKE_IMMEDIATE, "Z: reused zroot wakes IMMEDIATE");
+
+        /* Stale binding & timeline checks */
+        CHECK(gsap_host_unbind(zh, zb1) == GSAP_STATUS_OK, "Z: unbind zb1");
+        CHECK(gsap_host_get_binding_state(zh, zb1, &bs) == GSAP_STATUS_STALE_HANDLE, "Z: stale binding state rejected");
+        CHECK(gsap_host_tl_destroy(zh, zroot) == GSAP_STATUS_OK, "Z: destroy zroot");
+        CHECK(gsap_host_tl_clear(zh, zroot, 1u) == GSAP_STATUS_STALE_HANDLE, "Z: clear stale timeline rejected");
+
+        /* Audit #16 C-1..C-4 Regressions */
+        /* C-1: Clearing a nested sub-timeline while parent is at t=2s rescales parent local_time <= duration_ns */
+        gsap_host_tl_t r16 = 0, c16 = 0;
+        ztd.paused = 0u;
+        CHECK(gsap_host_tl_create(zh, &ztd, &r16) == GSAP_STATUS_OK, "Z16 C-1: create r16");
+        CHECK(gsap_host_tl_create(zh, &ztd, &c16) == GSAP_STATUS_OK, "Z16 C-1: create c16");
+        gsap_anim_desc_t zad1 = zad; zad1.duration_ns = 100ULL * NS_PER_MS;
+        gsap_anim_desc_t zad3 = zad; zad3.duration_ns = 300ULL * NS_PER_MS;
+        CHECK(gsap_host_tl_add(zh, r16, zb2, &zad1, 0ULL, NULL) == GSAP_STATUS_OK, "Z16 C-1: add 100ms tween to r16");
+        CHECK(gsap_host_tl_add(zh, c16, zb2, &zad3, 0ULL, NULL) == GSAP_STATUS_OK, "Z16 C-1: add 300ms tween to c16");
+        CHECK(gsap_host_tl_add_tl(zh, r16, c16, 0ULL) == GSAP_STATUS_OK, "Z16 C-1: nest c16 in r16");
+        CHECK(gsap_host_tl_seek(zh, r16, 200ULL * NS_PER_MS) == GSAP_STATUS_OK, "Z16 C-1: seek r16 to 200ms");
+        CHECK(gsap_host_tl_clear(zh, c16, 0u) == GSAP_STATUS_OK, "Z16 C-1: clear nested c16");
+        CHECK(gsap_host_tl_get_state(zh, r16, &zst) == GSAP_STATUS_OK &&
+              zst.duration_ns == 100ULL * NS_PER_MS && zst.time_ns <= zst.duration_ns,
+              "Z16 C-1: parent shrunk to 100ms and time_ns clamped <= duration_ns");
+        CHECK(gsap_host_tl_destroy(zh, r16) == GSAP_STATUS_OK, "Z16 C-1: destroy r16");
+
+        /* C-2: Clearing a repeating nested sub-timeline with repeat_delay > 0 leaves parent duration == 0 (no phantom repeat_delay!) */
+        gsap_host_tl_t rp16 = 0, rc16 = 0;
+        CHECK(gsap_host_tl_create(zh, &ztd, &rp16) == GSAP_STATUS_OK, "Z16 C-2: create rp16");
+        CHECK(gsap_host_tl_create(zh, &ztd, &rc16) == GSAP_STATUS_OK, "Z16 C-2: create rc16");
+        CHECK(gsap_host_tl_set_repeat(zh, rc16, 2, 0u, 1500ULL * NS_PER_MS) == GSAP_STATUS_OK, "Z16 C-2: rc16 repeat=2 rdelay=1.5s");
+        CHECK(gsap_host_tl_add(zh, rc16, zb2, &zad1, 0ULL, NULL) == GSAP_STATUS_OK, "Z16 C-2: add 100ms tween to rc16");
+        CHECK(gsap_host_tl_add_tl(zh, rp16, rc16, 0ULL) == GSAP_STATUS_OK, "Z16 C-2: nest rc16 in rp16");
+        CHECK(gsap_host_tl_clear(zh, rc16, 0u) == GSAP_STATUS_OK, "Z16 C-2: clear repeating rc16");
+        CHECK(gsap_host_tl_get_state(zh, rp16, &zst) == GSAP_STATUS_OK && zst.duration_ns == 0u,
+              "Z16 C-2: parent duration == 0 after clearing repeating nested child with repeat_delay");
+        CHECK(gsap_host_next_wake(zh).kind == GSAP_WAKE_IDLE, "Z16 C-2: wake IDLE with zero phantom repeat_delay");
+        CHECK(gsap_host_tl_destroy(zh, rp16) == GSAP_STATUS_OK, "Z16 C-2: destroy rp16");
+
+        /* C-3: Nested shift_children checks ancestor timescale/repeat overflow AND cancels parent scrub */
+        gsap_host_tl_t sp16 = 0, sc16 = 0;
+        CHECK(gsap_host_tl_create(zh, &ztd, &sp16) == GSAP_STATUS_OK, "Z16 C-3: create sp16");
+        CHECK(gsap_host_tl_create(zh, &ztd, &sc16) == GSAP_STATUS_OK, "Z16 C-3: create sc16");
+        CHECK(gsap_host_tl_set_timescale(zh, sc16, 0.1) == GSAP_STATUS_OK, "Z16 C-3: sc16 timescale=0.1");
+        CHECK(gsap_host_tl_add(zh, sc16, zb2, &zad3, 0ULL, NULL) == GSAP_STATUS_OK, "Z16 C-3: add 300ms tween to sc16");
+        CHECK(gsap_host_tl_add_tl(zh, sp16, sc16, 0ULL) == GSAP_STATUS_OK, "Z16 C-3: nest sc16 in sp16");
+        CHECK(gsap_host_tl_shift_children(zh, sc16, 5000000000000000000LL, 0u, 0ULL) == GSAP_STATUS_INVALID_ARG,
+              "Z16 C-3: nested shift overflowing ancestor via timescale=0.1 rejected");
+        CHECK(gsap_host_tl_tween_to(zh, sp16, 2000ULL * NS_PER_MS, &zsc) == GSAP_STATUS_OK, "Z16 C-3: scrub sp16");
+        CHECK(gsap_host_tl_is_scrubbing(zh, sp16) == 1u, "Z16 C-3: sp16 scrubbing == 1");
+        CHECK(gsap_host_tl_shift_children(zh, sc16, (int64_t)(50ULL * NS_PER_MS), 0u, 0ULL) == GSAP_STATUS_OK,
+              "Z16 C-3: valid nested shift succeeds");
+        CHECK(gsap_host_tl_is_scrubbing(zh, sp16) == 0u, "Z16 C-3: nested shift cancelled ancestor sp16 scrub");
+
+        /* C-4: Paused nested child under scrubbing parent & zero-duration timeline NOT counted in binding state */
+        CHECK(gsap_host_tl_pause(zh, sc16) == GSAP_STATUS_OK, "Z16 C-4: pause nested sc16");
+        CHECK(gsap_host_tl_tween_to(zh, sp16, 2000ULL * NS_PER_MS, &zsc) == GSAP_STATUS_OK, "Z16 C-4: scrub sp16 over paused sc16");
+        CHECK(gsap_host_get_binding_state(zh, zb2, &bs) == GSAP_STATUS_OK &&
+              bs.active_anim_count == 0u && bs.is_animating == 0u,
+              "Z16 C-4: paused nested child excluded even when parent is scrubbing");
+        CHECK(gsap_host_tl_destroy(zh, sp16) == GSAP_STATUS_OK, "Z16 C-4: destroy sp16");
+
+        gsap_host_tl_t z0tl = 0;
+        CHECK(gsap_host_tl_create(zh, &ztd, &z0tl) == GSAP_STATUS_OK, "Z16 C-4: create zero-dur tl");
+        gsap_anim_desc_t zad0 = zad; zad0.duration_ns = 0ULL;
+        CHECK(gsap_host_tl_add(zh, z0tl, zb2, &zad0, 0ULL, NULL) == GSAP_STATUS_OK, "Z16 C-4: add 0-dur tween");
+        CHECK(gsap_host_get_binding_state(zh, zb2, &bs) == GSAP_STATUS_OK &&
+              bs.active_anim_count == 0u && bs.is_animating == 0u,
+              "Z16 C-4: zero-duration timeline excluded from active_anim_count");
+        CHECK(gsap_host_tl_destroy(zh, z0tl) == GSAP_STATUS_OK, "Z16 C-4: destroy z0tl");
+
+        CHECK(trz.alloc_calls == allocs_z0, "Z: 0 steady-state heap allocations");
+        gsap_host_destroy(zh);
+    }
 }
 
 /* ============================================================================

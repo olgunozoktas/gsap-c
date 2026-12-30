@@ -391,6 +391,7 @@ double gsap_timeline_get_label(const gsap_engine_t *e, gsap_handle_t tl_h, const
 int    gsap_timeline_remove_label(gsap_engine_t *e, gsap_handle_t tl_h, const char *name);
 void   gsap_timeline_clear_labels(gsap_engine_t *e, gsap_handle_t tl_h);
 int    gsap_timeline_shift_children(gsap_engine_t *e, gsap_handle_t tl_h, double delta_sec, uint32_t adjust_labels, double ignore_before_sec);
+int    gsap_timeline_clear(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t clear_labels);
 double gsap_timeline_duration(const gsap_engine_t *e, gsap_handle_t tl_h);
 double gsap_timeline_get_time(const gsap_engine_t *e, gsap_handle_t tl_h);
 int    gsap_timeline_is_active(const gsap_engine_t *e, gsap_handle_t tl_h);

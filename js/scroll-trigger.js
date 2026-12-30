@@ -425,7 +425,33 @@ export class ScrollTriggerManager {
         }
     }
 
+    _reparentPin(entry) {
+        if (!entry.pinReparent || !entry.pinEl || entry._reparentOrigin) return;
+        if (typeof document === "undefined" || !document.body || typeof document.body.appendChild !== "function") return;
+        const parent = entry.pinEl.parentNode;
+        if (!parent || parent === document.body) return;
+        entry._reparentOrigin = { parent, nextSibling: entry.pinEl.nextSibling || null };
+        document.body.appendChild(entry.pinEl);
+    }
+
+    _restorePinReparent(entry) {
+        if (!entry._reparentOrigin || !entry.pinEl) return;
+        const { parent, nextSibling } = entry._reparentOrigin;
+        entry._reparentOrigin = null;
+        if (!parent) return;
+        try {
+            if (nextSibling && nextSibling.parentNode === parent && typeof parent.insertBefore === "function") {
+                parent.insertBefore(entry.pinEl, nextSibling);
+            } else if (typeof parent.appendChild === "function") {
+                parent.appendChild(entry.pinEl);
+            }
+        } catch {
+            // ignore detached DOM parent
+        }
+    }
+
     _removePinSpacer(entry) {
+        this._restorePinReparent(entry);
         if (!entry.pinSpacer) return;
         const spacer = entry.pinSpacer;
         const parent = spacer.parentNode;
@@ -711,16 +737,62 @@ export class ScrollTriggerManager {
         }, Math.round(delaySec * 1000));
     }
 
+    _clearAnticipateTimer(entry) {
+        if (entry._antTimer) {
+            clearTimeout(entry._antTimer);
+            entry._antTimer = null;
+        }
+    }
+
     _applyPinVisual(entry, zone, scrollPos) {
         if (!entry.pinEl || !entry.pinEl.style) return;
         const dist = Math.max(0, entry.endPx - entry.startPx);
         const st = entry.pinEl.style;
         const pinType = entry.pinType;
 
-        if (zone === 1) {
+        // anticipatePin (Audit #16 J-2): forward (zone 0 -> 1) & reverse (zone 2 -> 1) with hysteresis & idle settle
+        let effectiveZone = zone;
+        let nextAnt = 0;
+        if (entry.anticipatePin > 0 && pinType === "fixed" && dist > 0) {
+            if (zone === 0 && entry.velocity > 0 && scrollPos < entry.startPx) {
+                const leadPx = Math.min(dist, Math.min(120, entry.velocity * 0.05 * entry.anticipatePin));
+                const withinLead = scrollPos + leadPx >= entry.startPx;
+                const holdDecel = entry._pinAnticipated === 1 && scrollPos >= entry._antAnchorPos && (entry.startPx - scrollPos) <= 120;
+                if (withinLead || holdDecel) {
+                    effectiveZone = 1;
+                    nextAnt = 1;
+                    entry._antAnchorPos = scrollPos;
+                }
+            } else if (zone === 2 && entry.velocity < 0 && scrollPos > entry.endPx) {
+                const leadPx = Math.min(dist, Math.min(120, Math.abs(entry.velocity) * 0.05 * entry.anticipatePin));
+                const withinLead = scrollPos - leadPx <= entry.endPx;
+                const holdDecel = entry._pinAnticipated === 2 && scrollPos <= entry._antAnchorPos && (scrollPos - entry.endPx) <= 120;
+                if (withinLead || holdDecel) {
+                    effectiveZone = 1;
+                    nextAnt = 2;
+                    entry._antAnchorPos = scrollPos;
+                }
+            }
+        }
+        entry._pinAnticipated = nextAnt;
+        this._clearAnticipateTimer(entry);
+        if (nextAnt !== 0 && typeof setTimeout === "function") {
+            const settleZone = zone;
+            const settlePos = scrollPos;
+            entry._antTimer = setTimeout(() => {
+                entry._antTimer = null;
+                if (!this._entries.has(entry.id) || !entry._pinAnticipated) return;
+                entry.velocity = 0;
+                entry._pinAnticipated = 0;
+                this._applyPinVisual(entry, settleZone, settlePos);
+            }, 180);
+        }
+
+        if (effectiveZone === 1) {
             if (entry.pinState !== 1) {
                 if (!entry.savedPinStyles) entry.savedPinStyles = savePinStyles(entry.pinEl);
                 if (pinType === "fixed") {
+                    this._reparentPin(entry);
                     const pr = entry.pinRect || { top: 0, left: 0, width: 0, height: 0 };
                     st.position = "fixed";
                     st.top = `${entry.horizontal ? pr.top : 0}px`;
@@ -739,8 +811,9 @@ export class ScrollTriggerManager {
                     ? `translate3d(${offset}px,0px,0px)`
                     : `translate3d(0px,${offset}px,0px)`;
             }
-        } else if (zone === 2) {
+        } else if (effectiveZone === 2) {
             if (entry.pinState !== 2) {
+                this._restorePinReparent(entry);
                 if (entry.savedPinStyles) restorePinStyles(entry.pinEl, entry.savedPinStyles);
                 if (dist > 0) {
                     st.transform = entry.horizontal
@@ -752,6 +825,7 @@ export class ScrollTriggerManager {
             }
         } else {
             if (entry.pinState !== 0) {
+                this._restorePinReparent(entry);
                 if (entry.savedPinStyles) restorePinStyles(entry.pinEl, entry.savedPinStyles);
                 entry.pinState = 0;
                 entry.wasPinned = false;
@@ -795,6 +869,14 @@ export class ScrollTriggerManager {
             pinSpacer: null,
             pinRect: null,
             pinType,
+            pinReparent: !!config.pinReparent,
+            _reparentOrigin: null,
+            anticipatePin: (typeof config.anticipatePin === "number" && Number.isFinite(config.anticipatePin) && config.anticipatePin > 0)
+                ? config.anticipatePin
+                : 0,
+            _pinAnticipated: 0,
+            _antAnchorPos: 0,
+            _antTimer: null,
             pinState: 0,
             savedPinStyles: null,
             horizontal,
@@ -866,7 +948,7 @@ export class ScrollTriggerManager {
             get end() { return entry.endPx; },
             get progress() { return w.wasm_scrolltrigger_progress(id); },
             get isActive() { return w.wasm_scrolltrigger_zone(id) === 1; },
-            get pinActive() { return w.wasm_scrolltrigger_pin_active(id) === 1; },
+            get pinActive() { return w.wasm_scrolltrigger_pin_active(id) === 1 || !!entry._pinAnticipated; },
             get direction() { return w.wasm_scrolltrigger_direction(id); },
             get spacer() { return entry.pinSpacer; },
             get markers() { return entry.markers; },
@@ -908,8 +990,10 @@ export class ScrollTriggerManager {
             refresh() { self.refresh(); },
             kill() {
                 self._cancelSnap(entry);
+                self._clearAnticipateTimer(entry);
                 self._removeMarkers(entry);
                 w.wasm_scrolltrigger_kill(id);
+                entry._pinAnticipated = 0;
                 if (entry.pinEl) {
                     if (entry.savedPinStyles) restorePinStyles(entry.pinEl, entry.savedPinStyles);
                     self._removePinSpacer(entry);
@@ -966,11 +1050,14 @@ export class ScrollTriggerManager {
             (b.refreshPriority - a.refreshPriority) || (a.order - b.order)
         );
 
-        // 1. Temporarily clear active pin transforms/positions, spacer paddings & savedStyles so layout measures cleanly
+        // 1. Temporarily clear active pin transforms/positions, reparenting, spacer paddings & savedStyles so layout measures cleanly
         if (this._savedStyles && this._savedStyles.size > 0) {
             this.revertSavedStyles();
         }
         for (const entry of ordered) {
+            this._clearAnticipateTimer(entry);
+            this._restorePinReparent(entry);
+            entry._pinAnticipated = 0;
             if (entry.pinEl && entry.savedPinStyles) {
                 restorePinStyles(entry.pinEl, entry.savedPinStyles);
                 entry.pinState = 0;
@@ -1812,8 +1899,15 @@ export class ScrollTriggerManager {
 
     clearScrollMemory() {
         for (const entry of this._entries.values()) {
+            const wasAnt = entry._pinAnticipated;
             entry.lastScrollPos = null;
             entry.velocity = 0;
+            this._clearAnticipateTimer(entry);
+            if (wasAnt) {
+                entry._pinAnticipated = 0;
+                const zone = this._gsap._w.wasm_scrolltrigger_zone(entry.id);
+                this._applyPinVisual(entry, zone, entry.startPx);
+            }
         }
     }
 
