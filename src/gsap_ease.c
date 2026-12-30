@@ -133,6 +133,64 @@ uint32_t gsap_ease_register_svg(
     return gsap_ease_register_cubic(reg, pts, seg_count);
 }
 
+uint32_t gsap_ease_update_lut(
+    gsap_ease_registry_t *reg,
+    uint32_t existing_id,
+    const double *lut_257
+) {
+    if (!reg || !lut_257) return 0u;
+    for (uint32_t i = 0; i <= GSAP_EASE_LUT_SIZE; i++) {
+        if (!gsap_is_finite(lut_257[i])) return 0u;
+    }
+    if (existing_id >= GSAP_EASE_CUSTOM_BASE) {
+        uint32_t idx = existing_id - GSAP_EASE_CUSTOM_BASE;
+        if (idx < reg->custom_count && reg->custom[idx].used) {
+            gsap_custom_ease_t *ce = &reg->custom[idx];
+            ce->seg_count = 0u;
+            for (uint32_t i = 0; i <= GSAP_EASE_LUT_SIZE; i++) {
+                ce->lut_y[i] = lut_257[i];
+            }
+            return existing_id;
+        }
+    }
+    return gsap_ease_register_lut(reg, lut_257);
+}
+
+uint32_t gsap_ease_update_svg(
+    gsap_ease_registry_t *reg,
+    uint32_t existing_id,
+    const char *svg_path
+) {
+    if (!reg || !svg_path) return 0u;
+    double pts[GSAP_MAX_BEZIER_SEGMENTS * 8];
+    uint8_t closed = 0;
+    uint32_t seg_count = gsap_morph_parse_svg(svg_path, pts, GSAP_MAX_BEZIER_SEGMENTS, &closed);
+    if (seg_count == 0u || seg_count > GSAP_MAX_BEZIER_SEGMENTS) return 0u;
+    for (uint32_t i = 0; i < seg_count * 8u; i++) {
+        if (!gsap_is_finite(pts[i])) return 0u;
+    }
+    if (existing_id >= GSAP_EASE_CUSTOM_BASE) {
+        uint32_t idx = existing_id - GSAP_EASE_CUSTOM_BASE;
+        if (idx < reg->custom_count && reg->custom[idx].used) {
+            gsap_custom_ease_t *ce = &reg->custom[idx];
+            ce->seg_count = seg_count;
+            for (uint32_t i = 0; i < seg_count; i++) {
+                const double *p = pts + (i * 8u);
+                ce->segs[i].x0 = p[0]; ce->segs[i].y0 = p[1];
+                ce->segs[i].x1 = p[2]; ce->segs[i].y1 = p[3];
+                ce->segs[i].x2 = p[4]; ce->segs[i].y2 = p[5];
+                ce->segs[i].x3 = p[6]; ce->segs[i].y3 = p[7];
+            }
+            for (uint32_t i = 0; i <= GSAP_EASE_LUT_SIZE; i++) {
+                double x = (double)i / (double)GSAP_EASE_LUT_SIZE;
+                ce->lut_y[i] = custom_ease_solve_exact(ce, x);
+            }
+            return existing_id;
+        }
+    }
+    return gsap_ease_register_cubic(reg, pts, seg_count);
+}
+
 /* Exact GSAP 3 ease helpers (matched 1-to-1 with ref/gsap/src/gsap-core.js) */
 
 static inline double ease_bounce_out(double p) {

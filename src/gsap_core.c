@@ -515,13 +515,16 @@ static void free_tween_tracks(gsap_engine_t *e, gsap_tween_t *tw) {
     tw->track_count = 0;
 }
 
+static void recompute_timeline_duration_depth(gsap_engine_t *e, uint32_t tl_slot, uint32_t depth);
+
 static void free_tween_slot(gsap_engine_t *e, uint32_t slot) {
     gsap_tween_t *tw = &e->tweens[slot];
     if (tw->state == GSAP_STATE_FREE) return;
+    uint32_t tl_slot = tw->timeline_slot;
     active_list_remove(e, slot);
     target_list_unlink(e, slot);
-    if (tw->timeline_slot != 0u) {
-        tl_list_unlink(e, tw->timeline_slot, slot);
+    if (tl_slot != 0u) {
+        tl_list_unlink(e, tl_slot, slot);
     }
     free_tween_tracks(e, tw);
     if (tw->plugin_kind == GSAP_PLUGIN_PHYSICS2D && e->free_physics_top < e->max_physics) {
@@ -529,11 +532,15 @@ static void free_tween_slot(gsap_engine_t *e, uint32_t slot) {
     }
     tw->plugin_kind = GSAP_PLUGIN_NONE;
     tw->state = GSAP_STATE_FREE;
+    tw->timeline_slot = 0u;
     tw->prop_mask = 0;
     tw->flags = 0;
     tw->gen = (uint16_t)gsap_v_next_gen(tw->gen);
     if (e->free_tween_top < e->max_tweens) {
         e->free_tweens[e->free_tween_top++] = slot;
+    }
+    if (tl_slot != 0u && tl_slot < e->max_timelines && e->timelines[tl_slot].state != GSAP_STATE_FREE) {
+        recompute_timeline_duration_depth(e, tl_slot, 0u);
     }
 }
 
@@ -2013,7 +2020,7 @@ gsap_handle_t gsap_timeline_create(
 
 int gsap_timeline_add_label(gsap_engine_t *e, gsap_handle_t tl_h, const char *name, double time_sec) {
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
-    if (!tl || !name || !gsap_is_finite(time_sec)) return 0;
+    if (!tl || !name || name[0] == '\0' || !gsap_is_finite(time_sec) || time_sec < 0.0) return 0;
     char trunc[GSAP_LABEL_NAME_LEN];
     str_copy(trunc, name, GSAP_LABEL_NAME_LEN);
     for (uint32_t i = 0; i < tl->label_count; i++) {
@@ -2031,7 +2038,7 @@ int gsap_timeline_add_label(gsap_engine_t *e, gsap_handle_t tl_h, const char *na
 
 double gsap_timeline_get_label(const gsap_engine_t *e, gsap_handle_t tl_h, const char *name) {
     const gsap_timeline_t *tl = resolve_timeline_const(e, tl_h, NULL);
-    if (!tl || !name) return -1.0;
+    if (!tl || !name || name[0] == '\0') return -1.0;
     char trunc[GSAP_LABEL_NAME_LEN];
     str_copy(trunc, name, GSAP_LABEL_NAME_LEN);
     for (uint32_t i = 0; i < tl->label_count; i++) {
@@ -2114,6 +2121,9 @@ void gsap_timeline_play(gsap_engine_t *e, gsap_handle_t tl_h) {
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
     if (!tl) return;
     tl->flags &= ~GSAP_TW_FLAG_REVERSED;
+    if (tl->local_time < tl->duration) {
+        tl->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
+    }
     tl->state = GSAP_STATE_ACTIVE;
 }
 
@@ -2161,6 +2171,13 @@ void gsap_timeline_seek(gsap_engine_t *e, gsap_handle_t tl_h, double time_sec) {
     double t = (time_sec < 0.0) ? 0.0 : (time_sec > tl->duration ? tl->duration : time_sec);
     tl->raw_time = t;
     tl->local_time = t;
+    tl->iteration = 0u;
+    if (t < tl->duration) {
+        tl->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
+        if (tl->state == GSAP_STATE_COMPLETED) {
+            tl->state = GSAP_STATE_ACTIVE;
+        }
+    }
     if (slot != 0u) {
         render_timeline_children(e, slot, t, 0u);
     }

@@ -885,11 +885,12 @@ class TimelineHandle {
             }
         }
 
-        // Label or label+=offset / label-=offset (uses JS this.labels so removeLabel() is honored!)
-        const lm = /^([^+\-=]+)([+-]=\d*\.?\d+)?$/.exec(s);
+        // Label or label+=offset / label-=offset (supports hyphenated & nested child labels; honors removeLabel())
+        const lm = /^(.+?)([+-]=\d*\.?\d+)?$/.exec(s);
         if (lm) {
             const lname = lm[1].trim();
-            const ltime = Object.hasOwn(this.labels, lname) ? this.labels[lname] : -1;
+            const found = Object.hasOwn(this.labels, lname) ? this.labels[lname] : this.getNestedLabelTime(lname);
+            const ltime = found !== undefined ? found : -1;
             if (ltime >= 0) {
                 let off = 0;
                 if (lm[2]) {
@@ -1212,15 +1213,16 @@ class TimelineHandle {
     }
     tweenTo(position, vars = {}) {
         const dur = this.duration();
-        const resolved = this._resolvePosition(position);
+        const seekT = this._resolveSeekTarget(position);
+        const resolved = seekT !== null ? { hasPos: 1, pos: seekT } : this._resolvePosition(position);
         const targetTime = Math.max(0, Math.min(dur, resolved.hasPos ? resolved.pos : dur));
         const startTime = this.time();
         this.pause();
         const ts = this.timeScale() || 1;
         const autoDur = Math.abs(targetTime - startTime) / ts;
         const proxy = { t: startTime };
-        const userOnUpdate = vars.onUpdate;
-        const { onUpdate: _ou, ...rest } = vars || {};
+        const safeVars = vars && typeof vars === "object" ? vars : {};
+        const { onUpdate: userOnUpdate, ...rest } = safeVars;
         return this._gsap.to(proxy, {
             duration: autoDur,
             ease: "none",
@@ -1234,8 +1236,10 @@ class TimelineHandle {
     }
     tweenFromTo(fromPos, toPos, vars = {}) {
         const dur = this.duration();
-        const r0 = this._resolvePosition(fromPos);
-        const r1 = this._resolvePosition(toPos);
+        const s0 = this._resolveSeekTarget(fromPos);
+        const s1 = this._resolveSeekTarget(toPos);
+        const r0 = s0 !== null ? { hasPos: 1, pos: s0 } : this._resolvePosition(fromPos);
+        const r1 = s1 !== null ? { hasPos: 1, pos: s1 } : this._resolvePosition(toPos);
         const t0 = Math.max(0, Math.min(dur, r0.hasPos ? r0.pos : 0));
         const t1 = Math.max(0, Math.min(dur, r1.hasPos ? r1.pos : dur));
         this.pause();
@@ -1243,8 +1247,8 @@ class TimelineHandle {
         const ts = this.timeScale() || 1;
         const autoDur = Math.abs(t1 - t0) / ts;
         const proxy = { t: t0 };
-        const userOnUpdate = vars.onUpdate;
-        const { onUpdate: _ou, ...rest } = vars || {};
+        const safeVars = vars && typeof vars === "object" ? vars : {};
+        const { onUpdate: userOnUpdate, ...rest } = safeVars;
         return this._gsap.to(proxy, {
             duration: autoDur,
             ease: "none",
@@ -1896,17 +1900,34 @@ export class GsapWasm {
         return this._scratchBytesPtr;
     }
 
-    _registerFunctionEase(fn) {
-        const cached = this._fnEaseCache.get(fn);
-        if (cached !== undefined) return cached;
-        this._ensureViews();
-        const buf = this._scratchDoubles;
+    _sampleEaseFn(fn) {
+        const localLut = new Float64Array(257);
         for (let i = 0; i <= 256; i++) {
-            const v = +fn(i / 256);
-            buf[i] = Number.isFinite(v) ? v : i / 256;
+            const p = i / 256;
+            let v = p;
+            try {
+                const out = Number(fn(p));
+                if (Number.isFinite(out)) v = out;
+            } catch (_) {
+                v = p;
+            }
+            localLut[i] = v;
         }
-        const id = this._w.wasm_register_ease_lut(this._scratchBytesPtr);
-        if (id > 0) this._fnEaseCache.set(fn, id);
+        return localLut;
+    }
+
+    _registerFunctionEase(fn, existingId = 0) {
+        if (!existingId) {
+            const cached = this._fnEaseCache.get(fn);
+            if (cached !== undefined) return cached;
+        }
+        const localLut = this._sampleEaseFn(fn);
+        this._ensureViews();
+        this._scratchDoubles.set(localLut, 0);
+        const id = (existingId > 0 && typeof this._w.wasm_update_ease_lut === "function")
+            ? this._w.wasm_update_ease_lut(existingId, this._scratchBytesPtr)
+            : this._w.wasm_register_ease_lut(this._scratchBytesPtr);
+        if (id > 0 && !existingId) this._fnEaseCache.set(fn, id);
         return id;
     }
 
@@ -1979,11 +2000,25 @@ export class GsapWasm {
         return grp;
     }
 
-    registerEase(name, svgPath) {
+    registerEase(name, easeFnOrSvgPath) {
+        if (typeof name !== "string") return 0;
+        const key = name.trim();
+        if (!key || key === "__proto__" || key === "constructor" || key === "prototype") {
+            return 0;
+        }
+        const existingId = this._customEases.get(key) || 0;
         this._ensureViews();
-        const ptr = this._writeCString(svgPath);
-        const id = this._w.wasm_register_ease_svg(ptr);
-        if (id > 0) this._customEases.set(name, id);
+        if (typeof easeFnOrSvgPath === "function") {
+            const id = this._registerFunctionEase(easeFnOrSvgPath, existingId);
+            if (id > 0) this._customEases.set(key, id);
+            return id;
+        }
+        if (typeof easeFnOrSvgPath !== "string" || !easeFnOrSvgPath) return 0;
+        const ptr = this._writeCString(easeFnOrSvgPath);
+        const id = (existingId > 0 && typeof this._w.wasm_update_ease_svg === "function")
+            ? this._w.wasm_update_ease_svg(existingId, ptr)
+            : this._w.wasm_register_ease_svg(ptr);
+        if (id > 0) this._customEases.set(key, id);
         return id;
     }
 

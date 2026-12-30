@@ -524,15 +524,15 @@ function attachFullPlugins(gsap) {
         };
 
         const killOnly = () => {
-            for (const h of created) {
+            const handles = created.splice(0, created.length);
+            for (const h of handles) {
                 if (h && typeof h.kill === "function") h.kill();
                 if (h && h.scrollTrigger && typeof h.scrollTrigger.kill === "function") h.scrollTrigger.kill();
             }
-            created.length = 0;
-            for (const fnClean of cleanups) {
+            const fns = cleanups.splice(0, cleanups.length);
+            for (const fnClean of fns) {
                 try { fnClean(); } catch { /* ignore user cleanup errors */ }
             }
-            cleanups.length = 0;
         };
 
         const ctx = {
@@ -636,71 +636,137 @@ function attachFullPlugins(gsap) {
         return ctx;
     };
 
-    // gsap.matchMedia() — supports both single query AND conditions-object + change listeners!
+    // gsap.matchMedia() + gsap.matchMediaRefresh() — supports single query & conditions-object + live refresh!
+    const activeMatchMedias = new Set();
     gsap.matchMedia = () => {
         const entries = [];
-        return {
+        let active = true;
+        const mm = {
             add(queryOrConditions, cb, scope) {
-                const entry = { ctx: null, mqls: [], listener: null };
+                if (typeof cb !== "function") return mm;
+                const isStr = typeof queryOrConditions === "string" && queryOrConditions.length > 0;
+                const isObj = !isStr && queryOrConditions !== null && typeof queryOrConditions === "object" && !Array.isArray(queryOrConditions);
+                if (!isStr && !isObj) return mm;
+                active = true;
+                activeMatchMedias.add(mm);
+                const entry = { ctx: null, mqls: [], listener: null, evaluate: null };
                 const evaluate = () => {
-                    if (entry.ctx) { entry.ctx.revert(); entry.ctx = null; }
-                    if (typeof queryOrConditions === "string") {
-                        const matches = typeof window !== "undefined" && typeof window.matchMedia === "function"
-                            ? window.matchMedia(queryOrConditions).matches
-                            : true;
+                    if (!active || !entries.includes(entry)) return;
+                    const prevCtx = entry.ctx;
+                    entry.ctx = null;
+                    if (prevCtx) prevCtx.revert();
+                    if (!active || !entries.includes(entry)) return;
+                    if (isStr) {
+                        const mql = typeof window !== "undefined" && typeof window.matchMedia === "function"
+                            ? window.matchMedia(queryOrConditions)
+                            : null;
+                        const matches = mql ? Boolean(mql.matches) : true;
                         if (matches) {
-                            entry.ctx = gsap.context((c) => {
+                            const nextCtx = gsap.context((c) => {
                                 c.conditions = { matches };
                                 return cb(c);
                             }, scope);
+                            if (!active || !entries.includes(entry)) {
+                                nextCtx.revert();
+                                return;
+                            }
+                            entry.ctx = nextCtx;
                         }
-                    } else if (queryOrConditions && typeof queryOrConditions === "object") {
+                    } else {
                         const conds = Object.create(null);
                         let anyMatch = false;
                         for (const k of Object.keys(queryOrConditions)) {
                             if (!isSafeKey(k)) continue;
-                            const m = typeof window !== "undefined" && typeof window.matchMedia === "function"
-                                ? window.matchMedia(queryOrConditions[k]).matches
-                                : true;
+                            const q = queryOrConditions[k];
+                            if (typeof q !== "string") continue;
+                            const mql = typeof window !== "undefined" && typeof window.matchMedia === "function"
+                                ? window.matchMedia(q)
+                                : null;
+                            const m = mql ? Boolean(mql.matches) : true;
                             conds[k] = m;
                             if (m) anyMatch = true;
                         }
                         if (anyMatch) {
-                            entry.ctx = gsap.context((c) => {
+                            const nextCtx = gsap.context((c) => {
                                 c.conditions = conds;
                                 return cb(c);
                             }, scope);
+                            if (!active || !entries.includes(entry)) {
+                                nextCtx.revert();
+                                return;
+                            }
+                            entry.ctx = nextCtx;
                         }
                     }
                 };
+                entry.evaluate = evaluate;
+                entries.push(entry);
                 if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
-                    const queries = typeof queryOrConditions === "string"
-                        ? [queryOrConditions]
-                        : Object.values(queryOrConditions || {});
+                    const queries = [];
+                    if (isStr) {
+                        queries.push(queryOrConditions);
+                    } else {
+                        for (const k of Object.keys(queryOrConditions)) {
+                            if (!isSafeKey(k)) continue;
+                            const q = queryOrConditions[k];
+                            if (typeof q === "string") queries.push(q);
+                        }
+                    }
                     entry.listener = () => evaluate();
                     for (const q of queries) {
                         const mql = window.matchMedia(q);
-                        if (typeof mql.addEventListener === "function") {
+                        if (mql && typeof mql.addEventListener === "function") {
                             mql.addEventListener("change", entry.listener);
                             entry.mqls.push(mql);
                         }
                     }
                 }
                 evaluate();
-                entries.push(entry);
+                return mm;
+            },
+            refresh() {
+                if (!active) return mm;
+                for (const entry of entries.slice()) {
+                    if (!active) break;
+                    if (entry && typeof entry.evaluate === "function") entry.evaluate();
+                }
+                return mm;
             },
             revert() {
-                for (const entry of entries) {
-                    if (entry.ctx) entry.ctx.revert();
+                active = false;
+                activeMatchMedias.delete(mm);
+                const snap = entries.splice(0, entries.length);
+                for (const entry of snap) {
+                    const prevCtx = entry.ctx;
+                    entry.ctx = null;
+                    if (prevCtx) prevCtx.revert();
                     for (const mql of entry.mqls) {
-                        if (typeof mql.removeEventListener === "function") {
+                        if (mql && typeof mql.removeEventListener === "function") {
                             mql.removeEventListener("change", entry.listener);
                         }
                     }
+                    entry.mqls.length = 0;
                 }
-                entries.length = 0;
+            },
+            kill() {
+                mm.revert();
             },
         };
+        activeMatchMedias.add(mm);
+        return mm;
+    };
+    gsap.matchMediaRefresh = () => {
+        for (const mm of Array.from(activeMatchMedias)) {
+            if (mm && typeof mm.refresh === "function") mm.refresh();
+        }
+    };
+    const origReset = gsap.reset.bind(gsap);
+    gsap.reset = () => {
+        for (const mm of Array.from(activeMatchMedias)) {
+            if (mm && typeof mm.revert === "function") mm.revert();
+        }
+        activeMatchMedias.clear();
+        return origReset();
     };
 
     // gsap.registerEffect() — supports extendTimeline: true!

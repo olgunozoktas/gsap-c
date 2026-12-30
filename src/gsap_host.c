@@ -690,6 +690,48 @@ static void clear_target_anim_meta(gsap_host_t *host, uint32_t target_id, uint16
     }
 }
 
+static uint32_t capture_target_tl_meta(
+    const gsap_host_t *host,
+    uint32_t target_id,
+    uint32_t *out_slots,
+    uint16_t *out_gens,
+    uint32_t cap
+) {
+    if (!host || target_id >= host->engine->max_targets || !out_slots || !out_gens || cap == 0u) return 0u;
+    uint32_t n = 0u;
+    uint32_t cur = host->engine->target_tween_head[target_id];
+    uint32_t guard = 0u;
+    while (cur != GSAP_NO_SLOT && cur < host->max_anims && guard < host->max_anims && n < cap) {
+        const gsap_tween_t *tw = &host->engine->tweens[cur];
+        if (host->anim_meta[cur].live == 2u) {
+            out_slots[n] = cur;
+            out_gens[n] = tw->gen;
+            n++;
+        }
+        cur = tw->next_on_target;
+        guard++;
+    }
+    return n;
+}
+
+static void clear_dead_target_tl_meta(
+    gsap_host_t *host,
+    const uint32_t *slots,
+    const uint16_t *gens,
+    uint32_t count
+) {
+    for (uint32_t i = 0u; i < count; i++) {
+        uint32_t s = slots[i];
+        if (s >= host->max_anims || host->anim_meta[s].live != 2u) continue;
+        const gsap_tween_t *tw = &host->engine->tweens[s];
+        if (tw->state == GSAP_STATE_FREE || tw->gen != gens[i]) {
+            clear_anim_delayed(host, s);
+            host->anim_meta[s].live = 0u;
+            host->anim_meta[s].tween_h = GSAP_INVALID_HANDLE;
+        }
+    }
+}
+
 gsap_status_t gsap_host_unbind(gsap_host_t *host, gsap_binding_t binding) {
     host_binding_slot_t *b = resolve_binding(host, binding);
     if (!b) return GSAP_STATUS_STALE_HANDLE;
@@ -829,10 +871,19 @@ static gsap_status_t schedule_anim(
         mask |= (uint16_t)(1u << pid);
     }
 
+    uint32_t ov_tl_slots[32];
+    uint16_t ov_tl_gens[32];
+    uint32_t ov_tl_n = (overwrite_override != GSAP_OVERWRITE_NONE)
+        ? capture_target_tl_meta(host, b->target_id, ov_tl_slots, ov_tl_gens, 32u)
+        : 0u;
+
     gsap_tween_commit(host->engine, h, 0.0, 0);
 
-    /* Sweep any anim_meta slots overwritten by gsap_tween_commit */
+    /* Sweep any anim_meta slots overwritten by gsap_tween_commit (including live == 2u timeline children) */
     if (overwrite_override != GSAP_OVERWRITE_NONE) {
+        if (ov_tl_n > 0u) {
+            clear_dead_target_tl_meta(host, ov_tl_slots, ov_tl_gens, ov_tl_n);
+        }
         if (host->live_spring_count > 0u) {
             remove_springs_for_binding(host, binding, (overwrite_override == GSAP_OVERWRITE_ALL) ? 0xFFFFu : mask);
         }
@@ -955,6 +1006,7 @@ gsap_status_t gsap_host_spring_to(
     }
 
     if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY) {
+        clear_target_anim_meta(host, b->target_id, mask);
         gsap_kill_tweens_of(host->engine, b->target_id, mask);
         sweep_inactive_anims(host);
         if (host->live_spring_count > 0u) remove_springs_for_binding(host, binding, mask);
@@ -997,7 +1049,8 @@ gsap_status_t gsap_host_spring_to(
         return GSAP_STATUS_CAPACITY_EXCEEDED;
     }
 
-    /* Cancel any regular engine tweens competing on these channels */
+    /* Cancel any regular engine tweens (and timeline-owned children) competing on these channels */
+    clear_target_anim_meta(host, b->target_id, mask);
     gsap_kill_tweens_of(host->engine, b->target_id, mask);
     sweep_inactive_anims(host);
 
@@ -1370,10 +1423,19 @@ gsap_status_t gsap_host_tl_add(
         mask |= (uint16_t)(1u << pid);
     }
 
+    uint32_t ov_tl_slots[32];
+    uint16_t ov_tl_gens[32];
+    uint32_t ov_tl_n = (desc->overwrite != GSAP_OVERWRITE_NONE)
+        ? capture_target_tl_meta(host, b->target_id, ov_tl_slots, ov_tl_gens, 32u)
+        : 0u;
+
     gsap_tween_commit(host->engine, h, pos_sec, 1);
 
     uint32_t tslot = gsap_v_handle_slot(tl);
     if (desc->overwrite != GSAP_OVERWRITE_NONE) {
+        if (ov_tl_n > 0u) {
+            clear_dead_target_tl_meta(host, ov_tl_slots, ov_tl_gens, ov_tl_n);
+        }
         if (host->live_spring_count > 0u && pos_ns == 0u &&
             tslot < host->max_timelines &&
             host->engine->timelines[tslot].state == GSAP_STATE_ACTIVE &&
@@ -1515,6 +1577,48 @@ gsap_status_t gsap_host_tl_get_time(const gsap_host_t *host, gsap_host_tl_t tl, 
     return GSAP_STATUS_OK;
 }
 
+static bool host_label_name_valid(const char *name) {
+    if (!name || name[0] == '\0') return false;
+    for (uint32_t i = 0u; i < GSAP_LABEL_NAME_LEN; i++) {
+        if (name[i] == '\0') return true;
+    }
+    return false;
+}
+
+gsap_status_t gsap_host_tl_add_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name, uint64_t time_ns) {
+    if (!host || tl == GSAP_INVALID_HANDLE || !host_label_name_valid(name)) return GSAP_STATUS_INVALID_ARG;
+    if (time_ns >= 18000000000000000000ULL) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+    uint64_t t_ns = time_ns;
+    if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY) {
+        t_ns = (time_ns > 0u) ? 1u : 0u;
+    } else if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_SHORTEN_10X) {
+        t_ns /= 10u;
+    }
+    if (!gsap_timeline_add_label(host->engine, tl, name, (double)t_ns * 1e-9)) {
+        return GSAP_STATUS_CAPACITY_EXCEEDED;
+    }
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_tl_get_label(const gsap_host_t *host, gsap_host_tl_t tl, const char *name, uint64_t *out_time_ns) {
+    if (!host || tl == GSAP_INVALID_HANDLE || !host_label_name_valid(name) || !out_time_ns) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+    double t = gsap_timeline_get_label(host->engine, tl, name);
+    if (t < 0.0 || !gsap_is_finite(t)) return GSAP_STATUS_INVALID_ARG;
+    *out_time_ns = (t > 0.0 && t < 1.8e10) ? (uint64_t)(t * 1e9 + 0.5) : 0u;
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_tl_seek_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name) {
+    uint64_t t_ns = 0u;
+    gsap_status_t st = gsap_host_tl_get_label(host, tl, name, &t_ns);
+    if (st != GSAP_STATUS_OK) return st;
+    return gsap_host_tl_seek(host, tl, t_ns);
+}
+
 gsap_status_t gsap_host_tl_destroy(gsap_host_t *host, gsap_host_tl_t tl) {
     if (!host || tl == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
     if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
@@ -1582,7 +1686,7 @@ gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
             const host_tl_meta_t *tm = &host->tl_meta[tslot];
             if (!tm->live) continue;
             const gsap_timeline_t *etl = &host->engine->timelines[tslot];
-            if (etl->state != GSAP_STATE_ACTIVE || etl->duration <= 0.0) continue;
+            if (etl->state != GSAP_STATE_ACTIVE || etl->first_tween == GSAP_NO_SLOT || etl->duration <= 0.0) continue;
             if (!tm->delayed || tm->start_engine_ns <= host->engine_time_ns) {
                 has_immediate = true;
                 break;
@@ -1956,7 +2060,7 @@ gsap_wake_t gsap_host_next_wake(const gsap_host_t *host) {
         const host_tl_meta_t *tm = &host->tl_meta[tslot];
         if (!tm->live) continue;
         const gsap_timeline_t *etl = &host->engine->timelines[tslot];
-        if (etl->state != GSAP_STATE_ACTIVE || etl->duration <= 0.0) continue;
+        if (etl->state != GSAP_STATE_ACTIVE || etl->first_tween == GSAP_NO_SLOT || etl->duration <= 0.0) continue;
         if (!tm->delayed || tm->start_engine_ns <= host->engine_time_ns) {
             w.kind = GSAP_WAKE_IMMEDIATE;
             w.deadline_ns = host->last_clock_ns;
@@ -2015,7 +2119,7 @@ void gsap_host_get_stats(const gsap_host_t *host, gsap_host_stats_t *out_stats) 
         const host_tl_meta_t *tm = &host->tl_meta[tslot];
         if (!tm->live) continue;
         const gsap_timeline_t *etl = &host->engine->timelines[tslot];
-        if (etl->state != GSAP_STATE_ACTIVE || etl->duration <= 0.0) continue;
+        if (etl->state != GSAP_STATE_ACTIVE || etl->first_tween == GSAP_NO_SLOT || etl->duration <= 0.0) continue;
         if (tm->delayed && tm->start_engine_ns > host->engine_time_ns) delayed++;
         else active++;
     }

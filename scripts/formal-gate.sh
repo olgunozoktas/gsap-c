@@ -38,12 +38,14 @@ echo "[1/8] TLA+ / TLC Exhaustive Model Check #1 (specs/tla/GsapEngine.tla)..."
 echo "[2/8] TLA+ / TLC Exhaustive Model Check #2 (specs/tla/ScrollTrigger.tla)..."
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config ScrollTrigger.cfg ScrollTrigger.tla | tail -n 8)
 
-echo "[3/8] TLA+ / TLC Exhaustive Model Checks #3, #4, and #5 (GsapHost, BulkCycle, GsapHostSpring)..."
+echo "[3/8] TLA+ / TLC Exhaustive Model Checks #3–#6 (GsapHost, BulkCycle, GsapHostSpring, GsapHostTimeline)..."
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config GsapHost.cfg GsapHost.tla | tail -n 8)
 
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config BulkCycle.cfg BulkCycle.tla | tail -n 8)
 
 (cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config GsapHostSpring.cfg GsapHostSpring.tla | tail -n 8)
+
+(cd "$ROOT/specs/tla" && java -XX:+UseParallelGC -cp "$TLC_JAR" tlc2.TLC -workers auto -cleanup -config GsapHostTimeline.cfg GsapHostTimeline.tla | tail -n 8)
 
 echo "[4/8] AnTT Dependent-Type Kernel Proofs (specs/antt/src/Lib.antt)..."
 (cd "$ROOT/specs/antt" && "$ANTT_CORE_BIN" check --no-cache src/Lib.antt)

@@ -102,9 +102,9 @@ int main(void) {
 | Wake Scheduling | `gsap_host_next_wake`, `cfg.wake_fn` | Returns `IDLE`, `IMMEDIATE`, or `AT_DEADLINE`; cancels wakes on teardown/window close |
 | UI-Thread Events | `gsap_host_drain_events` | Snapshotted before dispatch so callbacks can safely unbind/retarget/schedule |
 
-## 4. Measured Headless Frame Budgets (GSAP-C v3.3.0 — GCC C11 & Clang C23 `-O3`, 1,000 Active Compositor Bindings)
+## 4. Measured Headless Frame Budgets (GSAP-C v3.4.0 — GCC C11 & Clang C23 `-O3`, 1,000 Active Compositor Bindings)
 
-Measured on Linux x86_64 via `./examples/native_gpui_harness` (**680/680 assertions PASS** under GCC C11, Clang C23, and ASan/UBSan):
+Measured on Linux x86_64 via `./examples/native_gpui_harness` (**721/721 assertions PASS** under GCC C11, Clang C23, and ASan/UBSan; formally verified via `GsapHost.tla`, `GsapHostSpring.tla`, and `GsapHostTimeline.tla`):
 
 - **Steady-state heap allocations:** `0` (verified over 10,000 lifecycle cycles)
 - **Layout invalidations on transform/opacity animations:** `0` (`GSAP_DAMAGE_COMPOSITE` only)

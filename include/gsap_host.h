@@ -293,6 +293,9 @@ gsap_status_t gsap_host_tl_seek(gsap_host_t *host, gsap_host_tl_t tl, uint64_t t
 gsap_status_t gsap_host_tl_set_timescale(gsap_host_t *host, gsap_host_tl_t tl, double time_scale);
 gsap_status_t gsap_host_tl_get_progress(const gsap_host_t *host, gsap_host_tl_t tl, double *out_progress);
 gsap_status_t gsap_host_tl_get_time(const gsap_host_t *host, gsap_host_tl_t tl, uint64_t *out_time_ns);
+gsap_status_t gsap_host_tl_add_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name, uint64_t time_ns);
+gsap_status_t gsap_host_tl_get_label(const gsap_host_t *host, gsap_host_tl_t tl, const char *name, uint64_t *out_time_ns);
+gsap_status_t gsap_host_tl_seek_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name);
 gsap_status_t gsap_host_tl_destroy(gsap_host_t *host, gsap_host_tl_t tl);
 
 /* Host Monotonic Clock Advance & Side-Effect-Free Sampling */

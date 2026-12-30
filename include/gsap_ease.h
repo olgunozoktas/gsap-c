@@ -50,6 +50,19 @@ uint32_t gsap_ease_register_lut(
     const double *lut_257
 );
 
+/* Update an existing custom ease slot in-place (or allocate new if existing_id is invalid/0) */
+uint32_t gsap_ease_update_lut(
+    gsap_ease_registry_t *reg,
+    uint32_t existing_id,
+    const double *lut_257
+);
+
+uint32_t gsap_ease_update_svg(
+    gsap_ease_registry_t *reg,
+    uint32_t existing_id,
+    const char *svg_path
+);
+
 /* Evaluate built-in or custom ease with optional parameters p1, p2:
  * - Back:    p1 = overshoot (default 1.70158 if <= 0)
  * - Elastic: p1 = amplitude (default 1.0), p2 = period (default 0.3 / 0.45)

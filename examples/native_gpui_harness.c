@@ -372,6 +372,7 @@ typedef struct {
     int tl_start;
     int tl_complete;
     int tl_rev_complete;
+    int tl_repeat;
     int child_complete;
 } tl_ev_collector_t;
 
@@ -381,6 +382,7 @@ static void on_tl_ev_collect(void *u, const gsap_host_event_t *ev) {
         if (ev->event_type == GSAP_EV_START) c->tl_start++;
         else if (ev->event_type == GSAP_EV_COMPLETE) c->tl_complete++;
         else if (ev->event_type == GSAP_EV_REVERSE_COMPLETE) c->tl_rev_complete++;
+        else if (ev->event_type == GSAP_EV_REPEAT) c->tl_repeat++;
     } else if (ev->event_type == GSAP_EV_COMPLETE) {
         c->child_complete++;
     }
@@ -1329,9 +1331,112 @@ static void test_adversarial_contracts(void) {
         st += 2000000000000000ULL;
         CHECK(gsap_host_advance(sh, st) == GSAP_STATUS_OK, "audit-H3: huge idle clock jump handled cleanly");
         CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "audit-H3: idle wake preserved after huge jump");
+
+        /* v3.4 Host Timeline Labels (add_label / get_label / seek_label) */
+        gsap_host_tl_desc_t ld = gsap_host_tl_default_desc();
+        ld.paused = 1u;
+        gsap_host_tl_t ltl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(sh, &ld, &ltl) == GSAP_STATUS_OK, "host-tl-label: create");
+        ad1.overwrite = GSAP_OVERWRITE_NONE;
+        gsap_host_set_prop(sh, b1, GSAP_PROP_X, 0.0);
+        CHECK(gsap_host_tl_add(sh, ltl, b1, &ad1, 0, NULL) == GSAP_STATUS_OK, "host-tl-label: add child");
+        CHECK(gsap_host_tl_add_label(sh, ltl, "half", 250 * NS_PER_MS) == GSAP_STATUS_OK, "host-tl-label: add 'half'");
+        CHECK(gsap_host_tl_add_label(sh, ltl, "", 0) == GSAP_STATUS_INVALID_ARG, "host-tl-label: rejects empty name");
+        uint64_t lt_ns = 0;
+        CHECK(gsap_host_tl_get_label(sh, ltl, "half", &lt_ns) == GSAP_STATUS_OK && lt_ns == 250 * NS_PER_MS,
+              "host-tl-label: get_label('half') == 250ms");
+        CHECK(gsap_host_tl_get_label(sh, ltl, "missing", &lt_ns) == GSAP_STATUS_INVALID_ARG,
+              "host-tl-label: missing label returns INVALID_ARG");
+        CHECK(gsap_host_tl_seek_label(sh, ltl, "half") == GSAP_STATUS_OK, "host-tl-label: seek_label('half')");
+        gsap_host_get_prop(sh, b1, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 50.0, 1e-4, "host-tl-label: seek_label('half') sets b1.x=50");
+        gsap_change_span_t lsp = {0};
+        CHECK(gsap_host_read_changes(sh, &lsp) == GSAP_STATUS_OK && lsp.count >= 1,
+              "host-tl-label: seek_label emits immediate dirty span");
+        gsap_host_acknowledge(sh, lsp.change_gen);
+        CHECK(gsap_host_tl_destroy(sh, ltl) == GSAP_STATUS_OK, "host-tl-label: destroy");
+        CHECK(gsap_host_tl_seek_label(sh, ltl, "half") == GSAP_STATUS_STALE_HANDLE,
+              "host-tl-label: stale timeline rejected");
+
+        /* Audit #9 F-1..F-8 regressions */
+        /* F-6 & F-7: reject >=32-byte label prefix collision & >=1.8e19 time_ns */
+        gsap_host_tl_desc_t fd = gsap_host_tl_default_desc();
+        fd.repeat = 2;
+        fd.yoyo = 1;
+        fd.cb_flags = GSAP_CB_COMPLETE | GSAP_CB_REPEAT;
+        fd.user_tag = 777;
+        gsap_host_tl_t ftl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(sh, &fd, &ftl) == GSAP_STATUS_OK, "audit9: create repeating tl");
+        CHECK(gsap_host_tl_add_label(sh, ftl, "01234567890123456789012345678901_too_long", 10 * NS_PER_MS) == GSAP_STATUS_INVALID_ARG,
+              "audit9-F6: rejects >=32-byte label name (no silent prefix collision)");
+        CHECK(gsap_host_tl_add_label(sh, ftl, "huge", 18000000000000000000ULL) == GSAP_STATUS_INVALID_ARG,
+              "audit9-F7: rejects >=1.8e19ns label timestamp");
+        CHECK(gsap_host_tl_add(sh, ftl, b1, &ad1, 0, NULL) == GSAP_STATUS_OK, "audit9-F5: add child");
+        CHECK(gsap_host_tl_add_label(sh, ftl, "mid", 250 * NS_PER_MS) == GSAP_STATUS_OK, "audit9-F5: add 'mid'");
+        /* Advance into iteration 1 (600ms > 500ms duration), then seek_label("mid") -> no spurious repeat on next tick! */
+        for (int f = 0; f < 12; f++) { st += 50 * NS_PER_MS; gsap_host_advance(sh, st); }
+        gsap_host_drain_events(sh, NULL, NULL);
+        CHECK(gsap_host_tl_seek_label(sh, ftl, "mid") == GSAP_STATUS_OK, "audit9-F5: seek_label('mid') from iter 1");
+        tl_ev_collector_t f5_ev = {0};
+        st += 50 * NS_PER_MS;
+        gsap_host_advance(sh, st);
+        gsap_host_drain_events(sh, on_tl_ev_collect, &f5_ev);
+        CHECK(f5_ev.tl_repeat == 0, "audit9-F5: seek_label resets iteration (no spurious GSAP_EV_REPEAT)");
+        /* F-1: cancelling/unbinding sole child of active repeating timeline MUST return GSAP_WAKE_IDLE! */
+        CHECK(gsap_host_cancel_binding(sh, b1, 0xFFFFu) == GSAP_STATUS_OK, "audit9-F1: cancel sole child binding");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "audit9-F1: empty repeating timeline wakes IDLE (matches TLA+)");
+        CHECK(gsap_host_tl_destroy(sh, ftl) == GSAP_STATUS_OK, "audit9-F1: destroy ftl");
+
+        /* F-3: seeking a COMPLETED timeline back to < duration reactivates it and re-emits COMPLETE */
+        gsap_host_tl_desc_t c3d = gsap_host_tl_default_desc();
+        c3d.cb_flags = GSAP_CB_COMPLETE;
+        c3d.user_tag = 777;
+        gsap_host_tl_t c3tl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(sh, &c3d, &c3tl) == GSAP_STATUS_OK, "audit9-F3: create tl");
+        CHECK(gsap_host_tl_add(sh, c3tl, b1, &ad1, 0, NULL) == GSAP_STATUS_OK, "audit9-F3: add child");
+        CHECK(gsap_host_tl_add_label(sh, c3tl, "mid", 250 * NS_PER_MS) == GSAP_STATUS_OK, "audit9-F3: add 'mid'");
+        for (int f = 0; f < 12; f++) { st += 50 * NS_PER_MS; gsap_host_advance(sh, st); }
+        tl_ev_collector_t f3_ev = {0};
+        gsap_host_drain_events(sh, on_tl_ev_collect, &f3_ev);
+        CHECK(f3_ev.tl_complete == 1, "audit9-F3: initial COMPLETE emitted");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "audit9-F3: IDLE when completed");
+        CHECK(gsap_host_tl_seek_label(sh, c3tl, "mid") == GSAP_STATUS_OK, "audit9-F3: seek_label('mid') on COMPLETED tl");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IMMEDIATE, "audit9-F3: seek on COMPLETED tl reactivates wake");
+        for (int f = 0; f < 8; f++) { st += 50 * NS_PER_MS; gsap_host_advance(sh, st); }
+        gsap_host_drain_events(sh, on_tl_ev_collect, &f3_ev);
+        CHECK(f3_ev.tl_complete == 2, "audit9-F3: COMPLETE re-emitted after seeking back from COMPLETED");
+        /* F-2: spring preemption clears timeline child metadata cleanly */
+        CHECK(gsap_host_tl_restart(sh, c3tl) == GSAP_STATUS_OK, "audit9-F2: restart c3tl");
+        CHECK(gsap_host_spring_to(sh, b1, &h4sp) == GSAP_STATUS_OK, "audit9-F2: spring preempts timeline child");
+        gsap_host_cancel_binding(sh, b1, 0xFFFFu);
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "audit9-F2: host IDLE after preempted child & spring cleared");
+        CHECK(gsap_host_tl_destroy(sh, c3tl) == GSAP_STATUS_OK, "audit9-F2: destroy c3tl");
+
         CHECK(str.alloc_calls == 0, "host-tl: ZERO steady-state heap allocations across full timeline & audit lifecycle");
 
         gsap_host_destroy(sh);
+
+        /* F-8: COMPLETE_IMMEDIATELY reduced motion maps non-zero label to 1ns (to_val) instead of 0ns (from_val) */
+        gsap_host_config_t rmcfg = gsap_host_default_config();
+        rmcfg.reduced_motion = GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY;
+        gsap_host_t *rmh = NULL;
+        CHECK(gsap_host_create(&rmcfg, &rmh) == GSAP_STATUS_OK, "audit9-F8: create COMPLETE_IMMEDIATELY host");
+        gsap_binding_t rmb = GSAP_INVALID_HANDLE;
+        gsap_view_ref_t rmv = { 77, 1, 0 };
+        CHECK(gsap_host_bind(rmh, rmv, NULL, &rmb) == GSAP_STATUS_OK, "audit9-F8: bind");
+        gsap_host_tl_desc_t rmd = gsap_host_tl_default_desc();
+        rmd.paused = 1u;
+        gsap_host_tl_t rmtl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(rmh, &rmd, &rmtl) == GSAP_STATUS_OK, "audit9-F8: create tl");
+        CHECK(gsap_host_tl_add(rmh, rmtl, rmb, &ad1, 0, NULL) == GSAP_STATUS_OK, "audit9-F8: add child");
+        CHECK(gsap_host_tl_add_label(rmh, rmtl, "end", 500 * NS_PER_MS) == GSAP_STATUS_OK, "audit9-F8: add 'end' label");
+        uint64_t rmt = 0;
+        CHECK(gsap_host_tl_get_label(rmh, rmtl, "end", &rmt) == GSAP_STATUS_OK && rmt == 1u, "audit9-F8: 'end' label mapped to 1ns");
+        CHECK(gsap_host_tl_seek_label(rmh, rmtl, "end") == GSAP_STATUS_OK, "audit9-F8: seek_label('end')");
+        double rmvx = 0.0;
+        gsap_host_get_prop(rmh, rmb, GSAP_PROP_X, &rmvx);
+        CHECK_NEAR(rmvx, 100.0, 1e-4, "audit9-F8: seek_label('end') under COMPLETE_IMMEDIATELY lands at to_val=100");
+        gsap_host_destroy(rmh);
     }
 }
 

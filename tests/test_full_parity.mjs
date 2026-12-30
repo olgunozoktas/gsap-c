@@ -1759,4 +1759,223 @@ test("28. v3.3 Zero-Knowledge audit hardening (J-1..J-6, C-1..C-3: clear springs
     g.globalTimeline.clear();
 });
 
+await (async () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. gsap.registerEase(name, fn) compiles arbitrary JS ease into native 257-entry WASM LUT
+    const cubicEaseId = g.registerEase("customCubic", (p) => p * p * p);
+    assert.ok(cubicEaseId > 0, "registerEase(name, fn) returns valid WASM LUT id");
+    // Security guard: prototype-polluting & invalid keys must be rejected
+    assert.equal(g.registerEase("__proto__", (p) => p), 0);
+    assert.equal(g.registerEase("constructor", (p) => p), 0);
+    assert.equal(g.registerEase("   ", (p) => p), 0);
+    // Throwing function falls back cleanly to linear without crashing
+    const throwId = g.registerEase("safeThrow", () => { throw new Error("boom"); });
+    assert.ok(throwId > 0);
+    assert.ok(Math.abs(g.evalEase("safeThrow", 0.5) - 0.5) < 1e-6);
+
+    const parsedFn = g.parseEase("customCubic");
+    assert.ok(Math.abs(parsedFn(0.5) - 0.125) < 1e-3, `parseEase('customCubic')(0.5) expected 0.125, got ${parsedFn(0.5)}`);
+
+    const easedObj = { x: 0 };
+    const easedTw = g.to(easedObj, { x: 100, duration: 1.0, ease: "customCubic" });
+    g.tick(0.5);
+    assert.ok(Math.abs(easedObj.x - 12.5) < 0.2, `registerEase WASM LUT expected x=12.5 at t=0.5, got ${easedObj.x}`);
+    easedTw.kill();
+
+    // 2. TimelineHandle.tweenTo / tweenFromTo with nested child labels + Promise await!
+    const a = { x: 0 }, b = { y: 0 };
+    const sub = g.timeline();
+    sub.to(b, { y: 100, duration: 1.0, ease: "none" }, 0);
+    sub.addLabel("sub-half", 0.5).addLabel("sub-end", 1.0);
+    sub.timeScale(2); // sub-half at +0.25s, sub-end at +0.5s in master
+
+    const master = g.timeline({ paused: true });
+    master.addLabel("intro", 0);
+    master.to(a, { x: 100, duration: 1.0, ease: "none" }, 0);
+    master.add(sub, 1.0); // sub-half -> 1.25s, sub-end -> 1.5s
+
+    let resolvedCue = false;
+    const twToNested = master.tweenTo("sub-half", { duration: 0.5 });
+    twToNested.then(() => { resolvedCue = true; });
+    g.tick(0.25);
+    assert.ok(Math.abs(master.time() - 0.625) < 0.02, `tweenTo('sub-half') mid expected 0.625, got ${master.time()}`);
+    g.tick(0.30);
+    await Promise.resolve();
+    assert.ok(Math.abs(master.time() - 1.25) < 0.02, `tweenTo('sub-half') end expected 1.25, got ${master.time()}`);
+    assert.ok(Math.abs(b.y - 50) < 1.0, `nested sub target at sub-half expected y=50, got ${b.y}`);
+    assert.equal(resolvedCue, true, "await master.tweenTo('sub-half') resolves on arrival");
+
+    const twFromToNested = master.tweenFromTo("sub-half", "sub-end", { duration: 0.5 });
+    assert.ok(Math.abs(master.time() - 1.25) < 0.02);
+    g.tick(0.55);
+    assert.ok(Math.abs(master.time() - 1.5) < 0.02, `tweenFromTo('sub-half','sub-end') expected 1.5, got ${master.time()}`);
+    assert.ok(Math.abs(b.y - 100) < 1.0, `nested sub target at sub-end expected y=100, got ${b.y}`);
+    twFromToNested.kill();
+    master.kill();
+
+    // 3. gsap.matchMedia() + mm.refresh() + gsap.matchMediaRefresh() + mm.kill()
+    const prevWindow = globalThis.window;
+    let wideMatches = false;
+    let removedCount = 0;
+    globalThis.window = {
+        matchMedia(q) {
+            return {
+                matches: q.includes("1024") ? wideMatches : !wideMatches,
+                addEventListener() {},
+                removeEventListener() { removedCount++; },
+            };
+        },
+    };
+    try {
+        let setups = 0, cleanups = 0;
+        const mm = g.matchMedia();
+        const chained = mm.add("(min-width: 1024px)", () => {
+            setups++;
+            return () => { cleanups++; };
+        });
+        assert.equal(chained, mm, "mm.add() is chainable");
+        assert.equal(setups, 0, "non-matching query does not invoke callback");
+
+        wideMatches = true;
+        g.matchMediaRefresh();
+        assert.equal(setups, 1, "gsap.matchMediaRefresh() triggers newly matching query");
+        assert.equal(cleanups, 0);
+
+        wideMatches = false;
+        mm.refresh();
+        assert.equal(setups, 1);
+        assert.equal(cleanups, 1, "mm.refresh() reverts context when query stops matching");
+
+        wideMatches = true;
+        g.matchMediaRefresh();
+        assert.equal(setups, 2);
+
+        mm.kill();
+        assert.equal(cleanups, 2, "mm.kill() reverts active context and detaches listeners");
+        assert.ok(removedCount >= 1, "mm.kill() detaches matchMedia listeners");
+
+        // Subsequent global refresh after kill must be a no-op
+        g.matchMediaRefresh();
+        assert.equal(setups, 2, "killed matchMedia is unregistered from matchMediaRefresh()");
+    } finally {
+        if (prevWindow === undefined) delete globalThis.window;
+        else globalThis.window = prevWindow;
+    }
+
+    passed++;
+    console.log("  PASS: 29. v3.4 registerEase(name, fn) WASM LUT, nested-label tweenTo/tweenFromTo & matchMediaRefresh/kill");
+})();
+
+test("30. v3.4 Zero-Knowledge Audit #9 hardening (F-9..F-14: null vars, nested offsets, matchMedia re-entrancy/reset, ease scratch & slot reuse)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // F-9 + F-10: tweenTo/tweenFromTo with null vars AND nested hyphenated label relative offsets ("sub-half+=0.2")
+    const oA = { x: 0 }, oB = { y: 0 };
+    const sub = g.timeline();
+    sub.to(oB, { y: 100, duration: 2.0, ease: "none" }, 0);
+    sub.addLabel("sub-half", 1.0);
+    const master = g.timeline({ paused: true });
+    master.to(oA, { x: 100, duration: 1.0, ease: "none" }, 0);
+    master.add(sub, 0.5); // sub-half = 1.5s, master duration = 2.5s
+
+    assert.doesNotThrow(() => master.tweenTo(0.5, null), "F-9: tweenTo(pos, null) must not throw");
+    g.tick(1.0);
+    assert.ok(Math.abs(master.time() - 0.5) < 0.02);
+
+    assert.doesNotThrow(() => master.tweenFromTo(0.2, 0.8, null), "F-9: tweenFromTo(a, b, null) must not throw");
+    g.tick(1.0);
+    assert.ok(Math.abs(master.time() - 0.8) < 0.02);
+
+    const twOff = master.tweenTo("sub-half+=0.2", { duration: 0.5 });
+    g.tick(0.55);
+    assert.ok(Math.abs(master.time() - 1.7) < 0.02, `F-10: tweenTo('sub-half+=0.2') expected 1.7, got ${master.time()}`);
+    twOff.kill();
+    master.kill();
+
+    // F-13: re-entrant registerEase scratch-buffer isolation + 80x re-registration of same name without exhausting 64-slot pool
+    const outerId = g.registerEase("outerReentrant", (p) => {
+        if (p === 0) g.registerEase("innerSvg", "M0,0 C0.2,0.8 0.8,0.2 1,1");
+        return 0.75;
+    });
+    assert.ok(outerId > 0);
+    assert.ok(Math.abs(g.evalEase("outerReentrant", 0.0) - 0.75) < 1e-6, "F-13: re-entrant registerEase must not corrupt scratch LUT");
+    let reusedId = 0;
+    for (let i = 1; i <= 80; i++) {
+        const id = g.registerEase("reusedEaseSlot", (p) => Math.pow(p, 1 + (i % 3)));
+        assert.ok(id > 0, `F-13: re-registering same name iteration ${i} must reuse slot`);
+        if (i === 1) reusedId = id;
+        else assert.equal(id, reusedId, "F-13: re-registered ease name reuses exact same WASM slot ID");
+    }
+    assert.ok(Math.abs(g.evalEase("reusedEaseSlot", 0.5) - Math.pow(0.5, 1 + (80 % 3))) < 1e-2);
+
+    // F-11, F-12, F-14: matchMedia re-entrancy (kill inside cb & inside cleanup), unsafe keys, and gsap.reset() cleanup
+    const prevWindow = globalThis.window;
+    let addedListeners = 0, removedListeners = 0;
+    globalThis.window = {
+        matchMedia() {
+            return {
+                matches: true,
+                addEventListener() { addedListeners++; },
+                removeEventListener() { removedListeners++; },
+            };
+        },
+    };
+    try {
+        // F-11a: mm.kill() inside mm.add() callback must revert tweens created inside cb
+        const leakObj = { x: 0 };
+        const mmCbKill = g.matchMedia();
+        let createdTw = null;
+        mmCbKill.add("(min-width: 1px)", () => {
+            createdTw = g.to(leakObj, { x: 100, duration: 1.0, ease: "none" });
+            mmCbKill.kill();
+        });
+        g.tick(0.5);
+        assert.equal(leakObj.x, 0, "F-11a: mm.kill() inside callback must revert created tweens");
+        assert.equal(createdTw.isActive(), false);
+
+        // F-11b: mm.kill() inside cleanup during mm.refresh() must NOT double-run cleanup or create zombie context
+        let setups = 0, cleanups = 0;
+        const mmCleanKill = g.matchMedia();
+        mmCleanKill.add("(min-width: 1px)", () => {
+            setups++;
+            return () => {
+                cleanups++;
+                mmCleanKill.kill();
+            };
+        });
+        mmCleanKill.refresh();
+        assert.equal(setups, 1, "F-11b: mm.kill() inside cleanup must NOT re-enter cb");
+        assert.equal(cleanups, 1, "F-11b: mm.kill() inside cleanup must NOT double-invoke cleanup");
+
+        // F-14: unsafe keys and non-string queries in conditions object must be skipped cleanly without throwing
+        const mmBad = g.matchMedia();
+        const beforeAdd = addedListeners;
+        const condObj = Object.create(null);
+        condObj.ok = "(min-width: 1px)";
+        condObj.badSym = Symbol("x");
+        condObj.constructor = "(min-width: 999px)";
+        assert.doesNotThrow(() => mmBad.add(condObj, () => {}));
+        assert.equal(addedListeners - beforeAdd, 1, "F-14: only safe string query keys register listeners");
+        assert.doesNotThrow(() => mmBad.add(null, () => {}));
+
+        // F-12: gsap.reset() reverts and detaches all active matchMedia instances
+        let resetSetups = 0, resetCleanups = 0;
+        const mmReset = g.matchMedia();
+        mmReset.add("(min-width: 1px)", () => {
+            resetSetups++;
+            return () => { resetCleanups++; };
+        });
+        assert.equal(resetSetups, 1);
+        g.reset();
+        assert.equal(resetCleanups, 1, "F-12: gsap.reset() reverts active matchMedia contexts");
+        assert.equal(removedListeners, addedListeners, "F-12: gsap.reset() removes all matchMedia listeners");
+        g.matchMediaRefresh();
+        assert.equal(resetSetups, 1, "F-12: matchMediaRefresh() after reset() does not re-run pre-reset contexts");
+    } finally {
+        if (prevWindow === undefined) delete globalThis.window;
+        else globalThis.window = prevWindow;
+    }
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

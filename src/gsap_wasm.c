@@ -368,6 +368,12 @@ GSAP_EXPORT uint32_t wasm_register_ease_cubic(const double *pts, uint32_t seg_co
 GSAP_EXPORT uint32_t wasm_register_ease_lut(const double *lut_257) {
     return g_engine ? gsap_ease_register_lut(&g_engine->eases, lut_257) : 0u;
 }
+GSAP_EXPORT uint32_t wasm_update_ease_lut(uint32_t existing_id, const double *lut_257) {
+    return g_engine ? gsap_ease_update_lut(&g_engine->eases, existing_id, lut_257) : 0u;
+}
+GSAP_EXPORT uint32_t wasm_update_ease_svg(uint32_t existing_id, const char *svg_path) {
+    return g_engine ? gsap_ease_update_svg(&g_engine->eases, existing_id, svg_path) : 0u;
+}
 GSAP_EXPORT double wasm_ease_eval(uint32_t ease_id, double p, double p1, double p2) {
     return g_engine ? gsap_ease_eval(&g_engine->eases, ease_id, p, p1, p2) : p;
 }

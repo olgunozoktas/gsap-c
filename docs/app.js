@@ -1977,6 +1977,81 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 34: gsap.registerEase(name, fn) WASM LUT, Nested-Label tweenTo & matchMediaRefresh (v3.4)
+  // --------------------------------------------------------------------------
+  {
+    const puck34 = document.getElementById("d34-puck");
+    const cueBar34 = document.getElementById("d34-cue-bar");
+    const stat34 = document.getElementById("d34-stat");
+    const readout34 = document.getElementById("d34-readout");
+    const btnStepWave = document.getElementById("d34-ease-step");
+    const btnElasticSnap = document.getElementById("d34-ease-snap");
+    const btnCueMid = document.getElementById("d34-cue-mid");
+    const btnCueEnd = document.getElementById("d34-cue-end");
+    const btnMmRefresh = document.getElementById("d34-mm-refresh");
+    if (puck34 && cueBar34 && stat34 && readout34) {
+      gsap.registerEase("stepWave34", (p) => Math.min(1, Math.floor(p * 6) / 6 + (p * 6 % 1) * 0.25 + (p >= 1 ? 0.25 : 0)));
+      gsap.registerEase("snapPulse34", (p) => p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2 + Math.sin(p * Math.PI * 3) * 0.08);
+
+      const sub34 = gsap.timeline();
+      sub34.to(cueBar34, { x: 220, duration: 1.0, ease: "none" }, 0);
+      sub34.addLabel("nested-mid", 0.5).addLabel("nested-fin", 1.0);
+      sub34.timeScale(2); // nested-mid -> +0.25s, nested-fin -> +0.5s inside master34
+
+      const master34 = gsap.timeline({ paused: true });
+      master34.addLabel("intro", 0);
+      master34.add(sub34, 0.5); // nested-mid=0.75s, nested-fin=1.0s
+
+      let activeEase34 = "stepWave34";
+      let mmRefreshHits = 0;
+      const mm34 = gsap.matchMedia();
+      mm34.add("(min-width: 1px)", () => {
+        mmRefreshHits++;
+        return () => {};
+      });
+
+      const sync34 = (note) => {
+        const evalHalf = gsap.parseEase(activeEase34)(0.5).toFixed(3);
+        readout34.textContent = `ease="${activeEase34}" (f(0.5)=${evalHalf}) · master.time()=${master34.time().toFixed(2)}s · nested-mid=0.75s · matchMediaRefresh hits=${mmRefreshHits}`;
+        if (note) stat34.textContent = note;
+      };
+
+      const fireCustomEase = (name) => {
+        activeEase34 = name;
+        gsap.fromTo(puck34, { x: 0 }, { x: 220, duration: 1.1, ease: name, overwrite: "auto" });
+        sync34(`Running WASM LUT ease "${name}" registered via gsap.registerEase(name, fn)`);
+      };
+
+      let activeCue34 = null;
+      if (btnStepWave) btnStepWave.addEventListener("click", () => fireCustomEase("stepWave34"));
+      if (btnElasticSnap) btnElasticSnap.addEventListener("click", () => fireCustomEase("snapPulse34"));
+      if (btnCueMid) btnCueMid.addEventListener("click", () => {
+        if (activeCue34) activeCue34.kill();
+        activeCue34 = master34.tweenTo("nested-mid", {
+          duration: 0.45,
+          ease: "power2.out",
+          onUpdate: () => sync34('master.tweenTo("nested-mid") scrubbing nested sub-timeline'),
+          onComplete: () => sync34('Arrived at nested label "nested-mid" (0.75s)!'),
+        });
+      });
+      if (btnCueEnd) btnCueEnd.addEventListener("click", () => {
+        if (activeCue34) activeCue34.kill();
+        activeCue34 = master34.tweenFromTo("nested-mid", "nested-fin", {
+          duration: 0.45,
+          ease: "power2.inOut",
+          onUpdate: () => sync34('master.tweenFromTo("nested-mid", "nested-fin")'),
+          onComplete: () => sync34('Arrived at nested label "nested-fin" (1.00s)!'),
+        });
+      });
+      if (btnMmRefresh) btnMmRefresh.addEventListener("click", () => {
+        gsap.matchMediaRefresh();
+        sync34(`gsap.matchMediaRefresh() re-evaluated active responsive contexts (${mmRefreshHits})`);
+      });
+      sync34();
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

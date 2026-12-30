@@ -356,6 +356,17 @@ export interface SpringHandle {
     progress(): number;
 }
 
+export interface GsapMatchMedia {
+    add(
+        queryOrConditions: string | Record<string, string>,
+        cb: (ctx: GsapContext & { conditions?: Record<string, boolean> }) => void | (() => void),
+        scope?: unknown
+    ): this;
+    refresh(): this;
+    revert(): void;
+    kill(): void;
+}
+
 export interface GsapEngine {
     readonly activeCount: number;
     readonly hasSimd: boolean;
@@ -413,10 +424,12 @@ export interface GsapEngine {
     quickSetter(target: unknown, prop: string, unit?: string): (value: number | string) => void;
     createTargetGroup(count: number): TargetGroup;
     registerDOMGroup(elements: ArrayLike<Element>): TargetGroup;
-    registerEase(name: string, svgPath: string): number;
+    registerEase(name: string, ease: string | ((progress: number) => number)): number;
     registerMotionPath(cubicSegments: number[][]): number;
     registerPlugin(...plugins: unknown[]): void;
     context(fn?: (ctx: GsapContext) => void | (() => void), scope?: unknown): GsapContext;
+    matchMedia(): GsapMatchMedia;
+    matchMediaRefresh(): void;
     getMatrix2D(target: unknown): number[];
     getMatrix3D(target: unknown): number[];
     tick(dt: number, opts?: TickOptions): number;
