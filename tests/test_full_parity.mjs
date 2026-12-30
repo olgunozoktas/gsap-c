@@ -2565,4 +2565,199 @@ if (audit12NestPromise) {
     assert.equal(audit12NestResolved, true, "J-10: await timeline-nested delayedCall resolved cleanly");
 }
 
+test("37. v3.8 Rich gsap.utils.interpolate() (HSL/complex CSS strings/embedded colors/precompiled multi-stop) & ScrollTrigger.isInViewport/positionInViewport/saveStyles", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. HSL / HSLA + modern space syntax in splitColor & interpolate
+    const hslGreen = g.utils.splitColor("hsl(120, 100%, 50%)");
+    assert.deepEqual(hslGreen, [0, 255, 0], `hsl(120,100%,50%) expected [0,255,0], got ${JSON.stringify(hslGreen)}`);
+    const hslaHalf = g.utils.splitColor("hsl(0 100% 50% / 50%)");
+    assert.deepEqual(hslaHalf, [255, 0, 0, 0.5], `hsl space syntax expected [255,0,0,0.5], got ${JSON.stringify(hslaHalf)}`);
+    const rgbSpace = g.utils.splitColor("rgb(14 124 71 / 0.25)");
+    assert.deepEqual(rgbSpace, [14, 124, 71, 0.25], `rgb space syntax expected [14,124,71,0.25]`);
+
+    // 2. Clean rgb() vs rgba() + overshoot clamping
+    assert.equal(g.utils.interpolate("#000000", "#ffffff", 0.5), "rgb(128,128,128)", "opaque colors emit rgb(...)");
+    assert.equal(g.utils.interpolate("rgba(0,0,0,0)", "rgba(200,100,50,1)", 0.5), "rgba(100,50,25,0.5)", "translucent colors emit rgba(...)");
+    assert.equal(g.utils.interpolate("#000000", "#ffffff", 1.5), "rgb(255,255,255)", "color overshoot clamped to 255");
+    assert.equal(g.utils.interpolate("#000000", "#ffffff", -0.5), "rgb(0,0,0)", "color undershoot clamped to 0");
+
+    // 3. Complex multi-number & embedded-color strings
+    const tfInterp = g.utils.interpolate("rotate(0deg) scale(1) translateX(0px)", "rotate(180deg) scale(1.5) translateX(80px)");
+    assert.equal(tfInterp(0.5), "rotate(90deg) scale(1.25) translateX(40px)", `transform string interp: ${tfInterp(0.5)}`);
+    assert.equal(tfInterp(NaN), "rotate(0deg) scale(1) translateX(0px)", "NaN progress safe");
+
+    const shadowInterp = g.utils.interpolate(
+        "0px 4px 12px rgba(0, 0, 0, 0.2)",
+        "0px 24px 36px rgba(14, 124, 71, 0.8)"
+    );
+    assert.equal(shadowInterp(0.5), "0px 14px 24px rgba(7,62,36,0.5)", `box-shadow embedded color+num interp: ${shadowInterp(0.5)}`);
+
+    const gradInterp = g.utils.interpolate(
+        "linear-gradient(90deg, #000000 0%, #0000ff 100%)",
+        "linear-gradient(270deg, #ff0000 50%, #00ff00 100%)"
+    );
+    assert.equal(gradInterp(0.5), "linear-gradient(180deg, rgb(128,0,0) 25%, rgb(0,128,128) 100%)", `gradient interp: ${gradInterp(0.5)}`);
+
+    // Mixed number + unit string
+    assert.equal(g.utils.interpolate(0, "100px", 0.25), "25px", "mixed number + unit string");
+    assert.equal(g.utils.interpolate("20%", 60, 0.5), "40%", "mixed unit string + number");
+
+    // Precompiled multi-stop arrays
+    const stopColor = g.utils.interpolate(["#000000", "#ff0000", "#0000ff"]);
+    assert.equal(stopColor(0), "rgb(0,0,0)");
+    assert.equal(stopColor(0.25), "rgb(128,0,0)");
+    assert.equal(stopColor(0.5), "rgb(255,0,0)");
+    assert.equal(stopColor(0.75), "rgb(128,0,128)");
+    assert.equal(stopColor(1), "rgb(0,0,255)");
+
+    // Objects containing complex strings & prototype-pollution resistance
+    const objInterp = g.utils.interpolate(
+        { x: 0, shadow: "0px 2px 4px #000000", bg: "#000000" },
+        { x: 100, shadow: "0px 10px 20px #ffffff", bg: "#0e7c47" }
+    );
+    const midObj = objInterp(0.5);
+    assert.equal(midObj.x, 50);
+    assert.equal(midObj.shadow, "0px 6px 12px rgb(128,128,128)");
+    assert.equal(midObj.bg, "rgb(7,62,36)");
+
+    // 4. ScrollTrigger.isInViewport & positionInViewport (vertical + horizontal + tall element)
+    const prevWin = globalThis.window;
+    globalThis.window = { innerHeight: 1000, innerWidth: 1200, scrollY: 0, scrollX: 0 };
+    try {
+        const mkBox = (top, bottom, left = 0, right = 200) => ({
+            getBoundingClientRect: () => ({ top, bottom, left, right, width: right - left, height: bottom - top }),
+        });
+
+        const midBox = mkBox(200, 400, 300, 600);
+        const partialTop = mkBox(-100, 100); // 200px tall, 100px visible = 0.5
+        const offBelow = mkBox(1050, 1250);
+        const tallHero = mkBox(-500, 1500); // 2000px tall filling 100% of 1000px viewport
+
+        assert.equal(g.scrollTrigger.isInViewport(midBox), true, "fully visible box is in viewport");
+        assert.equal(g.scrollTrigger.isInViewport(midBox, 1.0), true, "100% visible box passes proportion=1");
+        assert.equal(g.scrollTrigger.isInViewport(partialTop, 0.5), true, "50% visible box passes proportion=0.5");
+        assert.equal(g.scrollTrigger.isInViewport(partialTop, 0.6), false, "50% visible box fails proportion=0.6");
+        assert.equal(g.scrollTrigger.isInViewport(offBelow), false, "offscreen box is not in viewport");
+        assert.equal(g.scrollTrigger.isInViewport(tallHero, 1.0), true, "tall hero filling viewport passes proportion=1.0");
+        assert.equal(g.scrollTrigger.isInViewport(midBox, 0.5, true), true, "horizontal isInViewport true");
+        assert.equal(g.scrollTrigger.isInViewport(mkBox(0, 100, 1300, 1500), 0, true), false, "horizontal offscreen false");
+        assert.equal(g.scrollTrigger.isInViewport(null), false, "null element returns false");
+
+        assert.ok(Math.abs(g.scrollTrigger.positionInViewport(midBox, "top") - 0.2) < 1e-9, "positionInViewport top == 0.2");
+        assert.ok(Math.abs(g.scrollTrigger.positionInViewport(midBox, "center") - 0.3) < 1e-9, "positionInViewport center == 0.3");
+        assert.ok(Math.abs(g.scrollTrigger.positionInViewport(midBox, "bottom") - 0.4) < 1e-9, "positionInViewport bottom == 0.4");
+        assert.ok(Math.abs(g.scrollTrigger.positionInViewport(midBox, "25%") - 0.25) < 1e-9, "positionInViewport 25% == 0.25");
+        assert.ok(Math.abs(g.scrollTrigger.positionInViewport(midBox, 0.75) - 0.35) < 1e-9, "positionInViewport numeric 0.75 == 0.35");
+        assert.ok(Math.abs(g.scrollTrigger.positionInViewport(midBox, "center", true) - 0.375) < 1e-9, "horizontal center == 450/1200 = 0.375");
+        assert.ok(g.scrollTrigger.positionInViewport(offBelow, "top") > 1.0, "below viewport > 1.0");
+        assert.ok(Number.isNaN(g.scrollTrigger.positionInViewport(null)), "null element returns NaN");
+
+        // 5. ScrollTrigger.saveStyles & revertSavedStyles
+        const cssEl = { style: { cssText: "opacity: 0.9; color: red;" } };
+        const plainEl = { style: { transform: "none", opacity: "1" } };
+        g.scrollTrigger.saveStyles([cssEl, plainEl]);
+        cssEl.style.cssText = "opacity: 0.1; transform: translateX(80px);";
+        plainEl.style.transform = "translateX(50px)";
+        plainEl.style.color = "blue";
+        // Repeated saveStyles must NOT overwrite initial baseline!
+        g.scrollTrigger.saveStyles([cssEl, plainEl]);
+        g.scrollTrigger.revertSavedStyles(cssEl);
+        assert.equal(cssEl.style.cssText, "opacity: 0.9; color: red;", "saveStyles preserved initial cssText baseline");
+        assert.equal(plainEl.style.transform, "translateX(50px)", "selective revert left plainEl untouched");
+        g.scrollTrigger.revertSavedStyles();
+        assert.equal(plainEl.style.transform, "none", "full revert restored plainEl.style.transform");
+        assert.equal("color" in plainEl.style, false, "full revert deleted added inline style keys");
+        g.scrollTrigger.killAll();
+        assert.equal(g.scrollTrigger._savedStyles.size, 0, "killAll cleared savedStyles registry");
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+    }
+});
+
+test("38. v3.8 Zero-Knowledge Audit #13 hardening (J-1..J-8: O(n) ReDoS-free splitColor, HSL alpha, sci-notation/ident/named-color interpolate, own-key/max-len, 2-axis isInViewport, NodeList & refresh/matchMedia saveStyles)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // J-1: O(n) zero-ReDoS color parsing on adversarial 4000-space inputs (< 5ms!)
+    const t0 = performance.now();
+    const evilRgb = "rgb(1" + " ".repeat(4000) + "2" + " ".repeat(4000) + "3" + " ".repeat(4000) + "!)";
+    const evilHsl = "hsl(120" + " ".repeat(4000) + "50%" + " ".repeat(4000) + "50%" + " ".repeat(4000) + "!)";
+    assert.equal(g.utils.splitColor(evilRgb), null, "J-1: evil rgb returns null");
+    assert.equal(g.utils.splitColor(evilHsl), null, "J-1: evil hsl returns null");
+    assert.ok(performance.now() - t0 < 50, "J-1: ReDoS input parsed in O(1)/O(n) without backtracking");
+
+    // J-2: alpha preserved on returnHSL=true; malformed hex & mixed syntax rejected; +hue & % rgb supported
+    assert.deepEqual(g.utils.splitColor("rgba(255,0,0,0.5)", true), [0, 100, 50, 0.5], "J-2: returnHSL preserves alpha");
+    assert.deepEqual(g.utils.splitColor("hsla(120,100%,50%,0.25)", true), [120, 100, 50, 0.25], "J-2: hsla returnHSL preserves alpha");
+    assert.equal(g.utils.splitColor("#"), null, "J-2: bare # rejected");
+    assert.equal(g.utils.splitColor("#12345"), null, "J-2: 5-char hex rejected");
+    assert.equal(g.utils.splitColor("#1g2h3i"), null, "J-2: non-hex chars rejected");
+    assert.equal(g.utils.splitColor("rgba(1 2 3, 0.5)"), null, "J-2: mixed space+comma syntax rejected");
+    assert.equal(g.utils.splitColor("rgb(1, 2 3 / 50%)"), null, "J-2: mixed comma+slash syntax rejected");
+    assert.equal(g.utils.splitColor("rgb(1,2,3,50..5%)"), null, "J-2: malformed double-dot alpha rejected");
+    assert.deepEqual(g.utils.splitColor("hsl(+120, 100%, 50%)"), [0, 255, 0], "J-2: +120 hue supported");
+    assert.deepEqual(g.utils.splitColor("rgb(100%, 0%, 50%)"), [255, 0, 128], "J-2: percentage rgb channels supported");
+
+    // J-3: scientific notation, CSS identifiers with digits (translate3d), and embedded named colors
+    assert.equal(
+        g.utils.interpolate("translate(1e-5px, 0px)", "translate(1e-3px, 10px)", 0.5),
+        "translate(0.000505px, 5px)",
+        "J-3: scientific notation interpolated numerically"
+    );
+    assert.equal(
+        g.utils.interpolate("translate(0px, 0px)", "translate3d(100px, 200px, 300px)", 0.5),
+        "translate3d(50px, 100px, 300px)",
+        "J-3: translate3d identifier digits NOT corrupted"
+    );
+    assert.equal(
+        g.utils.interpolate("1px solid red", "4px solid blue", 0.5),
+        "2.5px solid rgb(128,0,128)",
+        "J-3: embedded named colors interpolated"
+    );
+
+    // J-4: own-key object union (no Object.prototype leak, no dropped start keys) & max-len array interpolation
+    const safeObj = g.utils.interpolate({ x: 0, y: 50 }, { x: 100, valueOf: 10 }, 0.25);
+    assert.equal(safeObj.x, 25);
+    assert.equal(safeObj.y, 50, "J-4: start-only key preserved");
+    assert.equal(safeObj.valueOf, 10, "J-4: Object.prototype.valueOf NOT leaked");
+    assert.deepEqual(g.utils.interpolate([0, 10], [100, 200, 300], 0.5), [50, 105, 300], "J-4: longer end array preserved");
+    assert.deepEqual(g.utils.interpolate([], [100, 200], 0.5), [100, 200], "J-4: empty start array preserves end elements");
+
+    // J-5 & J-6: perpendicular viewport axis check, NodeList/HTMLCollection unwrap, invalid selector safety
+    const prevWin = globalThis.window;
+    globalThis.window = { innerHeight: 1000, innerWidth: 1200, scrollY: 0, scrollX: 0 };
+    try {
+        const offRight = { getBoundingClientRect: () => ({ top: 200, bottom: 400, left: 5000, right: 5200 }) };
+        const onScreen = { getBoundingClientRect: () => ({ top: 200, bottom: 400, left: 100, right: 300 }) };
+        assert.equal(g.scrollTrigger.isInViewport(offRight), false, "J-5: horizontally offscreen element returns false");
+        assert.equal(g.scrollTrigger.isInViewport({ 0: onScreen, length: 1 }), true, "J-6: NodeList-like unwrapped in isInViewport");
+        assert.ok(Math.abs(g.scrollTrigger.positionInViewport({ 0: onScreen, length: 1 }, "top") - 0.2) < 1e-9, "J-6: NodeList-like unwrapped in positionInViewport");
+        assert.equal(g.scrollTrigger.isInViewport("[invalid"), false, "J-6: invalid selector returns false without throwing");
+        assert.ok(Number.isNaN(g.scrollTrigger.positionInViewport("[invalid")), "J-6: invalid selector returns NaN without throwing");
+
+        // J-6 & J-7: saveStyles works with NodeList-like & automatically reverts on ScrollTrigger.refresh() & matchMedia.revert()
+        const elA = { style: { cssText: "opacity: 1;" } };
+        const nl = { 0: elA, length: 1 };
+        g.scrollTrigger.saveStyles(nl);
+        elA.style.cssText = "opacity: 0;";
+        g.scrollTrigger.revertSavedStyles(nl);
+        assert.equal(elA.style.cssText, "opacity: 1;", "J-6: revertSavedStyles handles NodeList-like");
+
+        elA.style.cssText = "opacity: 0.2;";
+        g.scrollTrigger.refresh();
+        assert.equal(elA.style.cssText, "opacity: 1;", "J-7: ScrollTrigger.refresh() reverts savedStyles");
+
+        const mm = g.matchMedia();
+        mm.add("(min-width: 1px)", () => { elA.style.cssText = "opacity: 0.3;"; });
+        assert.equal(elA.style.cssText, "opacity: 0.3;");
+        mm.revert();
+        assert.equal(elA.style.cssText, "opacity: 1;", "J-7: matchMedia.revert() reverts savedStyles");
+        g.scrollTrigger.killAll();
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+    }
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

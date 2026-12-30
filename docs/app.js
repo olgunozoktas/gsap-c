@@ -2336,6 +2336,148 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 38: RICH INTERPOLATE & SCROLLTRIGGER VIEWPORT / SAVESTYLES (v3.8)
+  // --------------------------------------------------------------------------
+  {
+    const scrub38 = document.getElementById("d38-scrub");
+    const card38 = document.getElementById("d38-card");
+    const vpPill38 = document.getElementById("d38-vp-pill");
+    const badge38 = document.getElementById("d38-style-badge");
+    const stat38 = document.getElementById("d38-stat");
+    const readout38 = document.getElementById("d38-readout");
+    const bSweep38 = document.getElementById("d38-sweep");
+    const bMeasure38 = document.getElementById("d38-measure");
+    const bMutate38 = document.getElementById("d38-mutate");
+    const bRevert38 = document.getElementById("d38-revert");
+
+    if (scrub38 && card38 && vpPill38 && badge38 && stat38 && readout38) {
+      const paletteInterp = gsap.utils.interpolate([
+        "hsl(151, 80%, 27%)",
+        "#0891b2",
+        "#f59e0b",
+        "#e11d48",
+      ]);
+      const shadowInterp = gsap.utils.interpolate(
+        "0px 4px 12px rgba(14, 124, 71, 0.22)",
+        "0px 20px 38px rgba(225, 29, 72, 0.55)"
+      );
+      const tfInterp = gsap.utils.interpolate(
+        "rotate(-6deg) scale(0.95)",
+        "rotate(6deg) scale(1.06)"
+      );
+      const shapeInterp = gsap.utils.interpolate(
+        { borderRadius: "10px", letterSpacing: "0px" },
+        { borderRadius: "24px", letterSpacing: "1.5px" }
+      );
+
+      gsap.scrollTrigger.saveStyles(badge38);
+      let d38State = "baseline";
+      let sweepTw = null;
+      let d38ScrollRaf = 0;
+      let d38LastP = 0.35;
+      let d38LastCol = paletteInterp(0.35);
+      let d38LastRadius = shapeInterp(0.35).borderRadius;
+      const sweepProxy = { p: 0.35 };
+
+      const syncViewport38 = (updateReadout = false) => {
+        const inVp = gsap.scrollTrigger.isInViewport(card38, 0.5);
+        const posC = gsap.scrollTrigger.positionInViewport(card38, "center");
+        const posStr = Number.isFinite(posC) ? posC.toFixed(2) : "n/a";
+        vpPill38.textContent = `isInViewport(0.5)=${inVp} · pos("center")=${posStr}`;
+        if (updateReadout) {
+          readout38.textContent =
+            `p=${d38LastP.toFixed(2)} · color=${d38LastCol} · radius=${d38LastRadius} · inVp=${inVp} · pos=${posStr} · styles=${d38State}`;
+        }
+        return { inVp, posStr };
+      };
+
+      const applyInterp38 = (pVal, note) => {
+        const p = Math.max(0, Math.min(1, Number(pVal) || 0));
+        // Read viewport metrics BEFORE mutating card38.style to prevent synchronous layout thrash (Audit #13 D-1)
+        const vp = syncViewport38(false);
+        const col = paletteInterp(p);
+        const shd = shadowInterp(p);
+        const tf = tfInterp(p);
+        const shp = shapeInterp(p);
+        d38LastP = p;
+        d38LastCol = col;
+        d38LastRadius = shp.borderRadius;
+        card38.style.background = col;
+        card38.style.boxShadow = shd;
+        card38.style.transform = tf;
+        card38.style.borderRadius = shp.borderRadius;
+        card38.style.letterSpacing = shp.letterSpacing;
+        scrub38.value = p.toFixed(2);
+        readout38.textContent =
+          `p=${p.toFixed(2)} · color=${col} · radius=${shp.borderRadius} · inVp=${vp.inVp} · pos=${vp.posStr} · styles=${d38State}`;
+        if (note) stat38.textContent = note;
+      };
+
+      scrub38.addEventListener("input", () => {
+        if (sweepTw) { sweepTw.kill(); sweepTw = null; }
+        applyInterp38(parseFloat(scrub38.value), `Scrubbed rich interpolate() to p=${parseFloat(scrub38.value).toFixed(2)}`);
+      });
+
+      if (bSweep38) {
+        bSweep38.addEventListener("click", () => {
+          if (sweepTw) sweepTw.kill();
+          sweepProxy.p = 0;
+          applyInterp38(0, "Sweeping 4-stop HSL/Hex + shadow + transform...");
+          sweepTw = gsap.to(sweepProxy, {
+            p: 1,
+            duration: 1.4,
+            ease: "power2.inOut",
+            onUpdate: () => applyInterp38(sweepProxy.p),
+            onComplete: () => {
+              sweepTw = null;
+              applyInterp38(1, "Multi-stop sweep complete (p=1.00)");
+            },
+          });
+        });
+      }
+
+      if (bMeasure38) {
+        bMeasure38.addEventListener("click", () => {
+          applyInterp38(parseFloat(scrub38.value), "Queried ScrollTrigger.isInViewport & positionInViewport");
+        });
+      }
+
+      if (bMutate38) {
+        bMutate38.addEventListener("click", () => {
+          badge38.style.background = "linear-gradient(90deg, #f59e0b, #e11d48)";
+          badge38.style.color = "#fff";
+          badge38.style.borderColor = "transparent";
+          badge38.textContent = "Inline styles mutated (click revertSavedStyles)";
+          d38State = "mutated";
+          applyInterp38(parseFloat(scrub38.value), "Inline styles mutated — saved baseline preserved");
+        });
+      }
+
+      if (bRevert38) {
+        bRevert38.addEventListener("click", () => {
+          if (d38State !== "mutated") {
+            applyInterp38(parseFloat(scrub38.value), "Already at saved baseline (click Mutate Style first)");
+            return;
+          }
+          gsap.scrollTrigger.revertSavedStyles(badge38);
+          badge38.textContent = "saveStyles() baseline restored!";
+          d38State = "reverted";
+          applyInterp38(parseFloat(scrub38.value), "ScrollTrigger.revertSavedStyles() restored original inline CSS");
+        });
+      }
+
+      window.addEventListener("scroll", () => {
+        if (d38ScrollRaf) return;
+        d38ScrollRaf = requestAnimationFrame(() => {
+          d38ScrollRaf = 0;
+          syncViewport38(true);
+        });
+      }, { passive: true });
+      applyInterp38(0.35);
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

@@ -1857,9 +1857,12 @@ static void sync_nested_timeline(gsap_engine_t *e, uint32_t child_slot, double p
     /* Do NOT initialize or render nested timeline children before start_time! */
     if (raw < 0.0) {
         if (tl->flags & GSAP_TW_FLAG_STARTED_EV) {
+            tl->flags &= ~(GSAP_TW_FLAG_STARTED_EV | GSAP_TW_FLAG_COMPLETED_EV);
+            tl->iteration = 0u;
             tl->raw_time = 0.0;
             tl->local_time = 0.0;
-            render_timeline_children(e, child_slot, 0.0, depth + 1u);
+            /* Pass negative time so Pass 1 rewinds ALL children (incl. start_time==0) without Pass 2 overwriting earlier anims */
+            render_timeline_children(e, child_slot, -1.0, depth + 1u);
         }
         return;
     }
@@ -1885,11 +1888,12 @@ static void sync_nested_timeline(gsap_engine_t *e, uint32_t child_slot, double p
         return;
     }
 
-    const double TINY = 1e-9;
     double rep_d = (tl->repeat < 0) ? 0.0 : (double)tl->repeat;
     double cycle = dur + tl->repeat_delay;
     double total_dur = (tl->repeat < 0) ? 1e18 : (dur * (rep_d + 1.0) + tl->repeat_delay * rep_d);
-    int completed = (tl->repeat >= 0 && raw >= total_dur - TINY) ? 1 : 0;
+    double eps = total_dur * 1e-12;
+    if (eps < 1e-15) eps = 1e-15;
+    int completed = (tl->repeat >= 0 && raw >= total_dur - eps) ? 1 : 0;
     if (completed) raw = total_dur;
     tl->raw_time = raw;
 
@@ -1901,7 +1905,9 @@ static void sync_nested_timeline(gsap_engine_t *e, uint32_t child_slot, double p
     }
     if (in_cycle > dur) in_cycle = dur;
     uint32_t iter_u = (iter_f < 4294967295.0) ? (uint32_t)iter_f : (uint32_t)gsap_fmod(iter_f, 2.0);
-    if (!completed && iter_u != tl->iteration) {
+    if (completed) {
+        tl->iteration = iter_u;
+    } else if (iter_u != tl->iteration) {
         tl->iteration = iter_u;
         if (tl->cb_flags & GSAP_CB_REPEAT) {
             push_event(e, gsap_v_pack_handle(child_slot, tl->gen), GSAP_EV_REPEAT | GSAP_EV_TL_BIT);
@@ -1945,7 +1951,6 @@ static void render_timeline_children(gsap_engine_t *e, uint32_t tl_slot, double 
         }
         cur = next;
     }
-
     int rewound_any = 0;
     if (total_future <= 256u) {
         for (uint32_t k = total_future; k > 0u; k--) {
@@ -1976,8 +1981,20 @@ static void render_timeline_children(gsap_engine_t *e, uint32_t tl_slot, double 
         }
     }
 
-    /* 1b. Pass 2: Evaluate all active & completed child tweens (tl_time >= start_time).
-     *     If Pass 1 rewound any later tween, force earlier completed tweens to restore their end value! */
+    /* 1b. Pass 1b: Rewind any future nested child timelines (tl_time < child->start_time) in REVERSE slot order
+     *     BEFORE Pass 2 so rewinding later child timelines cannot clobber earlier direct tweens or child timelines! */
+    for (uint32_t c = e->timeline_count; c > 1u; c--) {
+        uint32_t ci = c - 1u;
+        gsap_timeline_t *child = &e->timelines[ci];
+        if (child->state != GSAP_STATE_FREE && child->parent_slot == tl_slot && child->parent_gen == tl->gen &&
+            tl_time < child->start_time) {
+            if (child->flags & GSAP_TW_FLAG_STARTED_EV) rewound_any = 1;
+            sync_nested_timeline(e, ci, tl_time, depth + 1u);
+        }
+    }
+
+    /* 2a. Pass 2: Evaluate all active & completed direct child tweens (tl_time >= start_time).
+     *     If Pass 1 rewound any later tween or child timeline, force earlier completed tweens to restore their end value! */
     cur = tl->first_tween;
     while (cur != GSAP_NO_SLOT) {
         gsap_tween_t *tw = &e->tweens[cur];
@@ -1988,10 +2005,11 @@ static void render_timeline_children(gsap_engine_t *e, uint32_t tl_slot, double 
         cur = next;
     }
 
-    /* 2. Recursively sync any nested child timelines */
+    /* 2b. Pass 2b: Recursively sync all active & completed nested child timelines (tl_time >= child->start_time) */
     for (uint32_t c = 1u; c < e->timeline_count; c++) {
         gsap_timeline_t *child = &e->timelines[c];
-        if (child->state != GSAP_STATE_FREE && child->parent_slot == tl_slot && child->parent_gen == tl->gen) {
+        if (child->state != GSAP_STATE_FREE && child->parent_slot == tl_slot && child->parent_gen == tl->gen &&
+            tl_time >= child->start_time) {
             sync_nested_timeline(e, c, tl_time, depth + 1u);
         }
     }
@@ -2147,11 +2165,15 @@ void gsap_timeline_play(gsap_engine_t *e, gsap_handle_t tl_h) {
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
     if (!tl) return;
     tl->flags &= ~GSAP_TW_FLAG_REVERSED;
-    if (tl->state == GSAP_STATE_COMPLETED && tl->duration > 0.0 && tl->local_time >= tl->duration &&
-        (tl->flags & GSAP_TW_FLAG_COMPLETED_EV)) {
+    double rep_d = (tl->repeat < 0) ? 0.0 : (double)tl->repeat;
+    double total_dur = (tl->repeat < 0) ? 1e18 : (tl->duration * (rep_d + 1.0) + tl->repeat_delay * rep_d);
+    double eps = total_dur * 1e-12;
+    if (eps < 1e-15) eps = 1e-15;
+    if (tl->state == GSAP_STATE_COMPLETED && tl->repeat >= 0 && tl->duration > 0.0 &&
+        tl->raw_time >= total_dur - eps && (tl->flags & GSAP_TW_FLAG_COMPLETED_EV)) {
         return;
     }
-    if (tl->local_time < tl->duration) {
+    if (tl->repeat < 0 || tl->raw_time < total_dur - eps) {
         tl->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
     }
     tl->state = GSAP_STATE_ACTIVE;
@@ -2256,6 +2278,8 @@ int gsap_timeline_reparent(gsap_engine_t *e, gsap_handle_t child_tl_h, gsap_hand
         steps++;
     }
 
+    uint32_t old_parent = child->parent_slot;
+    uint16_t old_parent_gen = child->parent_gen;
     child->parent_slot = parent_slot;
     child->parent_gen = parent->gen;
     if (has_pos && gsap_is_finite(pos)) {
@@ -2264,10 +2288,20 @@ int gsap_timeline_reparent(gsap_engine_t *e, gsap_handle_t child_tl_h, gsap_hand
         child->start_time = (parent_slot == 0u) ? parent->local_time : parent->duration;
     }
     if (parent_slot != 0u) {
-        double rep_d = (child->repeat < 0) ? 0.0 : (double)child->repeat;
-        double tl_tot = child->duration * (rep_d + 1.0) + child->repeat_delay * rep_d;
-        double ts = (child->time_scale > 0.0) ? child->time_scale : 1.0;
-        update_timeline_duration_depth(e, parent_slot, child->start_time + tl_tot / ts, 0u);
+        child->raw_time = 0.0;
+        child->local_time = 0.0;
+        child->iteration = 0u;
+        child->flags &= ~(GSAP_TW_FLAG_STARTED_EV | GSAP_TW_FLAG_COMPLETED_EV);
+        if (child->state == GSAP_STATE_COMPLETED) {
+            child->state = GSAP_STATE_ACTIVE;
+        }
+    }
+    if (old_parent != 0u && old_parent != GSAP_NO_SLOT && old_parent != parent_slot &&
+        old_parent < e->max_timelines && e->timelines[old_parent].gen == old_parent_gen) {
+        recompute_timeline_duration_depth(e, old_parent, 0u);
+    }
+    if (parent_slot != 0u) {
+        recompute_timeline_duration_depth(e, parent_slot, 0u);
     }
     return 1;
 }
@@ -2277,6 +2311,8 @@ static void kill_timeline_recursive(gsap_engine_t *e, uint32_t slot, uint32_t de
     gsap_timeline_t *tl = &e->timelines[slot];
     if (tl->state == GSAP_STATE_FREE) return;
     uint16_t my_gen = tl->gen;
+    uint32_t old_parent = tl->parent_slot;
+    uint16_t old_parent_gen = tl->parent_gen;
 
     /* 1. Kill ALL child tweens (ACTIVE, PAUSED, and COMPLETED!) */
     uint32_t cur = tl->first_tween;
@@ -2302,6 +2338,10 @@ static void kill_timeline_recursive(gsap_engine_t *e, uint32_t slot, uint32_t de
     tl->parent_gen = 0u;
     tl->label_count = 0;
     tl->gen = (uint16_t)gsap_v_next_gen(tl->gen);
+    if (depth == 0u && old_parent != 0u && old_parent != GSAP_NO_SLOT &&
+        old_parent < e->max_timelines && e->timelines[old_parent].gen == old_parent_gen) {
+        recompute_timeline_duration_depth(e, old_parent, 0u);
+    }
 }
 
 void gsap_timeline_kill(gsap_engine_t *e, gsap_handle_t tl_h) {
@@ -2372,6 +2412,8 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
         double rep_d = (tl->repeat < 0) ? 0.0 : (double)tl->repeat;
         double cycle = dur + tl->repeat_delay;
         double total_dur = (tl->repeat < 0) ? 1e18 : (dur * (rep_d + 1.0) + tl->repeat_delay * rep_d);
+        double eps = total_dur * 1e-12;
+        if (eps < 1e-15) eps = 1e-15;
 
         if (tl->raw_time <= 0.0) {
             tl->raw_time = 0.0;
@@ -2386,7 +2428,7 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
                     push_event(e, gsap_v_pack_handle(i, tl->gen), GSAP_EV_REVERSE_COMPLETE | GSAP_EV_TL_BIT);
                 }
             }
-        } else if (tl->repeat >= 0 && tl->raw_time >= total_dur) {
+        } else if (dir > 0.0 && tl->repeat >= 0 && tl->raw_time >= total_dur - eps) {
             tl->raw_time = total_dur;
             uint32_t final_iter = (uint32_t)tl->repeat;
             int yoyo_flip = ((tl->flags & GSAP_TW_FLAG_YOYO) && gsap_v_yoyo_is_odd(final_iter & 1u));

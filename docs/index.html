@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GSAP-C v3.7.0 Documentation — ScrollTrigger.observe, delayedCall, ShadowRoot selector, 8 TLA+ Specs (37.2M+ States) &amp; 37 Live WebAssembly Demos</title>
-  <meta name="description" content="Complete API reference with 37 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, zero-alloc Native GPUI Host Smooth Timeline Scrubbing &amp; Label Enumeration (gsap_host_tl_tween_from_to_label/is_scrubbing/get_label_at), ScrollTrigger.observe &amp; normalizeScroll, ShadowRoot utils.selector, full-parity delayedCall, EasePack, and 8/8 formal verification (8 TLA+ specs / 37.2M+ states)." />
-  <meta property="og:title" content="GSAP-C v3.7.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
-  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 37 live real-WASM interactive demos, Native C11/C23 GPUI Host Smooth Scrubbing &amp; Labels (0.37% @ 240 Hz), ScrollTrigger.observe/normalizeScroll, and 8/8 TLA+ formal proofs (37.2M+ states)." />
+  <title>GSAP-C v3.8.0 Documentation — Nested Host Timelines, Rich interpolate(), ScrollTrigger Viewport/saveStyles, 8 TLA+ Specs (37.2M+ States) &amp; 38 Live WebAssembly Demos</title>
+  <meta name="description" content="Complete API reference with 38 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, zero-alloc Native GPUI Host Nested Timelines, Repeat/Yoyo, Smooth Scrubbing &amp; Label Enumeration, O(n) zero-ReDoS rich utils.interpolate(), ScrollTrigger.isInViewport/positionInViewport/saveStyles/observe/normalizeScroll, and 8/8 formal verification (8 TLA+ specs / 37.2M+ states)." />
+  <meta property="og:title" content="GSAP-C v3.8.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
+  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 38 live real-WASM interactive demos, Native C11/C23 GPUI Host Nested Timelines &amp; Smooth Scrubbing (0.37% @ 240 Hz), rich utils.interpolate(), ScrollTrigger viewport/saveStyles, and 8/8 TLA+ formal proofs (37.2M+ states)." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://olgunozoktas.github.io/gsap-c/" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
@@ -23,7 +23,7 @@
           <span class="brand-mark">G</span>
           <span>GSAP-C</span>
         </a>
-        <span class="version-tag">v3.7.0</span>
+        <span class="version-tag">v3.8.0</span>
       </div>
 
       <div class="topbar-center">
@@ -96,7 +96,7 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Beyond GSAP (v2.2–v3.7 Exclusives)</div>
+        <div class="nav-group-title">Beyond GSAP (v2.2–v3.8 Exclusives)</div>
         <ul class="nav-list">
           <li><a class="nav-link" href="#spring-physics">18. Analytical C/WASM Springs</a></li>
           <li><a class="nav-link" href="#complex-css-keyframes">19. Keyframes &amp; Complex CSS</a></li>
@@ -118,6 +118,7 @@
           <li><a class="nav-link" href="#custom-ease-effects-killprops">35. CustomEase, registerEffect &amp; killTweensOf(props)</a></li>
           <li><a class="nav-link" href="#easepack-distribute-scrub">36. EasePack &amp; O(N) 2D distribute()</a></li>
           <li><a class="nav-link" href="#scroll-observe-delayedcall-selector">37. ST.observe, delayedCall &amp; ShadowRoot selector</a></li>
+          <li><a class="nav-link" href="#rich-interpolate-viewport">38. Rich interpolate() &amp; ST Viewport / saveStyles</a></li>
         </ul>
       </div>
 
@@ -141,9 +142,9 @@
           <span class="hero-badge secondary">17/17 Complete/Beyond &middot; 0.0013 ms @ 100 / 0.37% @ 240 Hz</span>
           <span class="hero-badge">0 npm &middot; 0 CDN &middot; 8 TLA+ Specs (37.2M+ States) &middot; 8/8 Verified</span>
         </div>
-        <h1>GSAP-C v3.7.0 Documentation</h1>
+        <h1>GSAP-C v3.8.0 Documentation</h1>
         <p class="hero-lead">
-          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and O(active) <strong>Native GPUI Host Adapter</strong> — delivering <strong>17/17 Complete/Beyond GSAP parity</strong>, <strong>37 live interactive WASM demos</strong>, zero-alloc native smooth timeline scrubbing, keyframes, labels &amp; analytical springs (<code>0.0156 ms</code> P95 @ 1k = <code>0.37%</code> @ 240 Hz), and <strong>8 TLA+ formal proofs (37.2M+ states)</strong> with zero npm dependencies.
+          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and O(active) <strong>Native GPUI Host Adapter</strong> — delivering <strong>17/17 Complete/Beyond GSAP parity</strong>, <strong>38 live interactive WASM demos</strong>, zero-alloc native nested timelines, repeat/yoyo, smooth scrubbing, keyframes, labels &amp; analytical springs (<code>0.0156 ms</code> P95 @ 1k = <code>0.37%</code> @ 240 Hz), and <strong>8 TLA+ formal proofs (37.2M+ states)</strong> with zero npm dependencies.
         </p>
         <div class="hero-cta">
           <a href="#spring-physics" class="btn btn-primary">Try Analytical C/WASM Springs</a>
@@ -177,7 +178,7 @@
       <section id="installation" class="doc-section">
         <h2>Installation &amp; Zero-Await Synchronous Import</h2>
         <p>
-          GSAP-C v3.7.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~36 KB gzipped / <code>dist/gsap.wasm</code> ~34 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
+          GSAP-C v3.8.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~36 KB gzipped / <code>dist/gsap.wasm</code> ~34 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
         </p>
 
         <div class="code-block">
@@ -1928,6 +1929,70 @@ gsap.to(qShadow(".shadow-dot"), { y: -8, stagger: 0.05, yoyo: true, repeat: 1 })
         </div>
       </section>
 
+      <!-- 38. RICH INTERPOLATE & SCROLLTRIGGER VIEWPORT / SAVESTYLES (v3.8) -->
+      <section id="rich-interpolate-viewport" class="doc-section">
+        <h2>38. Rich <code>utils.interpolate()</code> &amp; <code>ScrollTrigger</code> Viewport / <code>saveStyles()</code> (v3.8)</h2>
+        <p>
+          Interpolate complex multi-number CSS strings, embedded HSL/RGBA colors, objects, and precompiled multi-stop arrays in O(1) via <code>gsap.utils.interpolate()</code>, query live element visibility and relative viewport coordinates with <code>ScrollTrigger.isInViewport()</code> &amp; <code>ScrollTrigger.positionInViewport()</code>, and snapshot/restore baseline inline styles via <code>ScrollTrigger.saveStyles()</code> &amp; <code>revertSavedStyles()</code>. Native C11/C23 GPUI hosts also gain nested timeline composition (<code>gsap_host_tl_add_tl</code>), runtime repeat/yoyo mutation (<code>gsap_host_tl_set_repeat</code>), and 1-indexed iteration tracking (<code>gsap_host_tl_get_iteration</code>) with zero steady-state allocations.
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Multi-Stop Complex CSS <code>interpolate()</code> &amp; Live Viewport Telemetry</h3>
+            <span id="d38-stat" class="demo-stat">Scrub progress or sweep multi-stop CSS &amp; test saveStyles()</span>
+          </div>
+          <div class="demo-controls">
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:600">
+              Progress
+              <input id="d38-scrub" type="range" min="0" max="1" step="0.01" value="0.35" style="width:140px">
+            </label>
+            <button id="d38-sweep" class="btn btn-sm btn-primary" type="button">Auto-Sweep (0 &rarr; 1)</button>
+            <button id="d38-measure" class="btn btn-sm" type="button">Query Viewport</button>
+            <button id="d38-mutate" class="btn btn-sm" type="button">Mutate Style</button>
+            <button id="d38-revert" class="btn btn-sm" type="button">revertSavedStyles()</button>
+          </div>
+          <div class="demo-stage" style="display:flex;flex-direction:column;gap:14px;padding:18px">
+            <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+              <div id="d38-card" style="flex:1;min-width:220px;padding:18px 20px;border-radius:10px;color:#fff;font-weight:700;font-size:14px;text-align:center;background:#0e7c47;transition:none">
+                Multi-Stop Gradient + Shadow + Transform
+              </div>
+              <div style="flex:1;min-width:210px;display:flex;flex-direction:column;gap:8px">
+                <div style="font-size:11px;font-weight:600;color:var(--text-muted)">ScrollTrigger Viewport Telemetry</div>
+                <div id="d38-vp-pill" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);font-family:var(--font-mono);font-size:12px">
+                  isInViewport(0.5)=true · pos=0.50
+                </div>
+                <div id="d38-style-badge" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);font-size:12px;color:var(--text)">
+                  saveStyles() baseline captured
+                </div>
+              </div>
+            </div>
+            <div id="d38-readout" class="mono" style="font-size:12px;color:var(--text-muted)">Ready</div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>rich-interpolate-viewport.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>import gsap, { ScrollTrigger } from "./js/sync.js";
+
+// 1. Precompiled multi-stop HSL/Hex color + complex embedded-color CSS strings
+const palette = gsap.utils.interpolate(["hsl(151, 80%, 27%)", "#0891b2", "#f59e0b", "#e11d48"]);
+const shadow  = gsap.utils.interpolate("0px 4px 12px rgba(14,124,71,0.22)", "0px 20px 38px rgba(225,29,72,0.55)");
+const xform   = gsap.utils.interpolate("rotate(-8deg) scale(0.94)", "rotate(8deg) scale(1.08)");
+
+// 2. ScrollTrigger viewport visibility &amp; relative coordinate helpers
+const visible = ScrollTrigger.isInViewport(".card", 0.5);
+const centerY = ScrollTrigger.positionInViewport(".card", "center"); // 0=top, 0.5=mid, 1=bottom
+
+// 3. Baseline inline style snapshot &amp; clean restoration
+ScrollTrigger.saveStyles(".card");
+// ...responsive mutations...
+ScrollTrigger.revertSavedStyles(".card");</code></pre>
+        </div>
+      </section>
+
       <!-- BENCHMARKS -->
       <section id="benchmarks" class="doc-section">
         <h2>Live Benchmarks &amp; Numerical Parity (23/23 Wins vs GSAP 3.15.1)</h2>
@@ -2028,7 +2093,7 @@ gsap.to(qShadow(".shadow-dot"), { y: -8, stagger: 0.05, yoyo: true, repeat: 1 })
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v3.7</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
+              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v3.8</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
             </thead>
             <tbody>
               <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, uniform)</td><td class="num">626.55 ms</td><td class="num">6.32 ms (SIMD)</td><td class="num speed-good">93.9&times;</td><td class="num">2.12&times; vs JS-TA loop (<code>.fill()</code> 5.06 ms); 2.39e-7</td></tr>
@@ -2069,8 +2134,8 @@ gsap.to(qShadow(".shadow-dot"), { y: -8, stagger: 0.05, yoyo: true, repeat: 1 })
               <tr><td>[3/8] Host Smooth Scrub &amp; Labels FSM</td><td class="mono">TLA+ / TLC2 (GsapHostScrub.tla)</td><td>12,014,810 states (264,626 distinct), depth 13, 8 non-tautological invariants, <strong>0 errors</strong></td></tr>
               <tr><td>[4/8] Mathematical Kernel</td><td class="mono">AnTT (Lib.antt)</td><td><strong>51 declarations admitted</strong>, 0 rejected, 0 holes</td></tr>
               <tr><td>[5/8] C11/C23 &amp; JS Contracts</td><td class="mono">AnTT Polyglot</td><td><strong>91 proved</strong> (34 contracts + 57 guards), 0 refused, 0 skipped, <code>gcc</code> 10/10 + <code>node --check</code> 10/10 PASS</td></tr>
-              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>256 / 256</strong> core + <strong>918 / 918</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
-              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>36</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
+              <tr><td>[6/8] C11, C23 &amp; Sanitizers</td><td class="mono">GCC C11 + Clang C23 + ASan/UBSan</td><td><strong>256 / 256</strong> core + <strong>1,006 / 1,006</strong> GPUI host tests PASS (0 warnings, 0 UB)</td></tr>
+              <tr><td>[7/8] Parity, Audit &amp; Types</td><td class="mono">Oracle + WASM + Audit + Full Parity + .d.ts</td><td><strong>4</strong> oracle + <strong>698</strong> WASM + <strong>17</strong> capabilities + <strong>15</strong> audit + <strong>38</strong> full parity + <strong>19</strong> subpath types PASS</td></tr>
               <tr><td>[8/8] Zero-Node Supply Chain</td><td class="mono">scripts/check-supply-chain.sh</td><td><strong>6 / 6 PASS</strong> (0 npm deps, 0 CDN, 0 <code>innerHTML</code>, strict CSP, <code>inspector.js</code> excluded)</td></tr>
             </tbody>
           </table>
@@ -2079,20 +2144,20 @@ gsap.to(qShadow(".shadow-dot"), { y: -8, stagger: 0.05, yoyo: true, repeat: 1 })
 
       <!-- PRODUCTION TRADE-OFFS -->
       <section id="production-guide" class="doc-section">
-        <h2>GSAP-C v3.7 vs Official GSAP — Beyond Parity</h2>
+        <h2>GSAP-C v3.8 vs Official GSAP — Beyond Parity</h2>
         <div class="two-col">
           <div class="info-panel">
-            <h3>Where GSAP-C v3.7 Beats &amp; Surpasses Official GSAP</h3>
+            <h3>Where GSAP-C v3.8 Beats &amp; Surpasses Official GSAP</h3>
             <ul>
               <li><strong>Every target count (1 to 50,000+):</strong> Clean <strong>23/23 sweep</strong> from <strong>N=1</strong> (<code>1.04&times;</code>) and <strong>N=10</strong> (<code>1.91&times;</code> total / <code>2.36&times;</code> tick) through <strong>10k drop-in JS</strong> (<code>5.74&times;</code>) and <strong>50k Bulk SoA</strong> (<code>93.9&times;</code> uniform / <code>54.0&times;</code> hetero).</li>
-              <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (awaitable <code>gsap.springTo()</code>, spring <code>quickTo()</code>, native GPUI <strong>velocity-preserving <code>gsap_host_spring_to()</code></strong> &amp; <code>GSAP_EASE_SPRING</code> auto-duration), custom WASM LUT compiler (<code>CustomEase.create()</code> + <code>gsap.registerEase(name, fn)</code>), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and O(active) <strong>Native C11/C23 GPUI Host</strong> with zero-alloc <strong>Smooth Timeline Scrubbing &amp; Label Enumeration (<code>gsap_host_tl_tween_from_to_label/is_scrubbing/get_scrub_progress/label_count/get_label_at</code>)</strong> + <strong>Host Keyframe Sequences (<code>gsap_host_animate_keyframes</code>)</strong> + <strong>Timelines &amp; Labels (<code>gsap_host_tl_*</code>)</strong> (<code>0.0013 ms</code> @ 100, <code>0.0156 ms</code> P95 @ 1k = <code>0.37% @ 240 Hz</code>, <code>0.320 ms</code> @ 10k dense, <code>0.85 ms</code> under ASan+UBSan).</li>
-              <li><strong>100% Complete / Beyond Compatibility Across All 17 Subsystems:</strong> 100% sync <code>gsap-c/sync</code> import, <code>ScrollTrigger.observe()</code> &amp; <code>normalizeScroll()</code>, ShadowRoot/multi-scope/null-ref safe <code>gsap.utils.selector()</code>, full-parity <code>gsap.delayedCall()</code> (<code>restart()</code>, <code>await</code>, <code>killTweensOf(fn)</code>), full <code>EasePack</code> (<code>SlowMo</code>, <code>SteppedEase</code>, <code>RoughEase</code>, <code>ExpoScaleEase</code>), strict O(N) 2D/auto-grid <code>gsap.utils.distribute()</code> &amp; native function staggers, <code>CustomEase.create()/getSVGData()</code>, selective <code>gsap.killTweensOf(targets, { x: true } | ["x"])</code>, per-instance isolated <code>gsap.registerEffect({ extendTimeline: true })</code>, <code>gsap.matchMediaRefresh()</code>, <code>tw.revert()</code> / <code>tl.revert()</code>, Promise-awaitable <code>.then()</code>, dynamic <code>eventCallback()</code>, full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code> (<code>isEnabled</code>), <code>ScrollTrigger.batch/getById/sort</code>, <code>ScrollSmoother</code> parallax, lockstep <code>globalTimeline</code>, and MIT <code>MotionPathHelper.editPath()</code>.</li>
+              <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (awaitable <code>gsap.springTo()</code>, spring <code>quickTo()</code>, native GPUI <strong>velocity-preserving <code>gsap_host_spring_to()</code></strong> &amp; <code>GSAP_EASE_SPRING</code> auto-duration), custom WASM LUT compiler (<code>CustomEase.create()</code> + <code>gsap.registerEase(name, fn)</code>), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and O(active) <strong>Native C11/C23 GPUI Host</strong> with zero-alloc <strong>Nested Timelines &amp; Repeat/Yoyo/Iteration (<code>gsap_host_tl_add_tl/set_repeat/get_iteration</code>)</strong> + <strong>Smooth Timeline Scrubbing &amp; Label Enumeration (<code>gsap_host_tl_tween_from_to_label/is_scrubbing/get_scrub_progress/label_count/get_label_at</code>)</strong> + <strong>Host Keyframe Sequences (<code>gsap_host_animate_keyframes</code>)</strong> + <strong>Timelines &amp; Labels (<code>gsap_host_tl_*</code>)</strong> (<code>0.0013 ms</code> @ 100, <code>0.0156 ms</code> P95 @ 1k = <code>0.37% @ 240 Hz</code>, <code>0.320 ms</code> @ 10k dense, <code>0.85 ms</code> under ASan+UBSan).</li>
+              <li><strong>100% Complete / Beyond Compatibility Across All 17 Subsystems:</strong> 100% sync <code>gsap-c/sync</code> import, O(n) zero-ReDoS rich <code>gsap.utils.interpolate()</code> (HSL/complex CSS/embedded colors/scientific notation/precompiled multi-stop), <code>ScrollTrigger.isInViewport()</code> / <code>positionInViewport()</code> / <code>saveStyles()</code> / <code>observe()</code> / <code>normalizeScroll()</code>, ShadowRoot/multi-scope/null-ref safe <code>gsap.utils.selector()</code>, full-parity <code>gsap.delayedCall()</code> (<code>restart()</code>, <code>await</code>, <code>killTweensOf(fn)</code>), full <code>EasePack</code> (<code>SlowMo</code>, <code>SteppedEase</code>, <code>RoughEase</code>, <code>ExpoScaleEase</code>), strict O(N) 2D/auto-grid <code>gsap.utils.distribute()</code> &amp; native function staggers, <code>CustomEase.create()/getSVGData()</code>, selective <code>gsap.killTweensOf(targets, { x: true } | ["x"])</code>, per-instance isolated <code>gsap.registerEffect({ extendTimeline: true })</code>, <code>gsap.matchMediaRefresh()</code>, <code>tw.revert()</code> / <code>tl.revert()</code>, Promise-awaitable <code>.then()</code>, dynamic <code>eventCallback()</code>, full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code> (<code>isEnabled</code>), <code>ScrollTrigger.batch/getById/sort</code>, <code>ScrollSmoother</code> parallax, lockstep <code>globalTimeline</code>, and MIT <code>MotionPathHelper.editPath()</code>.</li>
             </ul>
           </div>
           <div class="info-panel">
             <h3>Honest Engineering Trade-Offs</h3>
             <ul>
-              <li><strong>Cold bundle size (sync build):</strong> <code>gsap-c/sync</code> embeds both Scalar &amp; SIMD128 WASM binaries (~287 KB raw / ~92 KB gzipped) for zero-<code>await</code> init; use streaming <code>createFullGsap("./dist/gsap-simd.wasm")</code> when minimizing transfer bytes (~36 KB gzipped WASM).</li>
+              <li><strong>Cold bundle size (sync build):</strong> <code>gsap-c/sync</code> embeds both Scalar &amp; SIMD128 WASM binaries (~289 KB raw / ~92 KB gzipped) for zero-<code>await</code> init; use streaming <code>createFullGsap("./dist/gsap-simd.wasm")</code> when minimizing transfer bytes (~36 KB gzipped WASM).</li>
               <li><strong>WebAssembly requirement:</strong> Requires WebAssembly (supported by 99%+ of browsers since 2018 &amp; Node.js 16+; legacy IE11 is not targeted).</li>
               <li><strong>Zero npm / Zero CDN:</strong> Entire engine, WASM binaries, docs, and charts build cleanly with pure C11/C23 + Python 3 — zero third-party packages or supply-chain exposure.</li>
             </ul>
@@ -2112,7 +2177,7 @@ gsap.to(qShadow(".shadow-dot"), { y: -8, stagger: 0.05, yoyo: true, repeat: 1 })
       <section id="native-c11" class="doc-section">
         <h2>Native C11/C23 GPUI Host &amp; CLI Verification</h2>
         <p>
-          Embed GSAP-C natively into C11, C23, C++, or Rust UI engines via <code>include/gsap_host.h</code> with zero-alloc Smooth Timeline Scrubbing &amp; Label Enumeration (<code>gsap_host_tl_tween_to/to_label/from_to/from_to_label/cancel_scrub</code>, <code>is_scrubbing</code>, <code>get_scrub_progress</code>, <code>label_count</code>, <code>get_label_at</code>), Native Host Keyframe Sequences (<code>gsap_host_animate_keyframes</code>), Timelines &amp; Labels (<code>gsap_host_tl_*</code>), velocity-preserving <code>gsap_host_spring_to</code>, staggered <code>animate_batch</code>, <code>seek_anim</code>, <code>reverse_anim</code>, and per-animation controls, CMake (<code>find_package(gsap_c 2.0 REQUIRED)</code>), or <code>pkg-config</code> (<code>gsap-c.pc</code>).
+          Embed GSAP-C natively into C11, C23, C++, or Rust UI engines via <code>include/gsap_host.h</code> with zero-alloc Nested Timelines &amp; Repeat/Yoyo/Iteration (<code>gsap_host_tl_add_tl</code>, <code>gsap_host_tl_set_repeat</code>, <code>gsap_host_tl_get_iteration</code>), Smooth Timeline Scrubbing &amp; Label Enumeration (<code>gsap_host_tl_tween_to/to_label/from_to/from_to_label/cancel_scrub</code>, <code>is_scrubbing</code>, <code>get_scrub_progress</code>, <code>label_count</code>, <code>get_label_at</code>), Native Host Keyframe Sequences (<code>gsap_host_animate_keyframes</code>), Timelines &amp; Labels (<code>gsap_host_tl_*</code>), velocity-preserving <code>gsap_host_spring_to</code>, staggered <code>animate_batch</code>, <code>seek_anim</code>, <code>reverse_anim</code>, and per-animation controls, CMake (<code>find_package(gsap_c 2.0 REQUIRED)</code>), or <code>pkg-config</code> (<code>gsap-c.pc</code>).
         </p>
         <div class="code-block">
           <div class="code-head">
@@ -2132,7 +2197,7 @@ python3 bench/browser_bench.py</code></pre>
       </section>
 
       <footer>
-        <span>GSAP-C v3.7.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
+        <span>GSAP-C v3.8.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
         <span>
           <a href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
           &middot;

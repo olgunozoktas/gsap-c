@@ -664,7 +664,12 @@ function attachFullPlugins(gsap) {
                     if (!active || !entries.includes(entry)) return;
                     const prevCtx = entry.ctx;
                     entry.ctx = null;
-                    if (prevCtx) prevCtx.revert();
+                    if (prevCtx) {
+                        prevCtx.revert();
+                        if (gsap.scrollTrigger && typeof gsap.scrollTrigger.revertSavedStyles === "function") {
+                            gsap.scrollTrigger.revertSavedStyles();
+                        }
+                    }
                     if (!active || !entries.includes(entry)) return;
                     if (isStr) {
                         const mql = typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -756,6 +761,9 @@ function attachFullPlugins(gsap) {
                         }
                     }
                     entry.mqls.length = 0;
+                }
+                if (snap.length > 0 && gsap.scrollTrigger && typeof gsap.scrollTrigger.revertSavedStyles === "function") {
+                    gsap.scrollTrigger.revertSavedStyles();
                 }
             },
             kill() {

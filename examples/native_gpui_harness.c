@@ -2001,6 +2001,203 @@ static void test_adversarial_contracts(void) {
         CHECK(gsap_host_tl_tween_from_to_label(vh, vtl, "intro", "finale", &sd) == GSAP_STATUS_STALE_HANDLE, "V: stale tween_from_to_label");
         gsap_host_destroy(vh);
     }
+
+    /* W. Nested Host Timelines, Runtime Repeat/Yoyo Mutation & 1-Indexed Iteration (v3.8.0) */
+    {
+        alloc_tracker_t trw = {0};
+        gsap_host_config_t wcfg = gsap_host_default_config();
+        wcfg.max_bindings = 8;
+        wcfg.max_anims = 32;
+        wcfg.max_timelines = 8;
+        wcfg.alloc_fn = tracked_alloc;
+        wcfg.free_fn  = tracked_free;
+        wcfg.alloc_ctx = &trw;
+        gsap_host_t *wh = NULL;
+        CHECK(gsap_host_create(&wcfg, &wh) == GSAP_STATUS_OK, "W: host_create");
+        uint64_t allocs_w0 = trw.alloc_calls;
+
+        gsap_binding_t wb1 = 0, wb2 = 0;
+        CHECK(gsap_host_bind(wh, (gsap_view_ref_t){101, 1, 0}, NULL, &wb1) == GSAP_STATUS_OK, "W: bind wb1");
+        CHECK(gsap_host_bind(wh, (gsap_view_ref_t){102, 1, 0}, NULL, &wb2) == GSAP_STATUS_OK, "W: bind wb2");
+
+        gsap_host_tl_desc_t tld = gsap_host_tl_default_desc();
+        tld.paused = 1u;
+        gsap_host_tl_desc_t child_tld = gsap_host_tl_default_desc();
+        child_tld.paused = 0u;
+        gsap_host_tl_t parent = 0, child1 = 0, child2 = 0;
+        CHECK(gsap_host_tl_create(wh, &tld, &parent) == GSAP_STATUS_OK, "W: create parent tl");
+        CHECK(gsap_host_tl_create(wh, &child_tld, &child1) == GSAP_STATUS_OK, "W: create child1 tl");
+        CHECK(gsap_host_tl_create(wh, &child_tld, &child2) == GSAP_STATUS_OK, "W: create child2 tl");
+
+        gsap_anim_desc_t ad;
+        memset(&ad, 0, sizeof(ad));
+        ad.struct_size = (uint32_t)sizeof(ad);
+        ad.prop_count = 1;
+        ad.prop_ids[0] = GSAP_PROP_X;
+        ad.has_from = 1;
+        ad.from_vals[0] = 0.0;
+        ad.to_vals[0] = 100.0;
+        ad.duration_ns = 100ULL * NS_PER_MS;
+        ad.ease_id = GSAP_EASE_NONE;
+        CHECK(gsap_host_tl_add(wh, child1, wb1, &ad, 0ULL, NULL) == GSAP_STATUS_OK, "W: add tween to child1");
+
+        ad.to_vals[0] = 200.0;
+        CHECK(gsap_host_tl_add(wh, child2, wb2, &ad, 0ULL, NULL) == GSAP_STATUS_OK, "W: add tween to child2");
+
+        /* Invalid arg checks on set_repeat and add_tl */
+        CHECK(gsap_host_tl_set_repeat(wh, child1, -2, 0u, 0ULL) == GSAP_STATUS_INVALID_ARG, "W: repeat < -1 rejected");
+        CHECK(gsap_host_tl_set_repeat(wh, child1, 1, 0u, UINT64_MAX) == GSAP_STATUS_INVALID_ARG, "W: repeat_delay overflow rejected");
+        CHECK(gsap_host_tl_add_tl(wh, parent, parent, 0ULL) == GSAP_STATUS_INVALID_ARG, "W: self-nesting rejected");
+        CHECK(gsap_host_tl_add_tl(wh, parent, child1, UINT64_MAX) == GSAP_STATUS_INVALID_ARG, "W: at_ns overflow rejected");
+
+        /* Nest child1 at 0ms and child2 at 150ms into parent (parent has NO direct tweens!) */
+        CHECK(gsap_host_tl_add_tl(wh, parent, child1, 0ULL) == GSAP_STATUS_OK, "W: nest child1 at 0ms");
+        CHECK(gsap_host_tl_add_tl(wh, parent, child2, 150ULL * NS_PER_MS) == GSAP_STATUS_OK, "W: nest child2 at 150ms");
+        /* Cycle rejection: parent cannot be nested into child1 */
+        CHECK(gsap_host_tl_add_tl(wh, child1, parent, 0ULL) == GSAP_STATUS_INVALID_ARG, "W: cycle nesting rejected");
+
+        uint64_t pdur = 0u;
+        CHECK(gsap_host_tl_get_duration(wh, parent, &pdur) == GSAP_STATUS_OK, "W: get parent duration");
+        CHECK(pdur == 250ULL * NS_PER_MS, "W: parent duration == 250ms (150+100)");
+
+        /* Move child2 earlier to 50ms -> parent duration must SHRINK to 150ms */
+        CHECK(gsap_host_tl_add_tl(wh, parent, child2, 50ULL * NS_PER_MS) == GSAP_STATUS_OK, "W: reparent child2 to 50ms");
+        CHECK(gsap_host_tl_get_duration(wh, parent, &pdur) == GSAP_STATUS_OK, "W: get shrunk duration");
+        CHECK(pdur == 150ULL * NS_PER_MS, "W: parent duration shrunk to 150ms");
+
+        /* Set repeat=1, yoyo=1 on parent; verify single active timeline (no child double-count!) */
+        CHECK(gsap_host_tl_set_repeat(wh, parent, 1, 1u, 0ULL) == GSAP_STATUS_OK, "W: set_repeat(1, yoyo=1)");
+        CHECK(gsap_host_tl_get_iteration(wh, parent) == 1u, "W: iteration == 1 before play");
+        CHECK(gsap_host_tl_play(wh, parent) == GSAP_STATUS_OK, "W: play nested-only parent");
+        CHECK(gsap_host_next_wake(wh).kind == GSAP_WAKE_IMMEDIATE, "W: nested-only parent wakes IMMEDIATE");
+        gsap_host_stats_t wst = {0};
+        gsap_host_get_stats(wh, &wst);
+        CHECK(wst.active_anims == 1u, "W: stats active_anims == 1 (children not double-counted)");
+
+        /* Advance through iteration 1 (150ms) and into yoyo iteration 2 (75ms more -> t=225ms, local=75ms) */
+        uint64_t wt = 0ULL;
+        wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+        wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+        double wx1 = -1.0, wx2 = -1.0;
+        gsap_host_get_prop(wh, wb1, GSAP_PROP_X, &wx1);
+        gsap_host_get_prop(wh, wb2, GSAP_PROP_X, &wx2);
+        CHECK_NEAR(wx1, 100.0, 1.0, "W: at 100ms child1 completed (x1=100)");
+        CHECK_NEAR(wx2, 100.0, 1.0, "W: at 100ms child2 halfway (x2=100)");
+
+        wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt); /* 150ms -> boundary */
+        wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt); /* 200ms -> yoyo reverse at local 100ms */
+        CHECK(gsap_host_tl_get_iteration(wh, parent) == 2u, "W: iteration == 2 during yoyo repeat");
+        gsap_host_get_prop(wh, wb2, GSAP_PROP_X, &wx2);
+        CHECK_NEAR(wx2, 100.0, 2.0, "W: yoyo reversed child2 back to ~100");
+
+        /* Finish yoyo iteration 2 (100ms more -> total 300ms) */
+        wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+        wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+        gsap_host_get_prop(wh, wb1, GSAP_PROP_X, &wx1);
+        gsap_host_get_prop(wh, wb2, GSAP_PROP_X, &wx2);
+        CHECK_NEAR(wx1, 0.0, 1.0, "W: yoyo completed back to x1=0");
+        CHECK_NEAR(wx2, 0.0, 1.0, "W: yoyo completed back to x2=0");
+        CHECK(gsap_host_next_wake(wh).kind == GSAP_WAKE_IDLE, "W: wake IDLE after nested yoyo completes");
+
+        /* Destroy child2 alone -> parent duration shrinks back to 100ms */
+        CHECK(gsap_host_tl_destroy(wh, child2) == GSAP_STATUS_OK, "W: destroy child2");
+        CHECK(gsap_host_tl_get_duration(wh, parent, &pdur) == GSAP_STATUS_OK, "W: duration after child2 destroy");
+        CHECK(pdur == 100ULL * NS_PER_MS, "W: parent duration shrank to 100ms after child2 destroy");
+
+        /* Destroy parent -> recursively cleans child1 handle & timeline slot! */
+        CHECK(gsap_host_tl_destroy(wh, parent) == GSAP_STATUS_OK, "W: destroy parent recursively");
+        CHECK(gsap_host_tl_get_iteration(wh, parent) == 0u, "W: stale parent iteration == 0");
+        CHECK(gsap_host_tl_get_iteration(wh, child1) == 0u, "W: recursively cleaned child1 iteration == 0");
+        CHECK(gsap_host_tl_set_repeat(wh, child1, 2, 0u, 0ULL) == GSAP_STATUS_STALE_HANDLE, "W: stale child1 rejected");
+
+        /* Verify timeline slots are reusable without leak (create 7 timelines == max_timelines - 1) */
+        gsap_host_tl_t reuse[7];
+        for (int r = 0; r < 7; r++) {
+            CHECK(gsap_host_tl_create(wh, &tld, &reuse[r]) == GSAP_STATUS_OK, "W: slot reuse after recursive destroy");
+        }
+        for (int r = 0; r < 7; r++) {
+            CHECK(gsap_host_tl_destroy(wh, reuse[r]) == GSAP_STATUS_OK, "W: destroy reused tl");
+        }
+
+        /* Audit #13 C-1..C-5 regression tests */
+        {
+            /* C-1: restart/seek/reverse on nested child must NOT clobber its parent-relative start_time */
+            gsap_host_tl_t p13 = 0, c13a = 0, c13b = 0;
+            CHECK(gsap_host_tl_create(wh, &tld, &p13) == GSAP_STATUS_OK, "C-1: create p13");
+            CHECK(gsap_host_tl_create(wh, &child_tld, &c13a) == GSAP_STATUS_OK, "C-1: create c13a");
+            CHECK(gsap_host_tl_create(wh, &child_tld, &c13b) == GSAP_STATUS_OK, "C-1: create c13b");
+
+            ad.from_vals[0] = 0.0; ad.to_vals[0] = 100.0; ad.duration_ns = 100ULL * NS_PER_MS;
+            CHECK(gsap_host_tl_add(wh, c13a, wb1, &ad, 0ULL, NULL) == GSAP_STATUS_OK, "C-3: add wb1 0->100 to c13a");
+            ad.from_vals[0] = 100.0; ad.to_vals[0] = 200.0;
+            CHECK(gsap_host_tl_add(wh, c13b, wb1, &ad, 0ULL, NULL) == GSAP_STATUS_OK, "C-3: add wb1 100->200 to c13b");
+            CHECK(gsap_host_tl_add_tl(wh, p13, c13a, 0ULL) == GSAP_STATUS_OK, "C-3: nest c13a at 0ms");
+            CHECK(gsap_host_tl_add_tl(wh, p13, c13b, 100ULL * NS_PER_MS) == GSAP_STATUS_OK, "C-3: nest c13b at 100ms");
+
+            /* Advance host clock well past 100ms, then restart/seek nested child c13b -> parent dur stays 200ms */
+            wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+            CHECK(gsap_host_tl_restart(wh, c13b) == GSAP_STATUS_OK, "C-1: restart nested child");
+            CHECK(gsap_host_tl_seek(wh, c13b, 0ULL) == GSAP_STATUS_OK, "C-1: seek nested child");
+            CHECK(gsap_host_tl_get_duration(wh, p13, &pdur) == GSAP_STATUS_OK && pdur == 200ULL * NS_PER_MS, "C-1: parent dur preserved");
+
+            /* C-3: Sequential same-binding nested children with repeat=1 must NOT clobber iteration 2 at 50ms! */
+            CHECK(gsap_host_tl_set_repeat(wh, p13, 1, 0u, 0ULL) == GSAP_STATUS_OK, "C-3: p13 repeat=1");
+            CHECK(gsap_host_tl_play(wh, p13) == GSAP_STATUS_OK, "C-3: play p13");
+            for (int k = 0; k < 4; k++) { wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt); } /* 200ms = iter 1 end */
+            wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt); /* 250ms = iter 2 at 50ms */
+            double cx = -1.0;
+            gsap_host_get_prop(wh, wb1, GSAP_PROP_X, &cx);
+            CHECK_NEAR(cx, 50.0, 1.5, "C-3: iter 2 at 50ms wb1.x == 50 (c13b did NOT clobber to 100)");
+
+            /* C-3: restart() + 50ms also stays un-clobbered */
+            CHECK(gsap_host_tl_restart(wh, p13) == GSAP_STATUS_OK, "C-3: restart p13");
+            wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+            gsap_host_get_prop(wh, wb1, GSAP_PROP_X, &cx);
+            CHECK_NEAR(cx, 50.0, 1.5, "C-3: restart + 50ms wb1.x == 50 (c13b cleanly rewound)");
+
+            /* C-4: nested child repeat=2 reports iteration == 3 on completion */
+            CHECK(gsap_host_tl_set_repeat(wh, c13a, 2, 0u, 0ULL) == GSAP_STATUS_OK, "C-4: c13a repeat=2");
+            CHECK(gsap_host_tl_seek(wh, p13, 300ULL * NS_PER_MS) == GSAP_STATUS_OK, "C-4: seek p13 to 300ms");
+            CHECK(gsap_host_tl_get_iteration(wh, c13a) == 3u, "C-4: completed nested child reports iteration == 3");
+            CHECK(gsap_host_tl_destroy(wh, p13) == GSAP_STATUS_OK, "C-1/3/4: destroy p13");
+
+            /* C-2: reverse from completed end by 1ns must reverse, NOT snap back to COMPLETE! */
+            gsap_host_tl_t r13 = 0;
+            gsap_host_tl_desc_t rtld = gsap_host_tl_default_desc();
+            rtld.cb_flags = GSAP_CB_COMPLETE;
+            rtld.paused = 1u;
+            CHECK(gsap_host_tl_create(wh, &rtld, &r13) == GSAP_STATUS_OK, "C-2: create r13");
+            ad.from_vals[0] = 0.0; ad.to_vals[0] = 100.0; ad.duration_ns = 100ULL * NS_PER_MS;
+            CHECK(gsap_host_tl_add(wh, r13, wb1, &ad, 0ULL, NULL) == GSAP_STATUS_OK, "C-2: add tween to r13");
+            CHECK(gsap_host_tl_play(wh, r13) == GSAP_STATUS_OK, "C-2: play r13");
+            wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+            wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+            (void)gsap_host_drain_events(wh, NULL, NULL); /* drain initial COMPLETE */
+            CHECK(gsap_host_tl_reverse(wh, r13) == GSAP_STATUS_OK, "C-2: reverse r13 from end");
+            wt += 1ULL; gsap_host_advance(wh, wt); /* 1ns reverse step */
+            CHECK(gsap_host_next_wake(wh).kind == GSAP_WAKE_IMMEDIATE, "C-2: 1ns reverse stays ACTIVE (not snapped to COMPLETE)");
+            CHECK(gsap_host_drain_events(wh, NULL, NULL) == 0u, "C-2: no spurious forward COMPLETE on 1ns reverse");
+
+            /* C-5: completed repeat=0 -> set_repeat(1) + play() reactivates cleanly */
+            CHECK(gsap_host_tl_seek(wh, r13, 100ULL * NS_PER_MS) == GSAP_STATUS_OK, "C-5: seek r13 to end");
+            CHECK(gsap_host_tl_play(wh, r13) == GSAP_STATUS_OK, "C-5: complete r13");
+            wt += 10ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+            (void)gsap_host_drain_events(wh, NULL, NULL);
+            CHECK(gsap_host_tl_set_repeat(wh, r13, 1, 1u, 0ULL) == GSAP_STATUS_OK, "C-5: set_repeat(1, yoyo=1) after complete");
+            CHECK(gsap_host_tl_play(wh, r13) == GSAP_STATUS_OK, "C-5: play() reactivates for iter 2");
+            CHECK(gsap_host_next_wake(wh).kind == GSAP_WAKE_IMMEDIATE, "C-5: wake IMMEDIATE for iter 2");
+            wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+            wt += 50ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+            CHECK(gsap_host_drain_events(wh, NULL, NULL) == 1u, "C-5: yoyo iter 2 emitted 1 COMPLETE");
+            CHECK(gsap_host_tl_play(wh, r13) == GSAP_STATUS_OK, "C-5: play() at completed odd-yoyo end is no-op");
+            wt += 10ULL * NS_PER_MS; gsap_host_advance(wh, wt);
+            CHECK(gsap_host_drain_events(wh, NULL, NULL) == 0u, "C-5: no duplicate COMPLETE on odd-yoyo play()");
+            CHECK(gsap_host_tl_destroy(wh, r13) == GSAP_STATUS_OK, "C-2/5: destroy r13");
+        }
+
+        CHECK(trw.alloc_calls == allocs_w0, "W: 0 steady-state heap allocations for nested tls & repeat");
+        gsap_host_destroy(wh);
+    }
 }
 
 /* ============================================================================

@@ -46,10 +46,33 @@ function parseAnchor(token, size) {
 
 function resolveEl(target) {
     if (!target) return null;
-    if (typeof target === "string" && typeof document !== "undefined") {
-        return document.querySelector(target);
+    if (typeof target === "string") {
+        if (typeof document === "undefined") return null;
+        try { return document.querySelector(target); } catch { return null; }
+    }
+    if (Array.isArray(target) || (typeof target === "object" && typeof target.length === "number" && !target.nodeType && target !== (typeof window !== "undefined" ? window : null))) {
+        return resolveEl(target[0]);
     }
     return typeof target === "object" ? target : null;
+}
+
+function collectTargetList(targets) {
+    if (!targets) return [];
+    if (typeof targets === "string") {
+        if (typeof document === "undefined") return [];
+        try { return Array.from(document.querySelectorAll(targets)); } catch { return []; }
+    }
+    if (Array.isArray(targets)) {
+        const out = [];
+        for (let i = 0; i < targets.length; i++) out.push(...collectTargetList(targets[i]));
+        return out;
+    }
+    if (typeof targets === "object" && typeof targets.length === "number" && !targets.nodeType && targets !== (typeof window !== "undefined" ? window : null)) {
+        const out = [];
+        for (let i = 0; i < targets.length; i++) out.push(...collectTargetList(targets[i]));
+        return out;
+    }
+    return [targets];
 }
 
 function computeBoundDetails(spec, triggerOrigin, triggerSize, viewportSize, fallbackStart) {
@@ -739,7 +762,10 @@ export class ScrollTriggerManager {
             (b.refreshPriority - a.refreshPriority) || (a.order - b.order)
         );
 
-        // 1. Temporarily clear active pin transforms/positions & spacer paddings so layout measures cleanly
+        // 1. Temporarily clear active pin transforms/positions, spacer paddings & savedStyles so layout measures cleanly
+        if (this._savedStyles && this._savedStyles.size > 0) {
+            this.revertSavedStyles();
+        }
         for (const entry of ordered) {
             if (entry.pinEl && entry.savedPinStyles) {
                 restorePinStyles(entry.pinEl, entry.savedPinStyles);
@@ -1216,6 +1242,136 @@ export class ScrollTriggerManager {
         return controller;
     }
 
+    /**
+     * GSAP ScrollTrigger.isInViewport(element, proportion = 0, horizontal = false)
+     * Returns true if the element is within BOTH viewport axes and at least `proportion` (0..1)
+     * along the primary axis (clamped to viewport size) is visible.
+     */
+    isInViewport(element, proportion = 0, horizontal = false) {
+        const el = resolveEl(element);
+        if (!el || typeof el.getBoundingClientRect !== "function") return false;
+        const winW = (typeof window !== "undefined" && window.innerWidth) || (typeof document !== "undefined" && document.documentElement && document.documentElement.clientWidth) || 0;
+        const winH = (typeof window !== "undefined" && window.innerHeight) || (typeof document !== "undefined" && document.documentElement && document.documentElement.clientHeight) || 0;
+        const size = horizontal ? winW : winH;
+        const perpSize = horizontal ? winH : winW;
+        if (size <= 0) return false;
+        const rect = el.getBoundingClientRect();
+        const start = horizontal ? rect.left : rect.top;
+        const end = horizontal ? rect.right : rect.bottom;
+        if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+        if (perpSize > 0) {
+            const pStart = horizontal ? rect.top : rect.left;
+            const pEnd = horizontal ? rect.bottom : rect.right;
+            if (Number.isFinite(pStart) && Number.isFinite(pEnd)) {
+                const pSize = Math.max(0, pEnd - pStart);
+                if (pSize > 0 ? (pEnd <= 0 || pStart >= perpSize) : (pStart < 0 || pStart > perpSize)) {
+                    return false;
+                }
+            }
+        }
+        const elSize = Math.max(0, end - start);
+        const prop = Number.isFinite(+proportion) ? Math.max(0, Math.min(1, +proportion)) : 0;
+        if (elSize <= 0) {
+            return start >= 0 && start <= size;
+        }
+        if (prop <= 0) {
+            return end > 0 && start < size;
+        }
+        const visible = Math.min(end, size) - Math.max(start, 0);
+        const required = Math.min(elSize, size) * prop;
+        return visible > 0 && visible >= required - 1e-6;
+    }
+
+    /**
+     * GSAP ScrollTrigger.positionInViewport(element, referencePoint = "center", horizontal = false)
+     * Returns where `referencePoint` of `element` sits inside the viewport (0 = top/left, 0.5 = center, 1 = bottom/right).
+     */
+    positionInViewport(element, referencePoint = "center", horizontal = false) {
+        const el = resolveEl(element);
+        if (!el || typeof el.getBoundingClientRect !== "function") return NaN;
+        const size = horizontal
+            ? ((typeof window !== "undefined" && window.innerWidth) || (typeof document !== "undefined" && document.documentElement && document.documentElement.clientWidth) || 0)
+            : ((typeof window !== "undefined" && window.innerHeight) || (typeof document !== "undefined" && document.documentElement && document.documentElement.clientHeight) || 0);
+        if (size <= 0) return NaN;
+        const rect = el.getBoundingClientRect();
+        const start = horizontal ? rect.left : rect.top;
+        const end = horizontal ? rect.right : rect.bottom;
+        if (!Number.isFinite(start) || !Number.isFinite(end)) return NaN;
+        const elSize = end - start;
+        let frac = 0.5;
+        if (typeof referencePoint === "number") {
+            frac = Number.isFinite(referencePoint) ? referencePoint : 0.5;
+        } else if (typeof referencePoint === "string") {
+            const r = referencePoint.trim().toLowerCase();
+            if (r === "top" || r === "left") frac = 0;
+            else if (r === "bottom" || r === "right") frac = 1;
+            else if (r === "center" || r === "") frac = 0.5;
+            else if (r.endsWith("%")) {
+                const pct = parseFloat(r);
+                frac = Number.isFinite(pct) ? pct / 100 : 0.5;
+            } else {
+                const n = parseFloat(r);
+                frac = Number.isFinite(n) ? n : 0.5;
+            }
+        }
+        return (start + elSize * frac) / size;
+    }
+
+    /**
+     * GSAP ScrollTrigger.saveStyles(targets)
+     * Records baseline inline styles for elements before ScrollTrigger/matchMedia modifies them.
+     */
+    saveStyles(targets) {
+        if (!this._savedStyles) this._savedStyles = new Map();
+        const els = collectTargetList(targets);
+        for (let i = 0; i < els.length; i++) {
+            const el = els[i];
+            if (!el || typeof el !== "object" || !el.style || this._savedStyles.has(el)) continue;
+            if (typeof el.style.cssText === "string") {
+                this._savedStyles.set(el, { hasCssText: true, cssText: el.style.cssText, styleSnap: null });
+            } else {
+                this._savedStyles.set(el, { hasCssText: false, cssText: "", styleSnap: { ...el.style } });
+            }
+        }
+        return this;
+    }
+
+    /**
+     * Restores inline styles previously captured by ScrollTrigger.saveStyles().
+     */
+    revertSavedStyles(targets, clear = false) {
+        if (!this._savedStyles || this._savedStyles.size === 0) return this;
+        const restoreOne = (el, rec) => {
+            if (!el || !el.style || !rec) return;
+            if (rec.hasCssText) {
+                el.style.cssText = rec.cssText;
+            } else if (rec.styleSnap) {
+                for (const k of Object.keys(el.style)) {
+                    if (!Object.hasOwn(rec.styleSnap, k)) delete el.style[k];
+                }
+                for (const k of Object.keys(rec.styleSnap)) {
+                    el.style[k] = rec.styleSnap[k];
+                }
+            }
+        };
+        if (targets === undefined) {
+            for (const [el, rec] of this._savedStyles.entries()) {
+                restoreOne(el, rec);
+            }
+            if (clear) this._savedStyles.clear();
+        } else {
+            const list = collectTargetList(targets);
+            for (let i = 0; i < list.length; i++) {
+                const el = list[i];
+                if (this._savedStyles.has(el)) {
+                    restoreOne(el, this._savedStyles.get(el));
+                    if (clear) this._savedStyles.delete(el);
+                }
+            }
+        }
+        return this;
+    }
+
     clearScrollMemory() {
         for (const entry of this._entries.values()) {
             entry.lastScrollPos = null;
@@ -1228,6 +1384,9 @@ export class ScrollTriggerManager {
     }
 
     killAll() {
+        if (this._savedStyles) {
+            this._savedStyles.clear();
+        }
         if (this._normalizer && typeof this._normalizer.kill === "function") {
             this._normalizer.kill();
             this._normalizer = null;

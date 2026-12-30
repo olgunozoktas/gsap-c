@@ -291,6 +291,20 @@ gsap_status_t gsap_host_tl_reverse(gsap_host_t *host, gsap_host_tl_t tl);
 gsap_status_t gsap_host_tl_restart(gsap_host_t *host, gsap_host_tl_t tl);
 gsap_status_t gsap_host_tl_seek(gsap_host_t *host, gsap_host_tl_t tl, uint64_t time_ns);
 gsap_status_t gsap_host_tl_set_timescale(gsap_host_t *host, gsap_host_tl_t tl, double time_scale);
+gsap_status_t gsap_host_tl_set_repeat(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    int32_t repeat,
+    uint32_t yoyo,
+    uint64_t repeat_delay_ns
+);
+uint32_t      gsap_host_tl_get_iteration(const gsap_host_t *host, gsap_host_tl_t tl);
+gsap_status_t gsap_host_tl_add_tl(
+    gsap_host_t *host,
+    gsap_host_tl_t parent_tl,
+    gsap_host_tl_t child_tl,
+    uint64_t at_ns
+);
 gsap_status_t gsap_host_tl_get_progress(const gsap_host_t *host, gsap_host_tl_t tl, double *out_progress);
 gsap_status_t gsap_host_tl_get_time(const gsap_host_t *host, gsap_host_tl_t tl, uint64_t *out_time_ns);
 gsap_status_t gsap_host_tl_get_duration(const gsap_host_t *host, gsap_host_tl_t tl, uint64_t *out_duration_ns);

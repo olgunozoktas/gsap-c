@@ -507,6 +507,10 @@ export interface GsapEngine {
             disable(): unknown;
             kill(): void;
         } | null;
+        isInViewport(element: unknown, proportion?: number, horizontal?: boolean): boolean;
+        positionInViewport(element: unknown, referencePoint?: "top" | "center" | "bottom" | "left" | "right" | number | string, horizontal?: boolean): number;
+        saveStyles(targets: unknown): this;
+        revertSavedStyles(targets?: unknown, clear?: boolean): this;
         clearScrollMemory(): void;
         getAll(): ScrollTriggerHandle[];
         killAll(): void;
@@ -516,7 +520,17 @@ export interface GsapEngine {
     };
     utils: {
         clamp(min: number, max: number, value?: number): number | ((v: number) => number);
-        interpolate(start: number, end: number, progress?: number): number | ((p: number) => number);
+        interpolate(start: number, end: number, progress: number): number;
+        interpolate(start: number, end: number): (p: number) => number;
+        interpolate(start: string | number, end: string | number, progress: number): string;
+        interpolate(start: string | number, end: string | number): (p: number) => string;
+        interpolate<T>(start: T[], end: T[], progress: number): T[];
+        interpolate<T>(start: T[], end: T[]): (p: number) => T[];
+        interpolate<T>(stops: T[], progress: number): T;
+        interpolate<T>(stops: T[]): (p: number) => T;
+        interpolate<T extends Record<string, unknown>>(start: T, end: T, progress: number): T;
+        interpolate<T extends Record<string, unknown>>(start: T, end: T): (p: number) => T;
+        interpolate(start: unknown, end?: unknown, progress?: number): unknown;
         mapRange(inMin: number, inMax: number, outMin: number, outMax: number, value?: number): number | ((v: number) => number);
         normalize(min: number, max: number, value?: number): number | ((v: number) => number);
         snap(inc: number | number[], value?: number): number | ((v: number) => number);

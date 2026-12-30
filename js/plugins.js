@@ -28,35 +28,118 @@ const COLOR_PRESETS = Object.assign(Object.create(null), {
     transparent: [0, 0, 0, 0],
 });
 
+const NUM_VAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const PCT_VAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)%$/;
+const HEX_COL_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/;
+
+function parseAlphaTok(tok) {
+    if (PCT_VAL_RE.test(tok)) {
+        const v = parseFloat(tok.slice(0, -1)) / 100;
+        return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : NaN;
+    }
+    if (NUM_VAL_RE.test(tok)) {
+        const v = +tok;
+        return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : NaN;
+    }
+    return NaN;
+}
+
+function parseFuncArgs(inner) {
+    const trimmed = inner.trim();
+    if (!trimmed) return null;
+    if (trimmed.includes(",")) {
+        if (trimmed.includes("/")) return null;
+        const parts = trimmed.split(",").map((p) => p.trim());
+        if (parts.length !== 3 && parts.length !== 4) return null;
+        if (parts.some((p) => !p || /\s/.test(p))) return null;
+        return parts;
+    }
+    const slashParts = trimmed.split("/");
+    if (slashParts.length > 2) return null;
+    const main = slashParts[0].trim().split(/\s+/).filter(Boolean);
+    if (main.length !== 3) return null;
+    if (slashParts.length === 2) {
+        const al = slashParts[1].trim();
+        if (!al || /\s/.test(al)) return null;
+        main.push(al);
+    }
+    return main;
+}
+
 function splitColorHelper(v, returnHSL = false) {
     if (Array.isArray(v)) return v.slice();
-    const s = String(v || "").trim().toLowerCase();
-    let r = 0, g = 0, b = 0, a;
+    if (typeof v !== "string") return null;
+    const s = v.trim().toLowerCase();
+    if (s.length === 0 || s.length > 96) return null;
+    let r = NaN, g = NaN, b = NaN, a;
     if (Object.hasOwn(COLOR_PRESETS, s)) {
         const c = COLOR_PRESETS[s];
         r = c[0]; g = c[1]; b = c[2]; a = c[3];
     } else if (s[0] === "#") {
+        if (!HEX_COL_RE.test(s)) return null;
         if (s.length === 4 || s.length === 5) {
             r = parseInt(s[1] + s[1], 16);
             g = parseInt(s[2] + s[2], 16);
             b = parseInt(s[3] + s[3], 16);
             if (s.length === 5) a = parseInt(s[4] + s[4], 16) / 255;
-        } else if (s.length >= 7) {
+        } else {
             r = parseInt(s.slice(1, 3), 16);
             g = parseInt(s.slice(3, 5), 16);
             b = parseInt(s.slice(5, 7), 16);
-            if (s.length >= 9) a = parseInt(s.slice(7, 9), 16) / 255;
+            if (s.length === 9) a = parseInt(s.slice(7, 9), 16) / 255;
         }
+    } else if ((s.startsWith("rgb(") || s.startsWith("rgba(")) && s.endsWith(")")) {
+        const open = s.indexOf("(");
+        const parts = parseFuncArgs(s.slice(open + 1, -1));
+        if (!parts) return null;
+        const parseCh = (tok) => {
+            if (PCT_VAL_RE.test(tok)) {
+                const v0 = (parseFloat(tok.slice(0, -1)) * 255) / 100;
+                return Number.isFinite(v0) ? Math.max(0, Math.min(255, Math.round(v0))) : NaN;
+            }
+            if (NUM_VAL_RE.test(tok)) {
+                const v0 = +tok;
+                return Number.isFinite(v0) ? Math.max(0, Math.min(255, v0)) : NaN;
+            }
+            return NaN;
+        };
+        r = parseCh(parts[0]);
+        g = parseCh(parts[1]);
+        b = parseCh(parts[2]);
+        if (parts.length === 4) {
+            a = parseAlphaTok(parts[3]);
+            if (!Number.isFinite(a)) return null;
+        }
+    } else if ((s.startsWith("hsl(") || s.startsWith("hsla(")) && s.endsWith(")")) {
+        const open = s.indexOf("(");
+        const parts = parseFuncArgs(s.slice(open + 1, -1));
+        if (!parts) return null;
+        const hTok = parts[0].endsWith("deg") ? parts[0].slice(0, -3) : parts[0];
+        if (!NUM_VAL_RE.test(hTok) || !PCT_VAL_RE.test(parts[1]) || !PCT_VAL_RE.test(parts[2])) return null;
+        const h = (((+hTok) % 360) + 360) % 360;
+        const sat = Math.max(0, Math.min(100, parseFloat(parts[1].slice(0, -1)))) / 100;
+        const lig = Math.max(0, Math.min(100, parseFloat(parts[2].slice(0, -1)))) / 100;
+        if (parts.length === 4) {
+            a = parseAlphaTok(parts[3]);
+            if (!Number.isFinite(a)) return null;
+        }
+        const c = (1 - Math.abs(2 * lig - 1)) * sat;
+        const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+        const m0 = lig - c * 0.5;
+        let r1 = 0, g1 = 0, b1 = 0;
+        if (h < 60) { r1 = c; g1 = x; }
+        else if (h < 120) { r1 = x; g1 = c; }
+        else if (h < 180) { g1 = c; b1 = x; }
+        else if (h < 240) { g1 = x; b1 = c; }
+        else if (h < 300) { r1 = x; b1 = c; }
+        else { r1 = c; b1 = x; }
+        r = Math.round((r1 + m0) * 255);
+        g = Math.round((g1 + m0) * 255);
+        b = Math.round((b1 + m0) * 255);
     } else {
-        const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(s);
-        if (m) {
-            r = +m[1]; g = +m[2]; b = +m[3];
-            if (m[4] !== undefined) a = +m[4];
-        } else {
-            return null;
-        }
+        return null;
     }
-    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || (a !== undefined && !Number.isFinite(a))) return null;
     if (returnHSL) {
         const rn = r / 255, gn = g / 255, bn = b / 255;
         const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
@@ -69,7 +152,9 @@ function splitColorHelper(v, returnHSL = false) {
             else if (max === gn) h = ((bn - rn) / d + 2) / 6;
             else h = ((rn - gn) / d + 4) / 6;
         }
-        return [Math.round(h * 360), Math.round(sat * 100), Math.round(l * 100)];
+        const hsl = [Math.round(h * 360), Math.round(sat * 100), Math.round(l * 100)];
+        if (a !== undefined) hsl.push(a);
+        return hsl;
     }
     return a !== undefined ? [r, g, b, a] : [r, g, b];
 }
@@ -118,54 +203,205 @@ export function createUtils(gsap) {
         return v === undefined ? (x) => w.wasm_util_wrap_yoyo(lo, hi, x) : w.wasm_util_wrap_yoyo(lo, hi, v);
     };
 
+    const SINGLE_NUM_RE = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)([a-z%]*)\s*$/i;
+    const COMPLEX_LEX_RE = /rgba?\([^)]{1,64}\)|hsla?\([^)]{1,64}\)|#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![0-9a-f])|--[a-z0-9_-]+|[a-z_][a-z0-9_-]*|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
+
+    const fmtNum = (n) => {
+        if (Math.abs(n) > 0 && Math.abs(n) < 1e-6) {
+            return String(+n.toPrecision(6));
+        }
+        const r = Math.round(n * 1e6) / 1e6;
+        return Object.is(r, -0) ? "0" : String(r);
+    };
+
+    const makeColorInterp = (c1, c2) => {
+        const a1 = c1[3] !== undefined ? c1[3] : 1;
+        const a2 = c2[3] !== undefined ? c2[3] : 1;
+        const hasAlpha = a1 !== 1 || a2 !== 1;
+        return (t) => {
+            const p = Number.isFinite(t) ? t : 0;
+            const r = Math.max(0, Math.min(255, Math.round(w.wasm_util_interpolate(c1[0], c2[0], p))));
+            const g = Math.max(0, Math.min(255, Math.round(w.wasm_util_interpolate(c1[1], c2[1], p))));
+            const bl = Math.max(0, Math.min(255, Math.round(w.wasm_util_interpolate(c1[2], c2[2], p))));
+            if (!hasAlpha) return `rgb(${r},${g},${bl})`;
+            const al = Math.max(0, Math.min(1, +(w.wasm_util_interpolate(a1, a2, p)).toFixed(4)));
+            return `rgba(${r},${g},${bl},${al})`;
+        };
+    };
+
+    const tokenizeComplex = (str) => {
+        const lits = [""];
+        const toks = [];
+        COMPLEX_LEX_RE.lastIndex = 0;
+        let last = 0;
+        let m;
+        while ((m = COMPLEX_LEX_RE.exec(str)) !== null) {
+            const gap = str.slice(last, m.index);
+            const raw = m[0];
+            last = m.index + raw.length;
+            const c0 = raw.charCodeAt(0);
+            if (c0 === 35) {
+                const col = splitColorHelper(raw);
+                if (col) {
+                    lits[lits.length - 1] += gap;
+                    toks.push({ kind: "color", val: col });
+                    lits.push("");
+                    continue;
+                }
+            } else if ((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 === 95) {
+                if (raw.includes("(")) {
+                    const col = splitColorHelper(raw);
+                    if (col) {
+                        lits[lits.length - 1] += gap;
+                        toks.push({ kind: "color", val: col });
+                        lits.push("");
+                        continue;
+                    }
+                } else {
+                    const lower = raw.toLowerCase();
+                    const nextCh = str.charCodeAt(last);
+                    if (nextCh !== 40 && Object.hasOwn(COLOR_PRESETS, lower)) {
+                        lits[lits.length - 1] += gap;
+                        toks.push({ kind: "color", val: COLOR_PRESETS[lower] });
+                        lits.push("");
+                        continue;
+                    }
+                }
+                lits[lits.length - 1] += gap + raw;
+                continue;
+            } else if (c0 === 45 && raw.charCodeAt(1) === 45) {
+                lits[lits.length - 1] += gap + raw;
+                continue;
+            } else {
+                const n = +raw;
+                if (Number.isFinite(n)) {
+                    lits[lits.length - 1] += gap;
+                    toks.push({ kind: "num", val: n });
+                    lits.push("");
+                    continue;
+                }
+            }
+            lits[lits.length - 1] += gap + raw;
+        }
+        lits[lits.length - 1] += str.slice(last);
+        return { lits, toks };
+    };
+
     const interpolate = (a, b, p) => {
         const makeFn = (start, end) => {
             if (typeof start === "number" && typeof end === "number") {
-                return (t) => w.wasm_util_interpolate(start, end, t);
+                return (t) => w.wasm_util_interpolate(start, end, Number.isFinite(t) ? t : 0);
+            }
+            if ((typeof start === "number" && typeof end === "string") || (typeof start === "string" && typeof end === "number")) {
+                const ms = typeof start === "string" ? SINGLE_NUM_RE.exec(start) : null;
+                const me = typeof end === "string" ? SINGLE_NUM_RE.exec(end) : null;
+                const n1 = typeof start === "number" ? start : (ms ? +ms[1] : NaN);
+                const n2 = typeof end === "number" ? end : (me ? +me[1] : NaN);
+                const u = (me && me[2]) || (ms && ms[2]) || "";
+                if (Number.isFinite(n1) && Number.isFinite(n2)) {
+                    return (t) => `${fmtNum(w.wasm_util_interpolate(n1, n2, Number.isFinite(t) ? t : 0))}${u}`;
+                }
+                return (t) => ((Number.isFinite(t) ? t : 0) < 0.5 ? start : end);
             }
             if (typeof start === "string" && typeof end === "string") {
                 const c1 = splitColorHelper(start);
                 const c2 = splitColorHelper(end);
-                if (c1 && c2) {
+                if (c1 && c2) return makeColorInterp(c1, c2);
+
+                const ms = SINGLE_NUM_RE.exec(start);
+                const me = SINGLE_NUM_RE.exec(end);
+                if (ms && me) {
+                    const n1 = +ms[1], n2 = +me[1];
+                    const u = me[2] || ms[2] || "";
+                    return (t) => `${fmtNum(w.wasm_util_interpolate(n1, n2, Number.isFinite(t) ? t : 0))}${u}`;
+                }
+
+                const ts = tokenizeComplex(start);
+                const te = tokenizeComplex(end);
+                if (ts.toks.length > 0 && te.toks.length > 0) {
+                    const tokFns = te.toks.map((et, idx) => {
+                        const st = ts.toks[idx];
+                        if (st && st.kind === "color" && et.kind === "color") {
+                            return makeColorInterp(st.val, et.val);
+                        }
+                        if (st && st.kind === "num" && et.kind === "num") {
+                            const v1 = st.val, v2 = et.val;
+                            return (t) => fmtNum(w.wasm_util_interpolate(v1, v2, Number.isFinite(t) ? t : 0));
+                        }
+                        if (et.kind === "color") {
+                            const aE = et.val[3] !== undefined ? et.val[3] : 1;
+                            const lit = aE === 1
+                                ? `rgb(${et.val[0]},${et.val[1]},${et.val[2]})`
+                                : `rgba(${et.val[0]},${et.val[1]},${et.val[2]},${aE})`;
+                            return () => lit;
+                        }
+                        const lit = String(et.val);
+                        return () => lit;
+                    });
+                    const lits = te.lits;
                     return (t) => {
-                        const r = Math.round(w.wasm_util_interpolate(c1[0], c2[0], t));
-                        const g = Math.round(w.wasm_util_interpolate(c1[1], c2[1], t));
-                        const bl = Math.round(w.wasm_util_interpolate(c1[2], c2[2], t));
-                        const a1 = c1[3] ?? 1, a2 = c2[3] ?? 1;
-                        const al = +(w.wasm_util_interpolate(a1, a2, t)).toFixed(4);
-                        return `rgba(${r},${g},${bl},${al})`;
+                        const pr = Number.isFinite(t) ? t : 0;
+                        let out = lits[0];
+                        for (let k = 0; k < tokFns.length; k++) {
+                            out += tokFns[k](pr) + lits[k + 1];
+                        }
+                        return out;
                     };
                 }
-                const n1 = parseFloat(start), n2 = parseFloat(end);
-                const u = getUnitHelper(end) || getUnitHelper(start);
-                if (Number.isFinite(n1) && Number.isFinite(n2)) {
-                    return (t) => `${w.wasm_util_interpolate(n1, n2, t)}${u}`;
-                }
-                return (t) => (t < 0.5 ? start : end);
+                return (t) => ((Number.isFinite(t) ? t : 0) < 0.5 ? start : end);
             }
             if (Array.isArray(start) && Array.isArray(end)) {
-                const fns = start.map((sv, idx) => makeFn(sv, end[idx] !== undefined ? end[idx] : sv));
+                const len = Math.max(start.length, end.length);
+                const fns = new Array(len);
+                for (let idx = 0; idx < len; idx++) {
+                    const hasS = idx < start.length;
+                    const hasE = idx < end.length;
+                    const sv = hasS ? start[idx] : end[idx];
+                    const ev = hasE ? end[idx] : start[idx];
+                    fns[idx] = makeFn(sv, ev);
+                }
                 return (t) => fns.map((f) => f(t));
             }
             if (start && end && typeof start === "object" && typeof end === "object") {
-                const keys = Object.keys(end).filter(isSafeKey);
-                const fns = keys.map((k) => [k, makeFn(start[k] !== undefined ? start[k] : end[k], end[k])]);
+                const keySet = new Set();
+                for (const k of Object.keys(start)) { if (isSafeKey(k)) keySet.add(k); }
+                for (const k of Object.keys(end)) { if (isSafeKey(k)) keySet.add(k); }
+                const fns = Array.from(keySet).map((k) => {
+                    const hasS = Object.hasOwn(start, k);
+                    const hasE = Object.hasOwn(end, k);
+                    const sv = hasS ? start[k] : end[k];
+                    const ev = hasE ? end[k] : start[k];
+                    return [k, makeFn(sv, ev)];
+                });
                 return (t) => {
                     const out = {};
                     for (const [k, f] of fns) out[k] = f(t);
                     return out;
                 };
             }
-            return (t) => (t < 0.5 ? start : end);
+            return (t) => ((Number.isFinite(t) ? t : 0) < 0.5 ? start : end);
         };
         if (Array.isArray(a) && (typeof b === "number" || b === undefined)) {
-            const fn = (t) => {
-                if (a.length === 0) return undefined;
-                if (a.length === 1) return a[0];
-                const scaled = Math.max(0, Math.min(1, t)) * (a.length - 1);
-                const i = Math.min(a.length - 2, Math.floor(scaled));
-                return makeFn(a[i], a[i + 1])(scaled - i);
-            };
+            const len = a.length;
+            let fn;
+            if (len === 0) {
+                fn = () => undefined;
+            } else if (len === 1) {
+                const only = a[0];
+                fn = () => only;
+            } else {
+                const segs = new Array(len - 1);
+                for (let i = 0; i < len - 1; i++) {
+                    segs[i] = makeFn(a[i], a[i + 1]);
+                }
+                const lastIdx = len - 2;
+                fn = (t) => {
+                    const pr = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
+                    const scaled = pr * (len - 1);
+                    const i = Math.min(lastIdx, Math.floor(scaled));
+                    return segs[i](scaled - i);
+                };
+            }
             return b === undefined ? fn : fn(b);
         }
         const fn = makeFn(a, b);

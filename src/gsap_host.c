@@ -1580,7 +1580,7 @@ static void sync_host_tl_delay(gsap_host_t *host, uint32_t slot) {
     const gsap_timeline_t *etl = &host->engine->timelines[slot];
     host_tl_meta_t *tm = &host->tl_meta[slot];
     double root_now = host->engine->timelines[0].local_time;
-    if (!(etl->flags & GSAP_TW_FLAG_REVERSED) && etl->start_time > root_now) {
+    if (etl->parent_slot == 0u && !(etl->flags & GSAP_TW_FLAG_REVERSED) && etl->start_time > root_now) {
         double rem_sec = etl->start_time - root_now;
         uint64_t rem_ns = (rem_sec > 0.0 && rem_sec < 1.8e10)
             ? (uint64_t)(rem_sec * 1e9 + 0.5)
@@ -1630,7 +1630,8 @@ gsap_status_t gsap_host_tl_reverse(gsap_host_t *host, gsap_host_tl_t tl) {
     uint32_t slot = gsap_v_handle_slot(tl);
     cancel_tl_scrub(host, slot);
     gsap_timeline_reverse(host->engine, tl);
-    if (host->engine->timelines[slot].start_time > host->engine->timelines[0].local_time) {
+    if (host->engine->timelines[slot].parent_slot == 0u &&
+        host->engine->timelines[slot].start_time > host->engine->timelines[0].local_time) {
         host->engine->timelines[slot].start_time = host->engine->timelines[0].local_time;
     }
     host->tl_meta[slot].delayed = 0u;
@@ -1644,7 +1645,9 @@ gsap_status_t gsap_host_tl_restart(gsap_host_t *host, gsap_host_tl_t tl) {
     uint32_t slot = gsap_v_handle_slot(tl);
     cancel_tl_scrub(host, slot);
     gsap_timeline_restart(host->engine, tl);
-    host->engine->timelines[slot].start_time = host->engine->timelines[0].local_time;
+    if (host->engine->timelines[slot].parent_slot == 0u) {
+        host->engine->timelines[slot].start_time = host->engine->timelines[0].local_time;
+    }
     host->tl_meta[slot].delayed = 0u;
     harvest_engine_dirty(host);
     maybe_notify_wake(host);
@@ -1657,7 +1660,8 @@ gsap_status_t gsap_host_tl_seek(gsap_host_t *host, gsap_host_tl_t tl, uint64_t t
     uint32_t slot = gsap_v_handle_slot(tl);
     cancel_tl_scrub(host, slot);
     gsap_timeline_seek(host->engine, tl, (double)time_ns * 1e-9);
-    if (host->engine->timelines[slot].start_time > host->engine->timelines[0].local_time) {
+    if (host->engine->timelines[slot].parent_slot == 0u &&
+        host->engine->timelines[slot].start_time > host->engine->timelines[0].local_time) {
         host->engine->timelines[slot].start_time = host->engine->timelines[0].local_time;
     }
     host->tl_meta[slot].delayed = 0u;
@@ -1740,12 +1744,11 @@ gsap_status_t gsap_host_tl_seek_label(gsap_host_t *host, gsap_host_tl_t tl, cons
     return gsap_host_tl_seek(host, tl, t_ns);
 }
 
-gsap_status_t gsap_host_tl_destroy(gsap_host_t *host, gsap_host_tl_t tl) {
-    if (!host || tl == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
-    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
-    uint32_t slot = gsap_v_handle_slot(tl);
-    /* Clear timeline-owned child anim metadata before freeing engine tweens */
-    uint32_t cur = host->engine->timelines[slot].first_tween;
+static void clear_tl_subtree_meta(gsap_host_t *host, uint32_t slot, uint32_t depth) {
+    if (!host || slot == 0u || slot >= host->max_timelines || depth >= host->max_timelines) return;
+    const gsap_timeline_t *etl = &host->engine->timelines[slot];
+    uint16_t my_gen = etl->gen;
+    uint32_t cur = etl->first_tween;
     while (cur != GSAP_NO_SLOT && cur < host->max_anims) {
         uint32_t next = host->engine->tweens[cur].tl_next;
         clear_anim_delayed(host, cur);
@@ -1753,8 +1756,88 @@ gsap_status_t gsap_host_tl_destroy(gsap_host_t *host, gsap_host_tl_t tl) {
         host->anim_meta[cur].tween_h = GSAP_INVALID_HANDLE;
         cur = next;
     }
-    gsap_timeline_kill(host->engine, tl);
+    for (uint32_t c = 1u; c < host->max_timelines; c++) {
+        if (c != slot && host->tl_meta[c].live &&
+            host->engine->timelines[c].state != GSAP_STATE_FREE &&
+            host->engine->timelines[c].parent_slot == slot &&
+            host->engine->timelines[c].parent_gen == my_gen) {
+            clear_tl_subtree_meta(host, c, depth + 1u);
+        }
+    }
     remove_live_tl(host, slot);
+}
+
+gsap_status_t gsap_host_tl_set_repeat(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    int32_t repeat,
+    uint32_t yoyo,
+    uint64_t repeat_delay_ns
+) {
+    if (!host || tl == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (repeat < -1 || repeat_delay_ns > GSAP_HOST_MAX_TIME_NS) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+    uint64_t rdel_ns = repeat_delay_ns;
+    if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY) {
+        rdel_ns = 0u;
+    } else if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_SHORTEN_10X) {
+        rdel_ns /= 10u;
+    }
+    gsap_timeline_set_repeat(host->engine, tl, repeat);
+    gsap_timeline_set_yoyo(host->engine, tl, yoyo ? 1 : 0);
+    gsap_timeline_set_repeat_delay(host->engine, tl, (double)rdel_ns * 1e-9);
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+uint32_t gsap_host_tl_get_iteration(const gsap_host_t *host, gsap_host_tl_t tl) {
+    if (!host || !host_tl_is_live(host, tl)) return 0u;
+    uint32_t slot = gsap_v_handle_slot(tl);
+    uint32_t it = host->engine->timelines[slot].iteration;
+    return (it == UINT32_MAX) ? UINT32_MAX : (it + 1u);
+}
+
+gsap_status_t gsap_host_tl_add_tl(
+    gsap_host_t *host,
+    gsap_host_tl_t parent_tl,
+    gsap_host_tl_t child_tl,
+    uint64_t at_ns
+) {
+    if (!host || parent_tl == GSAP_INVALID_HANDLE || child_tl == GSAP_INVALID_HANDLE) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    if (parent_tl == child_tl || at_ns > GSAP_HOST_MAX_TIME_NS) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tl_is_live(host, parent_tl) || !host_tl_is_live(host, child_tl)) {
+        return GSAP_STATUS_STALE_HANDLE;
+    }
+    uint32_t pslot = gsap_v_handle_slot(parent_tl);
+    uint32_t cslot = gsap_v_handle_slot(child_tl);
+    if (host->tl_meta[pslot].auto_destroy || host->tl_meta[cslot].auto_destroy) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    uint64_t eff_at_ns = at_ns;
+    if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY) {
+        eff_at_ns = (at_ns > 0u) ? 1u : 0u;
+    } else if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_SHORTEN_10X) {
+        eff_at_ns /= 10u;
+    }
+    if (!gsap_timeline_reparent(host->engine, child_tl, parent_tl, (double)eff_at_ns * 1e-9, 1)) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    cancel_tl_scrub(host, cslot);
+    host->tl_meta[cslot].delayed = 0u;
+    host->tl_meta[cslot].start_engine_ns = 0u;
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_tl_destroy(gsap_host_t *host, gsap_host_tl_t tl) {
+    if (!host || tl == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+    uint32_t slot = gsap_v_handle_slot(tl);
+    /* Recursively clear timeline & descendant child timeline/anim metadata before freeing engine slots */
+    clear_tl_subtree_meta(host, slot, 0u);
+    gsap_timeline_kill(host->engine, tl);
     maybe_notify_wake(host);
     return GSAP_STATUS_OK;
 }
@@ -1986,7 +2069,7 @@ static gsap_status_t host_tl_tween_to_impl(
 
     /* Pause timeline's own free-running clock and clear pending start delay */
     gsap_timeline_pause(host->engine, tl);
-    if (etl->start_time > host->engine->timelines[0].local_time) {
+    if (etl->parent_slot == 0u && etl->start_time > host->engine->timelines[0].local_time) {
         etl->start_time = host->engine->timelines[0].local_time;
     }
     tm->delayed = 0u;
@@ -2081,7 +2164,8 @@ gsap_status_t gsap_host_tl_tween_from_to(
     cancel_tl_scrub(host, slot);
     gsap_timeline_seek(host->engine, tl, from_s);
     gsap_timeline_pause(host->engine, tl);
-    if (host->engine->timelines[slot].start_time > host->engine->timelines[0].local_time) {
+    if (host->engine->timelines[slot].parent_slot == 0u &&
+        host->engine->timelines[slot].start_time > host->engine->timelines[0].local_time) {
         host->engine->timelines[slot].start_time = host->engine->timelines[0].local_time;
     }
     host->tl_meta[slot].delayed = 0u;
@@ -2479,7 +2563,7 @@ gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns) {
             const host_tl_meta_t *tm = &host->tl_meta[tslot];
             if (!tm->live) continue;
             const gsap_timeline_t *etl = &host->engine->timelines[tslot];
-            if (etl->state != GSAP_STATE_ACTIVE || etl->first_tween == GSAP_NO_SLOT || etl->duration <= 0.0) continue;
+            if (etl->state != GSAP_STATE_ACTIVE || etl->parent_slot != 0u || etl->duration <= 0.0) continue;
             if (!tm->delayed || tm->start_engine_ns <= host->engine_time_ns) {
                 has_immediate = true;
                 break;
@@ -2859,7 +2943,7 @@ gsap_wake_t gsap_host_next_wake(const gsap_host_t *host) {
         const host_tl_meta_t *tm = &host->tl_meta[tslot];
         if (!tm->live) continue;
         const gsap_timeline_t *etl = &host->engine->timelines[tslot];
-        if (etl->state != GSAP_STATE_ACTIVE || etl->first_tween == GSAP_NO_SLOT || etl->duration <= 0.0) continue;
+        if (etl->state != GSAP_STATE_ACTIVE || etl->parent_slot != 0u || etl->duration <= 0.0) continue;
         if (!tm->delayed || tm->start_engine_ns <= host->engine_time_ns) {
             w.kind = GSAP_WAKE_IMMEDIATE;
             w.deadline_ns = host->last_clock_ns;
@@ -2918,7 +3002,7 @@ void gsap_host_get_stats(const gsap_host_t *host, gsap_host_stats_t *out_stats) 
         const host_tl_meta_t *tm = &host->tl_meta[tslot];
         if (!tm->live) continue;
         const gsap_timeline_t *etl = &host->engine->timelines[tslot];
-        if (etl->state != GSAP_STATE_ACTIVE || etl->first_tween == GSAP_NO_SLOT || etl->duration <= 0.0) continue;
+        if (etl->state != GSAP_STATE_ACTIVE || etl->parent_slot != 0u || etl->duration <= 0.0) continue;
         if (tm->delayed && tm->start_engine_ns > host->engine_time_ns) delayed++;
         else active++;
     }
