@@ -1438,6 +1438,266 @@ static void test_adversarial_contracts(void) {
         CHECK_NEAR(rmvx, 100.0, 1e-4, "audit9-F8: seek_label('end') under COMPLETE_IMMEDIATELY lands at to_val=100");
         gsap_host_destroy(rmh);
     }
+
+    /* T. Native Host Multi-Step Keyframe Sequences (gsap_host_animate_keyframes + auto-reclaim + tl_get_duration) */
+    {
+        alloc_tracker_t ktr = {0};
+        gsap_host_config_t kcfg = gsap_host_default_config();
+        kcfg.max_bindings = 16;
+        kcfg.max_anims = 64;
+        kcfg.max_timelines = 5; /* tiny 4-user-timeline pool proves auto-reclaim never leaks! */
+        kcfg.alloc_fn = tracked_alloc;
+        kcfg.free_fn = tracked_free;
+        kcfg.alloc_ctx = &ktr;
+        gsap_host_t *kh = NULL;
+        CHECK(gsap_host_create(&kcfg, &kh) == GSAP_STATUS_OK, "host-kf: create");
+        ktr.alloc_calls = 0;
+
+        gsap_binding_t kb = GSAP_INVALID_HANDLE;
+        gsap_view_ref_t kv = { 901, 1, 0 };
+        CHECK(gsap_host_bind(kh, kv, NULL, &kb) == GSAP_STATUS_OK, "host-kf: bind");
+        gsap_host_set_prop(kh, kb, GSAP_PROP_X, 0.0);
+        gsap_host_set_prop(kh, kb, GSAP_PROP_OPACITY, 1.0);
+
+        /* 3-step chained keyframe sequence: x 0 -> 100 (200ms) -> -40 (200ms) -> 20 (100ms), total = 500ms */
+        gsap_keyframe_step_t steps[3];
+        memset(steps, 0, sizeof(steps));
+        steps[0].prop_count = 1; steps[0].prop_ids[0] = GSAP_PROP_X; steps[0].vals[0] = 100.0;
+        steps[0].duration_ns = 200 * NS_PER_MS; steps[0].ease_id = GSAP_EASE_NONE;
+        steps[1].prop_count = 2; steps[1].prop_ids[0] = GSAP_PROP_X; steps[1].vals[0] = -40.0;
+        steps[1].prop_ids[1] = GSAP_PROP_OPACITY; steps[1].vals[1] = 0.5;
+        steps[1].duration_ns = 200 * NS_PER_MS; steps[1].ease_id = GSAP_EASE_NONE;
+        steps[2].prop_count = 2; steps[2].prop_ids[0] = GSAP_PROP_X; steps[2].vals[0] = 20.0;
+        steps[2].prop_ids[1] = GSAP_PROP_OPACITY; steps[2].vals[1] = 1.0;
+        steps[2].duration_ns = 100 * NS_PER_MS; steps[2].ease_id = GSAP_EASE_NONE;
+
+        gsap_keyframe_seq_desc_t kdesc = gsap_keyframe_seq_default_desc();
+        kdesc.steps = steps;
+        kdesc.step_count = 3;
+        kdesc.cb_flags = GSAP_CB_START | GSAP_CB_COMPLETE;
+        kdesc.user_tag = 888;
+
+        /* Owned handle mode: verify tl_get_duration == 500ms, mid-step interpolation & backward seek */
+        gsap_host_tl_t ktl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_animate_keyframes(kh, kb, &kdesc, &ktl) == GSAP_STATUS_OK && ktl != GSAP_INVALID_HANDLE,
+              "host-kf: create owned 3-step sequence");
+        uint64_t kdur = 0;
+        CHECK(gsap_host_tl_get_duration(kh, ktl, &kdur) == GSAP_STATUS_OK && kdur == 500 * NS_PER_MS,
+              "host-kf: tl_get_duration == 500ms");
+
+        double vx = 0.0, vo = 0.0;
+        /* Step 0 not clobbered by step 1/2 at t=0 */
+        gsap_host_get_prop(kh, kb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 0.0, 1e-4, "host-kf: t=0 preserves initial x=0 (future steps did not immediateRender)");
+
+        uint64_t kt = 100 * NS_PER_MS;
+        gsap_host_advance(kh, kt); /* midpoint of step 0 (0..100 -> 50) */
+        gsap_host_get_prop(kh, kb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 50.0, 0.5, "host-kf: t=100ms step 0 midpoint x=50");
+
+        for (int f = 0; f < 4; f++) { kt += 50 * NS_PER_MS; gsap_host_advance(kh, kt); } /* t=300ms: midpoint of step 1 (100 -> -40 => 30, opacity 0.75) */
+        gsap_host_get_prop(kh, kb, GSAP_PROP_X, &vx);
+        gsap_host_get_prop(kh, kb, GSAP_PROP_OPACITY, &vo);
+        CHECK_NEAR(vx, 30.0, 0.5, "host-kf: t=300ms step 1 midpoint x=30");
+        CHECK_NEAR(vo, 0.75, 0.02, "host-kf: t=300ms step 1 midpoint opacity=0.75");
+
+        /* Backward seek to t=100ms restores step 0 value cleanly */
+        CHECK(gsap_host_tl_seek(kh, ktl, 100 * NS_PER_MS) == GSAP_STATUS_OK, "host-kf: backward seek to 100ms");
+        gsap_host_get_prop(kh, kb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 50.0, 0.5, "host-kf: backward seek t=100ms x=50");
+        CHECK(gsap_host_tl_destroy(kh, ktl) == GSAP_STATUS_OK, "host-kf: destroy owned ktl");
+
+        /* Fire-and-forget auto-reclaim stress: 40 sequential bursts on a 4-timeline pool! */
+        gsap_host_set_prop(kh, kb, GSAP_PROP_X, 0.0);
+        int kf_completes = 0;
+        for (int burst = 0; burst < 40; burst++) {
+            CHECK(gsap_host_animate_keyframes(kh, kb, &kdesc, NULL) == GSAP_STATUS_OK,
+                  "host-kf: fire-and-forget burst succeeds without pool leak");
+            for (int f = 0; f < 12; f++) { kt += 50 * NS_PER_MS; gsap_host_advance(kh, kt); }
+            tl_ev_collector_t kev = {0};
+            gsap_host_drain_events(kh, on_tl_ev_collect, &kev);
+            kf_completes += kev.child_complete; /* binding-tagged COMPLETE arrives cleanly even after auto-reclaim! */
+        }
+        CHECK(kf_completes == 40, "host-kf: all 40 fire-and-forget COMPLETE events delivered");
+        CHECK(gsap_host_next_wake(kh).kind == GSAP_WAKE_IDLE, "host-kf: wake IDLE after auto-reclaim");
+        gsap_host_get_prop(kh, kb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 20.0, 1e-4, "host-kf: final step value x=20");
+
+        /* Validation: paused=1 without out_tl rejected; NaN rejected atomically */
+        kdesc.paused = 1;
+        CHECK(gsap_host_animate_keyframes(kh, kb, &kdesc, NULL) == GSAP_STATUS_INVALID_ARG,
+              "host-kf: rejects paused=1 with out_tl==NULL");
+        kdesc.paused = 0;
+        steps[2].vals[0] = NAN;
+        CHECK(gsap_host_animate_keyframes(kh, kb, &kdesc, NULL) == GSAP_STATUS_INVALID_ARG,
+              "host-kf: rejects NaN step value");
+        steps[2].vals[0] = 20.0;
+
+        CHECK(ktr.alloc_calls == 0, "host-kf: ZERO steady-state heap allocations across 40 keyframe bursts");
+        gsap_host_destroy(kh);
+
+        /* Reduced motion COMPLETE_IMMEDIATELY jumps straight to final keyframe values */
+        gsap_host_config_t krm = gsap_host_default_config();
+        krm.reduced_motion = GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY;
+        gsap_host_t *krmh = NULL;
+        CHECK(gsap_host_create(&krm, &krmh) == GSAP_STATUS_OK, "host-kf-rm: create");
+        gsap_binding_t krmb = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(krmh, kv, NULL, &krmb) == GSAP_STATUS_OK, "host-kf-rm: bind");
+        gsap_host_set_prop(krmh, krmb, GSAP_PROP_X, 0.0);
+        CHECK(gsap_host_animate_keyframes(krmh, krmb, &kdesc, NULL) == GSAP_STATUS_OK, "host-kf-rm: instant complete");
+        gsap_host_get_prop(krmh, krmb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 20.0, 1e-4, "host-kf-rm: jumped directly to final step x=20");
+
+        /* C-6: COMPLETE_IMMEDIATELY + paused=1 + out_tl honors paused state instead of jumping immediately */
+        gsap_host_set_prop(krmh, krmb, GSAP_PROP_X, 0.0);
+        kdesc.paused = 1;
+        gsap_host_tl_t krm_tl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_animate_keyframes(krmh, krmb, &kdesc, &krm_tl) == GSAP_STATUS_OK, "C-6: COMPLETE_IMMEDIATELY paused");
+        gsap_host_get_prop(krmh, krmb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 0.0, 1e-4, "C-6: paused COMPLETE_IMMEDIATELY holds x=0 before resume");
+        uint64_t krm_dur = 0;
+        CHECK(gsap_host_tl_get_duration(krmh, krm_tl, &krm_dur) == GSAP_STATUS_OK && krm_dur >= 1ULL, "C-6: paused tl has >=1ns dur");
+        CHECK(gsap_host_tl_resume(krmh, krm_tl) == GSAP_STATUS_OK, "C-6: resume");
+        gsap_host_advance(krmh, 10ULL * NS_PER_MS);
+        gsap_host_get_prop(krmh, krmb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 20.0, 1e-4, "C-6: reached final x=20 after resume+advance");
+        gsap_host_tl_destroy(krmh, krm_tl);
+        kdesc.paused = 0;
+        gsap_host_destroy(krmh);
+
+        /* C-1: Rapid fire-and-forget overwrite spam WITHOUT advance() on max_timelines=2 host reclaims slots */
+        gsap_host_config_t tc1 = gsap_host_default_config();
+        tc1.max_bindings = 8;
+        tc1.max_anims = 32;
+        tc1.max_timelines = 2;
+        gsap_host_t *h1 = NULL;
+        CHECK(gsap_host_create(&tc1, &h1) == GSAP_STATUS_OK, "C-1: create tiny max_timelines=2 host");
+        gsap_binding_t b1 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(h1, kv, NULL, &b1) == GSAP_STATUS_OK, "C-1: bind");
+        int c1_ok = 1;
+        for (int burst = 0; burst < 16; burst++) {
+            if (gsap_host_animate_keyframes(h1, b1, &kdesc, NULL) != GSAP_STATUS_OK) {
+                c1_ok = 0;
+                break;
+            }
+        }
+        CHECK(c1_ok, "C-1: 16 back-to-back fire-and-forget overwrites succeed with max_timelines=2");
+        CHECK(gsap_host_cancel_binding(h1, b1, 0xFFFFu) == GSAP_STATUS_OK, "C-1: cancel_binding sweeps idle auto-destroy tls");
+        CHECK(gsap_host_animate_keyframes(h1, b1, &kdesc, NULL) == GSAP_STATUS_OK, "C-1: post-cancel keyframe succeeds");
+        CHECK(gsap_host_unbind(h1, b1) == GSAP_STATUS_OK, "C-1: unbind sweeps idle auto-destroy tls");
+        gsap_binding_t b1b = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(h1, (gsap_view_ref_t){ 901, 1, 0 }, NULL, &b1b) == GSAP_STATUS_OK, "C-1: rebind");
+        CHECK(gsap_host_animate_keyframes(h1, b1b, &kdesc, NULL) == GSAP_STATUS_OK, "C-1: post-unbind keyframe succeeds");
+        gsap_host_destroy(h1);
+
+        /* C-2: Partial-overlap overwrite strips only conflicting prop (X), preserving OPACITY */
+        gsap_host_config_t tc2 = gsap_host_default_config();
+        gsap_host_t *h2 = NULL;
+        CHECK(gsap_host_create(&tc2, &h2) == GSAP_STATUS_OK, "C-2: create");
+        gsap_binding_t b2 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(h2, kv, NULL, &b2) == GSAP_STATUS_OK, "C-2: bind");
+        gsap_host_set_prop(h2, b2, GSAP_PROP_X, 0.0);
+        gsap_host_set_prop(h2, b2, GSAP_PROP_OPACITY, 1.0);
+        gsap_anim_desc_t ad2 = {0};
+        ad2.struct_size = sizeof(ad2);
+        ad2.prop_count = 2;
+        ad2.prop_ids[0] = GSAP_PROP_X;       ad2.to_vals[0] = 500.0;
+        ad2.prop_ids[1] = GSAP_PROP_OPACITY; ad2.to_vals[1] = 0.2;
+        ad2.duration_ns = 200ULL * NS_PER_MS;
+        ad2.ease_id = GSAP_EASE_NONE;
+        gsap_anim_t a2 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_animate(h2, b2, &ad2, &a2) == GSAP_STATUS_OK, "C-2: start {X, OPACITY} tween");
+        /* Overwrite ONLY X via X-only keyframe sequence (should strip X from ad2 while preserving OPACITY!) */
+        gsap_keyframe_step_t c2_step;
+        memset(&c2_step, 0, sizeof(c2_step));
+        c2_step.prop_count = 1;
+        c2_step.prop_ids[0] = GSAP_PROP_X;
+        c2_step.vals[0] = 80.0;
+        c2_step.duration_ns = 200ULL * NS_PER_MS;
+        c2_step.ease_id = GSAP_EASE_NONE;
+        gsap_keyframe_seq_desc_t kd2 = gsap_keyframe_seq_default_desc();
+        kd2.steps = &c2_step;
+        kd2.step_count = 1;
+        CHECK(gsap_host_animate_keyframes(h2, b2, &kd2, NULL) == GSAP_STATUS_OK, "C-2: launch {X} keyframe seq");
+        gsap_host_advance(h2, 100ULL * NS_PER_MS); /* 50% of ad2 (OPACITY=0.6), keyframe X at 100ms=40 */
+        double op2 = 0.0;
+        gsap_host_get_prop(h2, b2, GSAP_PROP_X, &vx);
+        gsap_host_get_prop(h2, b2, GSAP_PROP_OPACITY, &op2);
+        CHECK_NEAR(vx, 40.0, 1e-2, "C-2: keyframe owns X=40 at 100ms");
+        CHECK_NEAR(op2, 0.6, 1e-2, "C-2: surviving OPACITY tween reached 0.6 at 100ms");
+        gsap_host_destroy(h2);
+
+        /* C-3: SHORTEN_10X keeps tiny-duration steps contiguous without overlap */
+        gsap_host_config_t tc3 = gsap_host_default_config();
+        tc3.reduced_motion = GSAP_REDUCED_MOTION_SHORTEN_10X;
+        gsap_host_t *h3 = NULL;
+        CHECK(gsap_host_create(&tc3, &h3) == GSAP_STATUS_OK, "C-3: create SHORTEN_10X host");
+        gsap_binding_t b3 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(h3, kv, NULL, &b3) == GSAP_STATUS_OK, "C-3: bind");
+        gsap_keyframe_step_t tiny_steps[2];
+        memset(tiny_steps, 0, sizeof(tiny_steps));
+        tiny_steps[0].prop_count = 1; tiny_steps[0].prop_ids[0] = GSAP_PROP_X; tiny_steps[0].vals[0] = 10.0; tiny_steps[0].duration_ns = 5ULL;
+        tiny_steps[1].prop_count = 1; tiny_steps[1].prop_ids[0] = GSAP_PROP_X; tiny_steps[1].vals[0] = 30.0; tiny_steps[1].duration_ns = 15ULL;
+        gsap_keyframe_seq_desc_t kd3 = gsap_keyframe_seq_default_desc();
+        kd3.steps = tiny_steps;
+        kd3.step_count = 2;
+        gsap_host_tl_t tl3 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_animate_keyframes(h3, b3, &kd3, &tl3) == GSAP_STATUS_OK, "C-3: tiny SHORTEN_10X keyframes");
+        uint64_t dur3 = 0;
+        CHECK(gsap_host_tl_get_duration(h3, tl3, &dur3) == GSAP_STATUS_OK && dur3 == 2ULL, "C-3: contiguous duration = 1ns + 1ns = 2ns");
+        gsap_host_advance(h3, 10ULL);
+        gsap_host_get_prop(h3, b3, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 30.0, 1e-3, "C-3: completes cleanly at x=30");
+        gsap_host_tl_destroy(h3, tl3);
+        gsap_host_destroy(h3);
+
+        /* C-4: Duplicate prop_ids inside a single step rejected */
+        gsap_host_config_t tc4 = gsap_host_default_config();
+        gsap_host_t *h4 = NULL;
+        CHECK(gsap_host_create(&tc4, &h4) == GSAP_STATUS_OK, "C-4: create");
+        gsap_binding_t b4 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(h4, kv, NULL, &b4) == GSAP_STATUS_OK, "C-4: bind");
+        gsap_keyframe_step_t dup_step;
+        memset(&dup_step, 0, sizeof(dup_step));
+        dup_step.prop_count = 2;
+        dup_step.prop_ids[0] = GSAP_PROP_X; dup_step.vals[0] = 10.0;
+        dup_step.prop_ids[1] = GSAP_PROP_X; dup_step.vals[1] = 20.0;
+        dup_step.duration_ns = 50ULL * NS_PER_MS;
+        gsap_keyframe_seq_desc_t kd4 = gsap_keyframe_seq_default_desc();
+        kd4.steps = &dup_step;
+        kd4.step_count = 1;
+        CHECK(gsap_host_animate_keyframes(h4, b4, &kd4, NULL) == GSAP_STATUS_INVALID_ARG, "C-4: rejects duplicate prop_ids");
+        gsap_host_destroy(h4);
+
+        /* C-5: Track exhaustion returns CAPACITY_EXCEEDED without mutating wake or binding */
+        gsap_host_config_t tc5 = gsap_host_default_config();
+        tc5.max_bindings = 4;
+        tc5.max_anims = 2; /* track pool = 2 * 4 = 8 tracks */
+        tc5.max_timelines = 2;
+        gsap_host_t *h5 = NULL;
+        CHECK(gsap_host_create(&tc5, &h5) == GSAP_STATUS_OK, "C-5: create small track pool");
+        gsap_binding_t b5 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(h5, kv, NULL, &b5) == GSAP_STATUS_OK, "C-5: bind");
+        gsap_keyframe_step_t big_steps[2];
+        memset(big_steps, 0, sizeof(big_steps));
+        for (int si = 0; si < 2; si++) {
+            big_steps[si].prop_count = 5; /* 2 * 5 = 10 tracks > 8 */
+            for (int pi = 0; pi < 5; pi++) {
+                big_steps[si].prop_ids[pi] = (uint8_t)pi;
+                big_steps[si].vals[pi] = 10.0;
+            }
+            big_steps[si].duration_ns = 50ULL * NS_PER_MS;
+        }
+        gsap_keyframe_seq_desc_t kd5 = gsap_keyframe_seq_default_desc();
+        kd5.steps = big_steps;
+        kd5.step_count = 2;
+        gsap_host_stats_t st5_before, st5_after;
+        gsap_host_get_stats(h5, &st5_before);
+        CHECK(gsap_host_animate_keyframes(h5, b5, &kd5, NULL) == GSAP_STATUS_CAPACITY_EXCEEDED, "C-5: track exhaustion returns CAPACITY_EXCEEDED");
+        gsap_host_get_stats(h5, &st5_after);
+        CHECK(st5_after.active_anims == st5_before.active_anims, "C-5: zero leaked anims on track exhaustion");
+        gsap_host_destroy(h5);
+    }
 }
 
 /* ============================================================================

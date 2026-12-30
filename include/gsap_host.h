@@ -293,10 +293,49 @@ gsap_status_t gsap_host_tl_seek(gsap_host_t *host, gsap_host_tl_t tl, uint64_t t
 gsap_status_t gsap_host_tl_set_timescale(gsap_host_t *host, gsap_host_tl_t tl, double time_scale);
 gsap_status_t gsap_host_tl_get_progress(const gsap_host_t *host, gsap_host_tl_t tl, double *out_progress);
 gsap_status_t gsap_host_tl_get_time(const gsap_host_t *host, gsap_host_tl_t tl, uint64_t *out_time_ns);
+gsap_status_t gsap_host_tl_get_duration(const gsap_host_t *host, gsap_host_tl_t tl, uint64_t *out_duration_ns);
 gsap_status_t gsap_host_tl_add_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name, uint64_t time_ns);
 gsap_status_t gsap_host_tl_get_label(const gsap_host_t *host, gsap_host_tl_t tl, const char *name, uint64_t *out_time_ns);
 gsap_status_t gsap_host_tl_seek_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name);
 gsap_status_t gsap_host_tl_destroy(gsap_host_t *host, gsap_host_tl_t tl);
+
+/* Native Host Multi-Step Keyframe Sequences (Zero Steady-State Allocations; auto-reclaims when out_tl == NULL) */
+#define GSAP_HOST_MAX_KEYFRAMES 32u
+
+typedef struct {
+    uint32_t prop_count;
+    uint32_t prop_ids[GSAP_PROP_COUNT];
+    double   vals[GSAP_PROP_COUNT];
+    uint64_t duration_ns;    /* per-step duration in ns (> 0) */
+    uint32_t ease_id;        /* GSAP_EASE_* */
+    double   ease_p1;
+    double   ease_p2;
+} gsap_keyframe_step_t;
+
+typedef struct {
+    uint32_t                    struct_size;
+    const gsap_keyframe_step_t *steps;
+    uint32_t                    step_count;   /* 1..GSAP_HOST_MAX_KEYFRAMES */
+    uint64_t                    delay_ns;
+    int32_t                     repeat;       /* 0..N or -1 infinite */
+    uint32_t                    yoyo;
+    uint64_t                    repeat_delay_ns;
+    double                      time_scale;   /* <= 0 => 1.0 */
+    uint32_t                    overwrite;    /* GSAP_OVERWRITE_* */
+    uint32_t                    paused;       /* 1 => start paused (requires out_tl != NULL) */
+    uint32_t                    cb_flags;     /* GSAP_CB_* */
+    uint64_t                    user_tag;
+} gsap_keyframe_seq_desc_t;
+
+gsap_keyframe_seq_desc_t gsap_keyframe_seq_default_desc(void);
+
+GSAP_HOST_NODISCARD
+gsap_status_t gsap_host_animate_keyframes(
+    gsap_host_t *host,
+    gsap_binding_t binding,
+    const gsap_keyframe_seq_desc_t *desc,
+    gsap_host_tl_t *out_tl /* nullable: when NULL, auto-reclaimed on COMPLETE/empty! */
+);
 
 /* Host Monotonic Clock Advance & Side-Effect-Free Sampling */
 gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns);

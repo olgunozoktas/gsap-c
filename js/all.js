@@ -19,6 +19,7 @@ import {
     TextPlugin,
     SplitText,
     PhysicsPropsPlugin,
+    CustomEase,
     CustomBounce,
     CustomWiggle,
     ExpoScaleEase,
@@ -89,6 +90,7 @@ function attachFullPlugins(gsap) {
     gsap.text = new TextPlugin(gsap);
     gsap.code = new CodePlugin(gsap);
     gsap.physicsProps = new PhysicsPropsPlugin(gsap);
+    gsap.customEase = new CustomEase(gsap);
     gsap.customBounce = new CustomBounce(gsap);
     gsap.customWiggle = new CustomWiggle(gsap);
     gsap.expoScale = new ExpoScaleEase(gsap);
@@ -766,20 +768,42 @@ function attachFullPlugins(gsap) {
             if (mm && typeof mm.revert === "function") mm.revert();
         }
         activeMatchMedias.clear();
+        if (gsap.customEase && gsap.customEase._paths) gsap.customEase._paths.clear();
         return origReset();
     };
 
-    // gsap.registerEffect() — supports extendTimeline: true!
+    // gsap.registerEffect() — strictly per-instance timeline prototype + full Object.prototype protection!
+    const InstTimelineProto = Object.create(TimelineHandle.prototype);
+    const origTimeline = gsap.timeline.bind(gsap);
+    gsap.timeline = (vars) => {
+        const tl = origTimeline(vars);
+        if (tl && typeof tl === "object") Object.setPrototypeOf(tl, InstTimelineProto);
+        return tl;
+    };
     gsap.effects = Object.create(null);
-    gsap.registerEffect = ({ name, defaults = {}, effect, extendTimeline = false }) => {
-        if (!isSafeKey(name)) throw new Error("Unsafe effect name");
-        const fn = (targets, configVars = {}) => effect(targets, { ...defaults, ...configVars });
-        gsap.effects[name] = fn;
-        if (extendTimeline && !Object.hasOwn(TimelineHandle.prototype, name)) {
-            TimelineHandle.prototype[name] = function (targets, configVars = {}, position) {
-                return this.add(fn(targets, configVars), position);
+    gsap.registerEffect = (cfg) => {
+        if (!cfg || typeof cfg !== "object") throw new Error("registerEffect requires a config object");
+        const { name, defaults, effect, extendTimeline = false } = cfg;
+        if (typeof name !== "string" || !name.trim() || !isSafeKey(name.trim())) {
+            throw new Error("Unsafe effect name");
+        }
+        const key = name.trim();
+        if (typeof effect !== "function") throw new Error("registerEffect requires an effect function");
+        const baseDefaults = (defaults && typeof defaults === "object" && !Array.isArray(defaults)) ? defaults : {};
+        const fn = (targets, configVars = {}) => {
+            const extra = (configVars && typeof configVars === "object" && !Array.isArray(configVars)) ? configVars : {};
+            return effect(targets, { ...baseDefaults, ...extra });
+        };
+        gsap.effects[key] = fn;
+        if (extendTimeline && !(key in TimelineHandle.prototype)) {
+            InstTimelineProto[key] = function (targets, configVars = {}, position) {
+                const instFx = this._gsap && this._gsap.effects && this._gsap.effects[key];
+                if (typeof instFx !== "function") return this;
+                const res = instFx(targets, configVars);
+                return res !== undefined ? this.add(res, position) : this;
             };
         }
+        return fn;
     };
 
     gsap.MotionPathHelper = MotionPathHelper;
@@ -828,6 +852,7 @@ export {
     TextPlugin,
     SplitText,
     PhysicsPropsPlugin,
+    CustomEase,
     CustomBounce,
     CustomWiggle,
     ExpoScaleEase,

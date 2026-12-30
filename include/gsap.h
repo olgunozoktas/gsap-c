@@ -35,7 +35,8 @@ enum {
     GSAP_TW_FLAG_START_PAUSED        = (1u << 14),
     GSAP_TW_FLAG_RENDERED            = (1u << 15),
     GSAP_TW_FLAG_NO_IMMEDIATE_RENDER = (1u << 16),
-    GSAP_TW_FLAG_OVERWRITE_DONE      = (1u << 17)
+    GSAP_TW_FLAG_OVERWRITE_DONE      = (1u << 17),
+    GSAP_TW_FLAG_HAS_JS_DRIVER       = (1u << 18)
 };
 
 typedef struct {
@@ -371,6 +372,7 @@ void   gsap_tween_set_yoyo(gsap_engine_t *e, gsap_handle_t h, uint32_t yoyo);
 void   gsap_tween_set_start_time(gsap_engine_t *e, gsap_handle_t h, double start_time);
 void   gsap_tween_kill(gsap_engine_t *e, gsap_handle_t h);
 void   gsap_kill_tweens_of(gsap_engine_t *e, uint32_t target_id, uint16_t prop_mask);
+int    gsap_tween_strip_props(gsap_engine_t *e, gsap_handle_t tw_h, uint16_t prop_mask);
 int    gsap_tween_reparent(gsap_engine_t *e, gsap_handle_t tw_h, gsap_handle_t parent_tl_h, double pos, int has_pos);
 
 /* Timelines */

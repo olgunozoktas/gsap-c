@@ -102,6 +102,7 @@ const TW_FLAG_FROM_TO             = 1 << 4;
 const TW_FLAG_IMMEDIATE_RENDER    = 1 << 13;
 const TW_FLAG_START_PAUSED        = 1 << 14;
 const TW_FLAG_NO_IMMEDIATE_RENDER = 1 << 16;
+const TW_FLAG_HAS_JS_DRIVER       = 1 << 18;
 
 export function channelIndex(propId, maxTargets, targetId) {
     if (maxTargets === 65536 && propId >= 0 && propId < 16 && targetId >= 0 && targetId < 65536) {
@@ -148,9 +149,14 @@ function parseEase(ease, customMap, gsapInstance = null) {
         return { id: Number.isFinite(ease) ? (ease | 0) : 2, p1: 0, p2: 0 };
     }
     if (typeof ease === "function") {
-        // Support built-in tagged eases (ExpoScale, CustomBounce, CustomWiggle) OR arbitrary JS ease fn!
+        // Support built-in tagged eases (ExpoScale, CustomBounce, CustomWiggle, CustomEase) OR arbitrary JS ease fn!
         if (ease._gsapEaseId !== undefined) {
-            return { id: ease._gsapEaseId, p1: ease._gsapP1 || 0, p2: ease._gsapP2 || 0 };
+            const ownerOk = !ease._gsapOwner || ease._gsapOwner === gsapInstance;
+            const genOk = ease._gsapResetGen === undefined ||
+                          (gsapInstance && (gsapInstance._resetGen | 0) === ease._gsapResetGen);
+            if (ownerOk && genOk) {
+                return { id: ease._gsapEaseId, p1: ease._gsapP1 || 0, p2: ease._gsapP2 || 0 };
+            }
         }
         if (gsapInstance) {
             const id = gsapInstance._registerFunctionEase(ease);
@@ -1710,6 +1716,7 @@ export class GsapWasm {
         this._dispatchDepth = 0;
         this._syncDepth = 0;
         this._viewGen = 0;
+        this._resetGen = 0;
         this._dirtySnapList = null;
         this._dirtySnapMask = null;
         this._numBox = [null, 0, 0, 0, 0];
@@ -2504,6 +2511,21 @@ export class GsapWasm {
             cbTargetIdx = list.length - 1;
         }
 
+        const hasWasmPlugin = !!(
+            vars.physics2D ||
+            vars.motionPath ||
+            (vars.morphSVG && typeof vars.morphSVG === "number")
+        );
+        const hasInlinePluginKey = typeof this._inlinePluginHook === "function" && !!(
+            (vars.morphSVG && typeof vars.morphSVG !== "number") ||
+            vars.drawSVG !== undefined ||
+            vars.text !== undefined ||
+            vars.scrambleText !== undefined ||
+            (vars.inertia && typeof vars.inertia === "object") ||
+            vars.scrollTo !== undefined ||
+            vars.code !== undefined
+        );
+
         const handles = [];
         for (let i = 0; i < list.length; i++) {
             const target = list[i];
@@ -2511,14 +2533,6 @@ export class GsapWasm {
             const stOff = staggerDelays ? staggerDelays[i] : 0;
             const delay = baseDelay + stOff;
             const myCb = (i === cbTargetIdx) ? cbFlags : 0;
-
-            const h = this._w.wasm_tween_begin(
-                tid, tlHandle, duration, delay,
-                ease.id, ease.p1, ease.p2,
-                repeat, repeatDelay, yoyo, ov, myCb, extraFlags
-            );
-            if (!h) continue;
-            handles.push(h);
 
             const curReader = (pid) => this._ch[pid][tid];
 
@@ -2549,18 +2563,33 @@ export class GsapWasm {
             const { props: toProps, extraJs: toExtra, extraCss: toCss, extraPct: toPct, colorKind, hasColor } = extractProps(
                 vars, target, i, list, toCurReader, toExtraCurReader
             );
+
+            const immediateApplyZero = (duration === 0 && tlHandle === 0 && delay <= 0 && !vars.paused);
+            const hasJsDrvFlag = (!immediateApplyZero && (toExtra.length > 0 || toCss.length > 0 || toPct.length > 0 || hasInlinePluginKey))
+                ? TW_FLAG_HAS_JS_DRIVER
+                : 0;
+
+            const h = this._w.wasm_tween_begin(
+                tid, tlHandle, duration, delay,
+                ease.id, ease.p1, ease.p2,
+                repeat, repeatDelay, yoyo, ov, myCb, extraFlags | hasJsDrvFlag
+            );
+            if (!h) continue;
+            handles.push(h);
+
             if (hasColor && isDOMElement(target)) {
                 this._domBatcher.setColorProp(tid, colorKind);
             }
 
+            let wasmMask = 0;
             for (let p = 0; p < toProps.length; p++) {
                 const pid = toProps[p][0];
+                wasmMask |= (1 << pid);
                 const toV = toProps[p][1];
                 const fromV = fromPropsMap && fromPropsMap.has(pid) ? fromPropsMap.get(pid) : toV;
                 this._w.wasm_tween_add_prop(h, pid, fromV, toV);
             }
 
-            const immediateApplyZero = (duration === 0 && tlHandle === 0 && delay <= 0 && !vars.paused);
             let drvItems = null;
             let drvCss = null;
             let drvUpdaters = null;
@@ -2629,7 +2658,10 @@ export class GsapWasm {
                             db.setPercent(tid, isY, eV);
                         }
                         const delta = eV - sV;
-                        drvUpdaters.push((r) => db.setPercent(tid, isY, sV + delta * r));
+                        const applyPct = (r) => db.setPercent(tid, isY, sV + delta * r);
+                        applyPct._target = target;
+                        applyPct._prop = pKey;
+                        drvUpdaters.push(applyPct);
                     } else {
                         const fromRaw = (modeFlags & TW_FLAG_FROM_TO) && fromPctMap && fromPctMap.has(pKey)
                             ? fromPctMap.get(pKey)
@@ -2642,6 +2674,8 @@ export class GsapWasm {
                                 applyCompiledCss(desc, r);
                                 db.setUnitTranslate(tid, isY, dummy.style.v);
                             };
+                            applyUnit._target = target;
+                            applyUnit._prop = pKey;
                             if (immediateApplyZero) applyUnit(1);
                             else if (extraFlags & TW_FLAG_IMMEDIATE_RENDER) applyUnit(0);
                             drvUpdaters.push(applyUnit);
@@ -2686,6 +2720,10 @@ export class GsapWasm {
 
             if (!immediateApplyZero && (drvItems || drvCss || drvUpdaters)) {
                 this._jsPropDrivers.set(h, {
+                    target,
+                    wasmMask,
+                    hasWasmPlugin,
+                    hasWasmProps: (wasmMask !== 0) || hasWasmPlugin,
                     easeId: ease.id,
                     easeP1: ease.p1,
                     easeP2: ease.p2,
@@ -2934,6 +2972,7 @@ export class GsapWasm {
                     done: false,
                     onUpdate: (created.length === 0) ? onUpdate : null,
                     onComplete: (created.length === 0) ? onComplete : null,
+                    _group: created,
                 };
                 tMap.set(propKey, track);
                 this._activeSprings.push(track);
@@ -3295,36 +3334,189 @@ export class GsapWasm {
         return handle;
     }
 
-    killTweensOf(targets, propName) {
+    killTweensOf(targets, propSpec) {
         this._ensureViews();
         let list;
         if (typeof targets === "string" && typeof document !== "undefined") {
             list = Array.from(document.querySelectorAll(targets));
         } else if (Array.isArray(targets)) {
-            list = targets;
+            list = targets.filter((t) => t !== null && t !== undefined);
+        } else if (
+            targets &&
+            typeof targets === "object" &&
+            !targets.nodeType &&
+            (typeof window === "undefined" || targets !== window) &&
+            (typeof targets[Symbol.iterator] === "function" ||
+                (typeof targets.length === "number" && targets.length >= 0 && Number.isInteger(targets.length)))
+        ) {
+            list = Array.from(targets).filter((t) => t !== null && t !== undefined);
         } else if (targets !== null && targets !== undefined) {
             list = [targets];
         } else {
             return;
         }
+        if (list.length === 0) return;
+
+        let allProps = true;
         let mask = 0xFFFF;
-        if (typeof propName === "string" && propName.trim().length > 0) {
+        let propNameSet = null;
+
+        const addPropToken = (raw) => {
+            const p = String(raw || "").trim();
+            if (!p) return;
+            propNameSet.add(p);
+            if (p === "scale") {
+                mask |= (1 << PROP.scaleX) | (1 << PROP.scaleY);
+                propNameSet.add("scaleX");
+                propNameSet.add("scaleY");
+            } else if (p === "color" || p === "backgroundColor") {
+                mask |= (1 << PROP.colorR) | (1 << PROP.colorG) | (1 << PROP.colorB);
+                propNameSet.add("colorR");
+                propNameSet.add("colorG");
+                propNameSet.add("colorB");
+            } else if (Object.hasOwn(PROP, p)) {
+                mask |= (1 << PROP[p]);
+            }
+        };
+
+        if (typeof propSpec === "string") {
+            if (propSpec.trim().length === 0) return;
+            allProps = false;
             mask = 0;
-            for (const rawPart of propName.split(",")) {
-                const p = rawPart.trim();
-                if (p === "scale") {
-                    mask |= (1 << PROP.scaleX) | (1 << PROP.scaleY);
-                } else if (p === "color" || p === "backgroundColor") {
-                    mask |= (1 << PROP.colorR) | (1 << PROP.colorG) | (1 << PROP.colorB);
-                } else if (Object.hasOwn(PROP, p)) {
-                    mask |= (1 << PROP[p]);
+            propNameSet = new Set();
+            for (const rawPart of propSpec.split(",")) addPropToken(rawPart);
+            if (propNameSet.size === 0) return;
+        } else if (Array.isArray(propSpec)) {
+            allProps = false;
+            mask = 0;
+            propNameSet = new Set();
+            for (let i = 0; i < propSpec.length; i++) {
+                const rawPart = propSpec[i];
+                if (typeof rawPart === "string") {
+                    for (const sub of rawPart.split(",")) addPropToken(sub);
                 }
             }
-            if (mask === 0) return; // unknown prop name -> don't kill unrelated properties!
+            if (propNameSet.size === 0) return;
+        } else if (propSpec && typeof propSpec === "object") {
+            allProps = false;
+            mask = 0;
+            propNameSet = new Set();
+            for (const k of Object.keys(propSpec)) {
+                if (propSpec[k]) addPropToken(k);
+            }
+            if (propNameSet.size === 0) return;
         }
+
+        const targetSet = new Set(list);
         for (const t of list) {
-            const tid = typeof t === "number" ? t : this._targetMap.get(t);
-            if (tid !== undefined) this._w.wasm_kill_tweens_of(tid, mask);
+            if (mask !== 0) {
+                const tid = typeof t === "number" ? t : this._targetMap.get(t);
+                if (tid !== undefined) this._w.wasm_kill_tweens_of(tid, mask);
+            }
+            if (t && typeof t === "object") {
+                const smap = this._springMap.get(t);
+                if (smap) {
+                    for (const [k, tr] of Array.from(smap.entries())) {
+                        if (allProps || propNameSet.has(k)) {
+                            tr.done = true;
+                            smap.delete(k);
+                            if ((tr.onUpdate || tr.onComplete) && Array.isArray(tr._group)) {
+                                for (let g = 0; g < tr._group.length; g++) {
+                                    const sib = tr._group[g];
+                                    if (sib && sib !== tr && !sib.done) {
+                                        if (tr.onUpdate && !sib.onUpdate) sib.onUpdate = tr.onUpdate;
+                                        if (tr.onComplete && !sib.onComplete) sib.onComplete = tr.onComplete;
+                                        break;
+                                    }
+                                }
+                            }
+                            tr.onUpdate = null;
+                            tr.onComplete = null;
+                        }
+                    }
+                    if (smap.size === 0) this._springMap.delete(t);
+                }
+            }
+        }
+
+        if (this._activeSprings.length > 0) {
+            this._activeSprings = this._activeSprings.filter((tr) => !tr.done);
+        }
+
+        if (this._jsPropDrivers.size > 0) {
+            for (const [h, drv] of Array.from(this._jsPropDrivers.entries())) {
+                let touched = false;
+                if (mask !== 0 && drv.target !== undefined && targetSet.has(drv.target)) {
+                    const prevMask = drv.wasmMask || 0;
+                    drv.wasmMask = prevMask & ~mask;
+                    if (allProps) drv.hasWasmPlugin = false;
+                    drv.hasWasmProps = (drv.wasmMask !== 0) || !!drv.hasWasmPlugin;
+                    if (drv.wasmMask !== prevMask || allProps) touched = true;
+                }
+                if (drv.items && drv.items.length > 0) {
+                    const nextItems = [];
+                    for (let i = 0; i < drv.items.length; i++) {
+                        const it = drv.items[i];
+                        if (targetSet.has(it.target) && (allProps || propNameSet.has(it.key))) {
+                            touched = true;
+                        } else {
+                            nextItems.push(it);
+                        }
+                    }
+                    drv.items = nextItems;
+                }
+                if (drv.cssDescs && drv.cssDescs.length > 0) {
+                    const nextCss = [];
+                    for (let i = 0; i < drv.cssDescs.length; i++) {
+                        const cd = drv.cssDescs[i];
+                        if (targetSet.has(cd.el) && (allProps || propNameSet.has(cd.prop))) {
+                            touched = true;
+                        } else {
+                            nextCss.push(cd);
+                        }
+                    }
+                    drv.cssDescs = nextCss;
+                }
+                if (drv.updaters && drv.updaters.length > 0) {
+                    if (allProps && (drv.target === undefined || targetSet.has(drv.target))) {
+                        drv.updaters = [];
+                        touched = true;
+                    } else if (!allProps) {
+                        const nextUpd = [];
+                        for (let i = 0; i < drv.updaters.length; i++) {
+                            const upd = drv.updaters[i];
+                            if (upd && upd._target && targetSet.has(upd._target) && upd._prop && propNameSet.has(upd._prop)) {
+                                touched = true;
+                            } else {
+                                nextUpd.push(upd);
+                            }
+                        }
+                        drv.updaters = nextUpd;
+                    }
+                }
+                if (touched) {
+                    const empty = (!drv.items || drv.items.length === 0) &&
+                                  (!drv.cssDescs || drv.cssDescs.length === 0) &&
+                                  (!drv.updaters || drv.updaters.length === 0);
+                    if (empty && (allProps || !drv.hasWasmProps)) {
+                        this._jsPropDrivers.delete(h);
+                        this._w.wasm_tween_kill(h);
+                        this._callbacks.delete(h);
+                    }
+                }
+            }
+        }
+
+        if (this._awaiters.size > 0) {
+            for (const anim of Array.from(this._awaiters)) {
+                if (!anim || !anim.isActive()) {
+                    this._awaiters.delete(anim);
+                    if (anim) {
+                        anim._killed = true;
+                        anim._resolvePromise();
+                    }
+                }
+            }
         }
     }
 
@@ -3764,6 +3956,7 @@ export class GsapWasm {
     reset() {
         this._ensureViews();
         this._w.wasm_reset();
+        this._resetGen++;
         this._lastTrackDirty = -1;
         this._dispatchDepth = 0;
         this._syncDepth = 0;

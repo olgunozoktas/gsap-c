@@ -356,6 +356,26 @@ export interface SpringHandle {
     progress(): number;
 }
 
+export interface GsapEffectConfig {
+    name: string;
+    defaults?: Record<string, unknown>;
+    effect: (targets: unknown, config: Record<string, unknown>) => TweenHandle | TimelineHandle | SpringHandle | void;
+    extendTimeline?: boolean;
+}
+
+export type CustomEaseFn = ((progress: number) => number) & {
+    id: string;
+    getSVGData(): string;
+};
+
+export declare class CustomEase {
+    constructor(gsap: GsapEngine);
+    create(id: string, data: string | ((progress: number) => number)): CustomEaseFn;
+    getSVGData(id: string): string;
+    static create(id: string, data: string | ((progress: number) => number)): CustomEaseFn;
+    static getSVGData(id: string): string;
+}
+
 export interface GsapMatchMedia {
     add(
         queryOrConditions: string | Record<string, string>,
@@ -419,12 +439,18 @@ export interface GsapEngine {
     getTweensOf(targets: unknown, onlyActive?: boolean): TweenHandle[];
     isTweening(target: unknown): boolean;
     delayedCall(delay: number, fn: (...args: unknown[]) => void, params?: unknown[]): TweenHandle;
-    killTweensOf(targets: unknown, propName?: string): void;
+    killTweensOf(targets: unknown, props?: string | string[] | Record<string, boolean>): void;
     quickTo(target: unknown, prop: string, vars?: TweenVars & SpringOptions & { spring?: boolean }): ((value: number) => TweenHandle | SpringHandle) & { tween?: TweenHandle | SpringHandle | null };
     quickSetter(target: unknown, prop: string, unit?: string): (value: number | string) => void;
     createTargetGroup(count: number): TargetGroup;
     registerDOMGroup(elements: ArrayLike<Element>): TargetGroup;
     registerEase(name: string, ease: string | ((progress: number) => number)): number;
+    registerEffect(cfg: GsapEffectConfig): (targets: unknown, config?: Record<string, unknown>) => TweenHandle | TimelineHandle | SpringHandle | void;
+    readonly effects: Record<string, (targets: unknown, config?: Record<string, unknown>) => TweenHandle | TimelineHandle | SpringHandle | void>;
+    readonly customEase: {
+        create(id: string, data: string | ((progress: number) => number)): CustomEaseFn;
+        getSVGData(id: string): string;
+    };
     registerMotionPath(cubicSegments: number[][]): number;
     registerPlugin(...plugins: unknown[]): void;
     context(fn?: (ctx: GsapContext) => void | (() => void), scope?: unknown): GsapContext;

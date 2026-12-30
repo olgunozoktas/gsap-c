@@ -2052,6 +2052,80 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 35: CustomEase.create(), extendTimeline registerEffect & Selective killTweensOf(propsObj) (v3.5)
+  // --------------------------------------------------------------------------
+  {
+    const box35 = document.getElementById("d35-box");
+    const stat35 = document.getElementById("d35-stat");
+    const readout35 = document.getElementById("d35-readout");
+    const btnHop = document.getElementById("d35-hop");
+    const btnEffect = document.getElementById("d35-effect");
+    const btnKillX = document.getElementById("d35-kill-x");
+    const btnReset35 = document.getElementById("d35-reset");
+    if (box35 && stat35 && readout35) {
+      const hopSvg = "M0,0 C0.126,0.382 0.282,0.674 0.44,0.822 0.632,1.002 0.818,1.001 1,1";
+      const hop35 = gsap.customEase.create("hop35", hopSvg);
+
+      gsap.registerEffect({
+        name: "popSlide35",
+        defaults: { duration: 1.2, x: 220, y: 26 },
+        extendTimeline: true,
+        effect: (targets, cfg) => {
+          const tl = gsap.timeline();
+          tl.to(targets, { x: cfg.x, duration: cfg.duration, ease: "hop35" }, 0);
+          tl.to(targets, { y: cfg.y, rotation: 180, duration: cfg.duration, ease: "power2.inOut" }, 0);
+          return tl;
+        },
+      });
+
+      let d35LastAction = "ready";
+      let d35Tl = null;
+      const killD35 = () => {
+        if (d35Tl) { d35Tl.kill(); d35Tl = null; }
+        gsap.killTweensOf(box35);
+      };
+      const sync35 = (note) => {
+        const rx = Number(gsap.getProperty(box35, "x") || 0).toFixed(1);
+        const ry = Number(gsap.getProperty(box35, "y") || 0).toFixed(1);
+        const rrot = Number(gsap.getProperty(box35, "rotation") || 0).toFixed(0);
+        readout35.textContent = `CustomEase("hop35") f(0.5)=${hop35(0.5).toFixed(3)} · x=${rx}px · y=${ry}px · rot=${rrot}° · state=${d35LastAction}`;
+        if (note) stat35.textContent = note;
+      };
+
+      const launchHop = () => {
+        killD35();
+        gsap.set(box35, { x: 0, y: 0, rotation: 0 });
+        d35LastAction = "CustomEase hop35";
+        gsap.to(box35, { x: 220, duration: 1.4, ease: "hop35", onUpdate: () => sync35() });
+        gsap.to(box35, { y: 32, rotation: 360, duration: 1.4, ease: "none", onUpdate: () => sync35() });
+        sync35('Running CustomEase("hop35") on X + independent Y/rotation');
+      };
+
+      if (btnHop) btnHop.addEventListener("click", launchHop);
+      if (btnEffect) btnEffect.addEventListener("click", () => {
+        killD35();
+        gsap.set(box35, { x: 0, y: 0, rotation: 0 });
+        d35LastAction = "tl.popSlide35()";
+        d35Tl = gsap.timeline({ onUpdate: () => sync35() });
+        d35Tl.popSlide35(box35, { x: 220, y: 28, duration: 1.2 });
+        sync35("Invoked tl.popSlide35() registered via extendTimeline: true!");
+      });
+      if (btnKillX) btnKillX.addEventListener("click", () => {
+        gsap.killTweensOf(box35, { x: true });
+        d35LastAction = "killed { x: true }";
+        sync35("gsap.killTweensOf(box, { x: true }) froze X while Y/rotation continue!");
+      });
+      if (btnReset35) btnReset35.addEventListener("click", () => {
+        killD35();
+        gsap.set(box35, { x: 0, y: 0, rotation: 0 });
+        d35LastAction = "reset";
+        sync35("Reset target — click CustomEase or tl.popSlide35()");
+      });
+      sync35();
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

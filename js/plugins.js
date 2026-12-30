@@ -1573,6 +1573,65 @@ export class PhysicsPropsPlugin {
     }
 }
 
+export class CustomEase {
+    constructor(gsap) {
+        if (!gsap || typeof gsap.registerEase !== "function") {
+            throw new TypeError("CustomEase requires a valid GSAP-C instance");
+        }
+        this._gsap = gsap;
+        this._paths = new Map();
+    }
+    create(id, data) {
+        if (typeof id !== "string" || !id.trim() || !isSafeKey(id.trim())) {
+            throw new Error("CustomEase: invalid ease id");
+        }
+        const key = id.trim();
+        const easeId = this._gsap.registerEase(key, data);
+        if (!easeId) {
+            throw new Error(`CustomEase: failed to compile ease "${key}"`);
+        }
+        const createdGen = this._gsap._resetGen | 0;
+        if (typeof data === "string") {
+            this._paths.set(key, { svg: data, gen: createdGen });
+        } else {
+            this._paths.delete(key);
+        }
+        const gsapRef = this._gsap;
+        const paths = this._paths;
+        const fn = (p) => {
+            if ((gsapRef._resetGen | 0) !== createdGen) return p;
+            return gsapRef._w.wasm_ease_eval(easeId, p, 0, 0);
+        };
+        fn._gsapEaseId = easeId;
+        fn._gsapP1 = 0;
+        fn._gsapP2 = 0;
+        fn._gsapOwner = gsapRef;
+        fn._gsapResetGen = createdGen;
+        fn.id = key;
+        fn.getSVGData = () => {
+            if ((gsapRef._resetGen | 0) !== createdGen) return "";
+            const entry = paths.get(key);
+            return entry && entry.gen === createdGen ? entry.svg : "";
+        };
+        return fn;
+    }
+    getSVGData(id) {
+        if (typeof id !== "string") return "";
+        const entry = this._paths.get(id.trim());
+        return entry && entry.gen === (this._gsap._resetGen | 0) ? entry.svg : "";
+    }
+    static create(id, data) {
+        if (!CustomEase._defaultInstance) {
+            throw new Error("CustomEase: no default GSAP-C instance registered; use gsap.customEase.create()");
+        }
+        return CustomEase._defaultInstance.create(id, data);
+    }
+    static getSVGData(id) {
+        return CustomEase._defaultInstance ? CustomEase._defaultInstance.getSVGData(id) : "";
+    }
+}
+CustomEase._defaultInstance = null;
+
 export class CustomBounce {
     constructor(gsap) { this._gsap = gsap; }
     create(strength = 0.7, squash = 2.0) {

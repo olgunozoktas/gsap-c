@@ -1650,8 +1650,10 @@ void gsap_kill_tweens_of(gsap_engine_t *e, uint32_t target_id, uint16_t prop_mas
                     if (tr->active && (eff_mask & (1u << tr->prop_id))) tr->active = 0;
                     tidx = tr->next_track;
                 }
-                if (tw->prop_mask == 0u) {
+                if (tw->prop_mask == 0u && !(tw->flags & GSAP_TW_FLAG_HAS_JS_DRIVER)) {
                     free_tween_slot(e, cur);
+                } else if (tw->prop_mask == 0u) {
+                    tw->inline_count = 0u;
                 } else if (tw->flags & GSAP_TW_FLAG_INITED) {
                     rebuild_inline_tracks(e, tw);
                 } else {
@@ -1661,6 +1663,30 @@ void gsap_kill_tweens_of(gsap_engine_t *e, uint32_t target_id, uint16_t prop_mas
         }
         cur = next;
     }
+}
+
+int gsap_tween_strip_props(gsap_engine_t *e, gsap_handle_t tw_h, uint16_t prop_mask) {
+    uint32_t slot = 0u;
+    gsap_tween_t *tw = resolve_tween(e, tw_h, &slot);
+    if (!tw || prop_mask == 0u) return 0;
+    if (!(tw->prop_mask & prop_mask)) return 0;
+    tw->prop_mask = (uint16_t)(tw->prop_mask & (uint16_t)(~prop_mask));
+    uint32_t tidx = tw->track_head;
+    while (tidx != GSAP_NO_SLOT) {
+        gsap_track_t *tr = &e->tracks[tidx];
+        if (tr->active && (prop_mask & (1u << tr->prop_id))) tr->active = 0;
+        tidx = tr->next_track;
+    }
+    if (tw->prop_mask == 0u) {
+        free_tween_slot(e, slot);
+        return 1; /* tween completely killed */
+    }
+    if (tw->flags & GSAP_TW_FLAG_INITED) {
+        rebuild_inline_tracks(e, tw);
+    } else {
+        tw->inline_count = 0u;
+    }
+    return 0; /* tween survived with remaining props */
 }
 
 int gsap_tween_reparent(gsap_engine_t *e, gsap_handle_t tw_h, gsap_handle_t parent_tl_h, double pos, int has_pos) {

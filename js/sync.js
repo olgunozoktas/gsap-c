@@ -30,6 +30,7 @@ import {
     TextPlugin,
     SplitText,
     PhysicsPropsPlugin,
+    CustomEase,
     CustomBounce,
     CustomWiggle,
     ExpoScaleEase,
@@ -52,6 +53,7 @@ export function createGsapSync(config = {}) {
 // Default ready-to-use synchronous singleton (mirrors `import gsap from "gsap"`)
 export const gsap = createGsapSync();
 export const ScrollTrigger = gsap.scrollTrigger;
+CustomEase._defaultInstance = gsap.customEase;
 export default gsap;
 
 export {
@@ -83,6 +85,7 @@ export {
     TextPlugin,
     SplitText,
     PhysicsPropsPlugin,
+    CustomEase,
     CustomBounce,
     CustomWiggle,
     ExpoScaleEase,

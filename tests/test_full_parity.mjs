@@ -1978,4 +1978,189 @@ test("30. v3.4 Zero-Knowledge Audit #9 hardening (F-9..F-14: null vars, nested o
     }
 });
 
+test("31. v3.5 CustomEase.create()/getSVGData(), killTweensOf(propsObj/springs/jsProps) & multi-instance registerEffect", () => {
+    const g1 = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+    const g2 = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. CustomEase.create(id, svgPath) & getSVGData(id) backed by WASM
+    const hopPath = "M0,0 C0.126,0.382 0.282,0.674 0.44,0.822 0.632,1.002 0.818,1.001 1,1";
+    const hopFn = g1.customEase.create("hop35", hopPath);
+    assert.equal(hopFn.id, "hop35");
+    assert.equal(hopFn.getSVGData(), hopPath);
+    assert.equal(g1.customEase.getSVGData("hop35"), hopPath);
+    assert.ok(hopFn(0.5) > 0.8 && hopFn(0.5) <= 1.01, `CustomEase hop(0.5) expected ~0.88, got ${hopFn(0.5)}`);
+
+    const ceObj = { x: 0 };
+    const ceTw = g1.to(ceObj, { x: 100, duration: 1.0, ease: "hop35" });
+    g1.tick(0.5);
+    assert.ok(Math.abs(ceObj.x - hopFn(0.5) * 100) < 0.5, `CustomEase tween x expected ${(hopFn(0.5) * 100).toFixed(1)}, got ${ceObj.x}`);
+    ceTw.kill();
+
+    // CustomEase also rejects prototype-polluting IDs
+    assert.throws(() => g1.customEase.create("__proto__", hopPath));
+
+    // 2. gsap.killTweensOf(target, { x: true }) object syntax + selective spring & arbitrary JS prop killing!
+    const multi = { x: 0, y: 0, score: 0 };
+    g1.to(multi, { x: 100, duration: 1.0, ease: "none" });
+    g1.to(multi, { y: 200, duration: 1.0, ease: "none" });
+    g1.to(multi, { score: 50, duration: 1.0, ease: "none" });
+    g1.tick(0.25); // x=25, y=50, score=12.5
+    g1.killTweensOf(multi, { x: true, score: true });
+    g1.tick(0.25); // x stays ~25, score stays ~12.5, y advances to 100!
+    assert.ok(Math.abs(multi.x - 25) < 1e-1, `killTweensOf({ x: true }) froze x at 25, got ${multi.x}`);
+    assert.ok(Math.abs(multi.score - 12.5) < 1e-1, `killTweensOf({ score: true }) froze arbitrary JS prop at 12.5, got ${multi.score}`);
+    assert.ok(Math.abs(multi.y - 100) < 1e-1, `untargeted y kept advancing to 100, got ${multi.y}`);
+
+    // killTweensOf also stops active springs selectively!
+    const sp = { x: 0, y: 0 };
+    g1.springTo(sp, { x: 100, y: 100 }, { stiffness: 220, damping: 18 });
+    g1.tick(0.05);
+    const spXBefore = sp.x;
+    g1.killTweensOf(sp, { x: true });
+    g1.tick(0.10);
+    assert.ok(Math.abs(sp.x - spXBefore) < 1e-6, `killTweensOf({ x: true }) stopped x spring`);
+    assert.ok(sp.y > spXBefore + 10, `untargeted y spring kept moving (${sp.y})`);
+    g1.killTweensOf(sp); // kill all remaining springs on sp
+    const spYBefore = sp.y;
+    g1.tick(0.10);
+    assert.ok(Math.abs(sp.y - spYBefore) < 1e-6, "killTweensOf(sp) stopped all remaining springs");
+
+    // 3. Multi-instance gsap.registerEffect({ extendTimeline: true }) isolation!
+    let fx1Hits = 0, fx2Hits = 0;
+    g1.registerEffect({
+        name: "pulseIso35",
+        defaults: { duration: 0.5 },
+        extendTimeline: true,
+        effect: (targets, cfg) => { fx1Hits++; return g1.to(targets, { x: 100, duration: cfg.duration, ease: "none" }); },
+    });
+    g2.registerEffect({
+        name: "pulseIso35",
+        defaults: { duration: 0.5 },
+        extendTimeline: true,
+        effect: (targets, cfg) => { fx2Hits++; return g2.to(targets, { x: 200, duration: cfg.duration, ease: "none" }); },
+    });
+    const t1 = { x: 0 }, t2 = { x: 0 };
+    const tl1 = g1.timeline();
+    const tl2 = g2.timeline();
+    tl1.pulseIso35(t1);
+    tl2.pulseIso35(t2);
+    assert.equal(fx1Hits, 1, "g1 timeline dispatched to g1.effects");
+    assert.equal(fx2Hits, 1, "g2 timeline dispatched to g2.effects (zero cross-instance leak)");
+    g1.tick(0.5);
+    g2.tick(0.5);
+    assert.ok(Math.abs(t1.x - 100) < 1e-1);
+    assert.ok(Math.abs(t2.x - 200) < 1e-1);
+});
+
+let audit10SpringProm = null;
+let audit10SpringResolved = false;
+
+test("32. v3.5 Zero-Knowledge Audit #10 hardening (J-1..J-5: JS/mixed/percent killTweensOf, spring handoff & await, iterables, CustomEase reset/cross-inst, registerEffect proto isolation)", () => {
+    const g1 = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+    const g2 = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // J-1a: JS-only tween killed via killTweensOf({ score: true }) stops isTweening & suppresses onComplete
+    const jsOnly = { score: 0 };
+    let jsOnlyDone = 0;
+    g1.to(jsOnly, { score: 100, duration: 1.0, ease: "none", onComplete: () => { jsOnlyDone++; } });
+    g1.tick(0.25);
+    g1.killTweensOf(jsOnly, { score: true });
+    assert.equal(g1.isTweening(jsOnly), false, "J-1a: JS-only tween handle killed when all JS props stripped");
+    g1.tick(1.0);
+    assert.equal(jsOnlyDone, 0, "J-1a: killed JS-only tween must NOT fire onComplete");
+
+    // J-1b: Mixed WASM + JS tween: killing { x: true } preserves score; then killing "score" kills handle
+    const mixed = { x: 0, score: 0 };
+    let mixedDone = 0;
+    g1.to(mixed, { x: 100, score: 80, duration: 1.0, ease: "none", onComplete: () => { mixedDone++; } });
+    g1.tick(0.25); // x=25, score=20
+    g1.killTweensOf(mixed, { x: true });
+    g1.tick(0.25); // x stays 25, score reaches 40
+    assert.ok(Math.abs(mixed.x - 25) < 1e-1, `J-1b: mixed x stopped at 25, got ${mixed.x}`);
+    assert.ok(Math.abs(mixed.score - 40) < 1e-1, `J-1b: mixed score survived x kill -> 40, got ${mixed.score}`);
+    assert.equal(g1.isTweening(mixed), true, "J-1b: mixed tween stays active while score runs");
+    g1.killTweensOf(mixed, "score");
+    assert.equal(g1.isTweening(mixed), false, "J-1b: mixed tween killed once remaining score stripped");
+    g1.tick(1.0);
+    assert.equal(mixedDone, 0, "J-1b: fully stripped mixed tween suppresses onComplete");
+
+    // J-1c: Selective xPercent kill on DOM-like element preserves yPercent
+    const fakeEl = {
+        nodeType: 1,
+        style: { transform: "", opacity: "1", setProperty(k, v) { this[k] = v; }, getPropertyValue(k) { return this[k] || ""; } },
+    };
+    g1.to(fakeEl, { xPercent: 100, yPercent: 200, duration: 1.0, ease: "none" });
+    g1.tick(0.25);
+    g1.killTweensOf(fakeEl, "xPercent");
+    g1.tick(0.25);
+    assert.ok(fakeEl.style.transform.includes("25%") && fakeEl.style.transform.includes("100%"),
+        `J-1c: xPercent froze at 25% while yPercent advanced to 100% (transform=${fakeEl.style.transform})`);
+
+    // J-2a: Partial spring kill hands off onComplete to surviving sibling track
+    const sp = { x: 0, y: 0 };
+    let spComplete = 0;
+    g1.springTo(sp, { x: 100, y: 100 }, { stiffness: 300, damping: 24, onComplete: () => { spComplete++; } });
+    g1.tick(0.05);
+    g1.killTweensOf(sp, { x: true });
+    for (let i = 0; i < 60; i++) g1.tick(0.05);
+    assert.equal(spComplete, 1, "J-2a: surviving y spring track inherited and fired onComplete");
+
+    // J-2b: Full spring kill via killTweensOf resolves awaited .then() immediately without another tick()
+    const sp2 = { x: 0 };
+    const spH = g1.springTo(sp2, { x: 100 }, { stiffness: 200, damping: 18 });
+    audit10SpringProm = spH.then(() => { audit10SpringResolved = true; });
+    g1.killTweensOf(sp2);
+    assert.equal(spH._killed, true, "J-2b: spring handle marked _killed on killTweensOf");
+    assert.equal(spH._resolve, null, "J-2b: spring promise resolver invoked immediately without tick()");
+
+    // J-3: Set / array-like targets + array / empty / whitespace propSpec
+    const a1 = { x: 0, y: 0 }, a2 = { x: 0, y: 0 };
+    g1.to([a1, a2], { x: 100, y: 200, duration: 1.0, ease: "none" });
+    g1.tick(0.25);
+    g1.killTweensOf(new Set([a1]), []);      // empty array: no-op
+    g1.killTweensOf(a1, "   ");              // whitespace string: no-op
+    g1.tick(0.25); // both reach x=50, y=100
+    assert.ok(Math.abs(a1.x - 50) < 1e-1 && Math.abs(a1.y - 100) < 1e-1, "J-3: empty array / whitespace propSpec is a safe no-op");
+    g1.killTweensOf({ 0: a1, 1: a2, length: 2 }, ["x"]);
+    g1.tick(0.25); // x frozen at 50, y reaches 150
+    assert.ok(Math.abs(a1.x - 50) < 1e-1 && Math.abs(a2.x - 50) < 1e-1, "J-3: array-like targets + array propSpec killed x");
+    assert.ok(Math.abs(a1.y - 150) < 1e-1 && Math.abs(a2.y - 150) < 1e-1, "J-3: array propSpec preserved y");
+
+    // J-4: CustomEase post-reset() safety + cross-instance safety + constructor guard
+    const hopPath = "M0,0 C0.126,0.382 0.282,0.674 0.44,0.822 0.632,1.002 0.818,1.001 1,1";
+    const ceFn = g1.customEase.create("hopAudit10", hopPath);
+    // Cross-instance usage: passing g1's CustomEase fn to g2 must not read g1's slot on g2
+    const crossObj = { x: 0 };
+    g2.to(crossObj, { x: 100, duration: 1.0, ease: ceFn });
+    g2.tick(0.5);
+    assert.ok(Math.abs(crossObj.x - ceFn(0.5) * 100) < 1.0, `J-4: cross-instance CustomEase fn evaluated accurately (${crossObj.x})`);
+    g1.reset();
+    assert.equal(ceFn.getSVGData(), "", "J-4: fn.getSVGData() invalidates cleanly after reset()");
+    assert.equal(g1.customEase.getSVGData("hopAudit10"), "", "J-4: customEase.getSVGData(id) invalidates cleanly after reset()");
+    assert.equal(ceFn(0.5), 0.5, "J-4: CustomEase fn after reset() safely falls back to linear without reading stale WASM slot");
+
+    // J-5: registerEffect validation, Object.prototype protection & per-instance timeline prototype isolation
+    assert.throws(() => g1.registerEffect({ name: "   ", effect: () => {} }), "J-5: empty/whitespace effect name throws");
+    assert.throws(() => g1.registerEffect({ name: "__proto__", effect: () => {} }), "J-5: __proto__ throws");
+    const origToString = g1.timeline().toString;
+    g1.registerEffect({
+        name: "toString",
+        extendTimeline: true,
+        defaults: null,
+        effect: (targets) => g1.to(targets, { x: 50, duration: 0.2 }),
+    });
+    assert.equal(g1.timeline().toString, origToString, "J-5: registerEffect does not clobber TimelineHandle/Object.prototype.toString");
+    g1.registerEffect({
+        name: "onlyOnG1Audit10",
+        extendTimeline: true,
+        defaults: 42,
+        effect: (targets) => g1.to(targets, { x: 77, duration: 0.2, ease: "none" }),
+    });
+    assert.equal(typeof g1.timeline().onlyOnG1Audit10, "function", "J-5: g1 timeline receives onlyOnG1Audit10");
+    assert.equal(g2.timeline().onlyOnG1Audit10, undefined, "J-5: g2 timeline does NOT see g1-only effect");
+});
+
+await audit10SpringProm;
+assert.equal(audit10SpringResolved, true, "J-2b: awaited spring promise resolved cleanly");
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);
