@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GSAP-C v3.3 Interactive Showcase Studio — Real WASM SIMD128 Engine</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e7c47'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='700' font-size='18' fill='white'%3EG%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --accent: #18e299;
+      --accent-hover: #0fa76e;
+      --accent-soft: rgba(24, 226, 153, 0.14);
+      --accent-text: #45f0b3;
+      --cyan: #38bdf8;
+      --purple: #a78bfa;
+      --bg: #090b10;
+      --surface: #111622;
+      --surface-2: #161d2d;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --fg: #eef2f9;
+      --muted: #94a3b8;
+      --stage: #06080d;
+      --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    }
+    [data-theme="light"] {
+      --accent: #18e299;
+      --accent-hover: #0fa76e;
+      --accent-soft: rgba(24, 226, 153, 0.14);
+      --accent-text: #096342;
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --fg: #0f172a;
+      --muted: #475569;
+      --stage: #0a0e17;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      background:
+        radial-gradient(900px 420px at 85% -10%, rgba(24, 226, 153, 0.11), transparent 65%),
+        radial-gradient(760px 380px at 10% -15%, rgba(56, 189, 248, 0.09), transparent 60%),
+        var(--bg);
+      color: var(--fg);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      padding: 12px 24px;
+      border-bottom: 1px solid var(--border);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      backdrop-filter: blur(12px);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .hdr-left, .hdr-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.025em;
+      color: var(--fg);
+      text-decoration: none;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #18e299, #38bdf8);
+      color: #061310;
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+      color: var(--accent-text);
+    }
+    .pill.neutral {
+      background: var(--surface);
+      border-color: var(--border-strong);
+      color: var(--fg);
+    }
+    .nav-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--fg);
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .nav-btn:hover { border-color: var(--accent); }
+    main {
+      max-width: 1200px;
+      margin: 24px auto 64px;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+    }
+    section.wide { grid-column: 1 / -1; }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+    }
+    h2 { margin: 0; font-size: 15.5px; font-weight: 800; letter-spacing: -0.02em; }
+    .sub { font-size: 12.5px; color: var(--muted); }
+    .stat { font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; color: var(--accent-text); }
+    .controls { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+    button.ctl {
+      background: var(--surface-2);
+      color: var(--fg);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 140ms, background 140ms, transform 90ms;
+    }
+    button.ctl:hover { border-color: var(--accent); }
+    button.ctl:active { transform: translateY(1px); }
+    button.ctl.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #061310;
+    }
+    button.ctl.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+    .stage {
+      background:
+        radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px) 0 0 / 22px 22px,
+        var(--stage);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+    }
+    canvas#soa-canvas {
+      width: 100%;
+      height: 290px;
+      display: block;
+      cursor: crosshair;
+    }
+    .spring-arena {
+      height: 230px;
+      cursor: crosshair;
+      user-select: none;
+    }
+    .spring-ghost {
+      position: absolute;
+      width: 38px;
+      height: 38px;
+      margin-left: -19px;
+      margin-top: -19px;
+      border-radius: 12px;
+      border: 1.5px solid rgba(24, 226, 153, 0.35);
+      pointer-events: none;
+      left: 0;
+      top: 0;
+    }
+    .spring-puck {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      margin-left: -22px;
+      margin-top: -22px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #18e299, #38bdf8);
+      box-shadow: 0 0 28px rgba(24, 226, 153, 0.55);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 800;
+      color: #061310;
+      pointer-events: none;
+      will-change: transform;
+      left: 0;
+      top: 0;
+    }
+    .spring-cross {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      margin-left: -12px;
+      margin-top: -12px;
+      border-radius: 50%;
+      border: 1.5px dashed rgba(56, 189, 248, 0.8);
+      pointer-events: none;
+      left: 0;
+      top: 0;
+    }
+    .prism-stage {
+      height: 230px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 16px;
+    }
+    .prism-card {
+      width: 240px;
+      height: 114px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #18e299, #38bdf8, #a78bfa);
+      color: #061310;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-weight: 800;
+      box-shadow: 0 12px 34px rgba(24, 226, 153, 0.4);
+      clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%);
+      filter: blur(0px) hue-rotate(0deg) saturate(1.15);
+      will-change: transform, filter, clip-path, box-shadow;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 6px;
+      padding: 12px;
+    }
+    .tile {
+      aspect-ratio: 1;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #18e299, #38bdf8);
+      cursor: pointer;
+      will-change: transform, opacity;
+      box-shadow: 0 2px 8px rgba(24, 226, 153, 0.22);
+    }
+    .svg-dual {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 10px;
+      padding: 10px;
+      align-items: center;
+    }
+    .svg-dual svg {
+      width: 100%;
+      height: 210px;
+      display: block;
+      background: #0c111d;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      touch-action: none;
+    }
+    .scramble-box {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 800;
+      color: #45f0b3;
+      padding: 12px 14px;
+      background: #0c111d;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      text-align: center;
+      letter-spacing: 0.03em;
+    }
+    .code-pre {
+      margin: 0;
+      padding: 12px 14px;
+      min-height: 156px;
+      background: #0c111d;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 10px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.6;
+      overflow-x: auto;
+      color: #e2e8f0;
+    }
+    .gsap-tok-keyword { color: #45f0b3; font-weight: 600; }
+    .gsap-tok-string  { color: #fcd34d; }
+    .gsap-tok-number  { color: #38bdf8; }
+    .gsap-tok-comment { color: #64748b; font-style: italic; }
+    .gsap-tok-fn      { color: #5eead4; font-weight: 600; }
+    .gsap-tok-prop    { color: #7dd3fc; }
+    .gsap-tok-punct   { color: #94a3b8; }
+    .gsap-tok-ln      { color: #64748b; user-select: none; }
+    .gsap-code-cursor { color: #18e299; font-weight: 800; }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+      .svg-dual { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="hdr-left">
+      <a href="../index.html" class="nav-btn">&larr; Docs</a>
+      <a href="../index.html" class="brand">
+        <span class="brand-mark">G</span>
+        <span>GSAP-C v3.3 Showcase Studio</span>
+      </a>
+      <span id="engine-badge" class="pill">Booting WASM...</span>
+    </div>
+    <div class="hdr-right">
+      <span id="perf-badge" class="pill neutral">60 FPS · 0.00 ms</span>
+      <div class="controls" role="group" aria-label="Global exportRoot playback controls">
+        <button id="root-toggle" class="nav-btn" type="button">Pause All</button>
+        <button id="root-slow" class="nav-btn" type="button">0.25&times;</button>
+        <button id="root-norm" class="nav-btn" type="button">1&times;</button>
+        <button id="root-fast" class="nav-btn" type="button">2&times;</button>
+      </div>
+      <a href="./migration-dashboard.html" class="nav-btn">Migration Dashboard</a>
+      <button id="theme-btn" class="nav-btn" type="button">Light</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- STAGE 1: 25,000-PARTICLE ZERO-COPY WASM SIMD128 CANVAS -->
+    <section class="card wide">
+      <div class="card-head">
+        <h2>1. Bulk SoA Galaxy — 25,000 Vectorized WASM SIMD128 Particles</h2>
+        <span id="particle-stat" class="stat">25,000 targets · 0.00 ms/tick</span>
+      </div>
+      <div class="sub">Zero-copy <code>Float64Array</code> views straight into WASM linear memory + direct <code>Uint32Array</code> pixel buffer rendering. Move cursor over the canvas to warp the field!</div>
+      <div class="controls">
+        <button id="btn-vortex" class="ctl primary" type="button">3D Torus Vortex</button>
+        <button id="btn-ring" class="ctl" type="button">Ring Burst (elastic.out)</button>
+        <button id="btn-grid" class="ctl" type="button">2D Grid Wave (back.out)</button>
+        <button id="btn-spring" class="ctl" type="button">Spring Pulse (spring.bouncy)</button>
+      </div>
+      <div class="stage">
+        <canvas id="soa-canvas" width="1120" height="290"></canvas>
+      </div>
+    </section>
+
+    <!-- STAGE 2: ANALYTICAL C/WASM SPRING PHYSICS -->
+    <section class="card">
+      <div class="card-head">
+        <h2>2. Analytical C/WASM Spring Physics (<code>gsap.springTo</code> &amp; <code>quickTo</code>)</h2>
+        <span id="spring-stat" class="stat">k=220 c=14 · Velocity Preserved</span>
+      </div>
+      <div class="sub">Click anywhere or toggle <code>quickTo</code> spring hover tracking — mid-flight momentum is preserved analytically in C11/WASM!</div>
+      <div class="controls">
+        <button id="sp-snappy" class="ctl primary" type="button">Snappy</button>
+        <button id="sp-bouncy" class="ctl" type="button">Bouncy</button>
+        <button id="sp-wobbly" class="ctl" type="button">Wobbly</button>
+        <button id="sp-gentle" class="ctl" type="button">Gentle</button>
+        <button id="sp-follow" class="ctl" type="button">Spring quickTo: Off</button>
+      </div>
+      <div id="spring-arena" class="stage spring-arena">
+        <div id="spring-cross" class="spring-cross"></div>
+        <div id="spring-g1" class="spring-ghost"></div>
+        <div id="spring-g2" class="spring-ghost"></div>
+        <div id="spring-puck" class="spring-puck">C11</div>
+      </div>
+    </section>
+
+    <!-- STAGE 3: COMPLEX CSS & PERCENTAGE KEYFRAMES -->
+    <section class="card">
+      <div class="card-head">
+        <h2>3. Complex CSS &amp; Percentage Keyframes (1.63&times; Chrome Win)</h2>
+        <span id="css-stat" class="stat">Float64Array CSS Compiler</span>
+      </div>
+      <div class="sub">Hardware-accelerated <code>clip-path: polygon()</code>, <code>filter</code>, <code>box-shadow</code>, and <code>--glow</code> driven by GSAP 3.9+ percentage keyframes.</div>
+      <div class="controls">
+        <button id="css-kf" class="ctl primary" type="button">Run % Keyframes</button>
+        <button id="css-diamond" class="ctl" type="button">ClipPath Diamond</button>
+        <button id="css-glow" class="ctl" type="button">Filter + Glow</button>
+        <button id="css-reset" class="ctl" type="button">Reset</button>
+      </div>
+      <div class="stage prism-stage">
+        <div id="prism-card" class="prism-card">
+          <span style="font-size:15px;">GSAP-C PRISM</span>
+          <span style="font-size:11px;opacity:0.78;">clipPath · filter · boxShadow</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAGE 4: 2D STAGGER DOM GRID -->
+    <section class="card">
+      <div class="card-head">
+        <h2>4. 2D Stagger DOM Ripple Grid (10&times;6)</h2>
+        <span id="grid-stat" class="stat">Click any tile for radial wave</span>
+      </div>
+      <div class="controls">
+        <button id="btn-stagger-center" class="ctl primary" type="button">From Center</button>
+        <button id="btn-stagger-edges" class="ctl" type="button">From Edges</button>
+        <button id="btn-stagger-random" class="ctl" type="button">Random Spring</button>
+      </div>
+      <div class="stage">
+        <div id="stagger-grid" class="grid"></div>
+      </div>
+    </section>
+
+    <!-- STAGE 5: INTERACTIVE BEZIER EDITOR + MORPHSVG -->
+    <section class="card">
+      <div class="card-head">
+        <h2>5. MIT Bezier Path Editor &amp; C/WASM MorphSVG</h2>
+        <span id="morph-stat" class="stat">Drag SVG handles live!</span>
+      </div>
+      <div class="controls">
+        <button id="btn-morph-next" class="ctl primary" type="button">Morph Shape</button>
+        <button id="btn-path-reset" class="ctl" type="button">Reset Bezier</button>
+      </div>
+      <div class="stage svg-dual">
+        <svg id="bezier-svg" viewBox="0 0 340 200" aria-label="Interactive Bezier Path Editor">
+          <path id="bezier-path" d="M 28,155 C 90,22 140,22 170,100 C 200,178 250,178 312,45" fill="none" stroke="rgba(24,226,153,0.45)" stroke-width="2.5" />
+          <g id="bezier-ship"><polygon points="11,0 -8,-6 -4,0 -8,6" fill="#18e299" stroke="#ffffff" stroke-width="1.2" /></g>
+        </svg>
+        <svg viewBox="0 0 100 100" aria-label="MorphSVG Shape">
+          <path id="morph-path" fill="rgba(24,226,153,0.22)" stroke="#18e299" stroke-width="2.6" stroke-linejoin="round" />
+        </svg>
+      </div>
+    </section>
+
+    <!-- STAGE 6: ZERO-INNERHTML SCRAMBLETEXT & CODEPLUGIN -->
+    <section class="card wide">
+      <div class="card-head">
+        <h2>6. Zero-<code>innerHTML</code> <code>ScrambleText</code> &amp; <code>CodePlugin</code> Typewriter</h2>
+        <span id="code-stat" class="stat">100% DOM textContent · CSP Strict</span>
+      </div>
+      <div class="controls">
+        <button id="btn-scramble" class="ctl primary" type="button">Scramble Banner</button>
+        <button id="btn-code-chars" class="ctl" type="button">Reveal Code (Chars)</button>
+        <button id="btn-code-lines" class="ctl" type="button">Reveal Code (Lines)</button>
+      </div>
+      <div class="stage" style="padding:14px;display:flex;flex-direction:column;gap:12px;">
+        <div id="scramble-out" class="scramble-box">GSAP-C v2.6 · 23/23 SWEEP VS GSAP 3.15.1</div>
+        <pre id="code-out" class="code-pre"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="./browser-demo.js"></script>
+</body>
+</html>
