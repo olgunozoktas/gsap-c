@@ -340,9 +340,18 @@ class TweenHandle {
         this._bulkHandle = bulkHandle | 0;
         this._targets = targets || bulkTargets || null;
         this._spec = spec;
-        this._startTime = spec && spec.hasPos ? spec.posOverride : 0;
+        const initDelay = meta && Number.isFinite(meta.delay) ? meta.delay : 0;
+        if (spec && spec.hasPos) {
+            this._startTime = spec.posOverride;
+        } else if (spec && spec.tlHandle) {
+            this._startTime = 0;
+        } else {
+            const rootNow = gsap && gsap.globalTimeline ? gsap.globalTimeline.time() : 0;
+            this._startTime = rootNow + initDelay;
+        }
+        this._parent = null;
         this._dur = meta && Number.isFinite(meta.duration) ? meta.duration : 0.5;
-        this._delay = meta && Number.isFinite(meta.delay) ? meta.delay : 0;
+        this._delay = initDelay;
         this._repeat = meta && Number.isFinite(meta.repeat) ? (meta.repeat | 0) : 0;
         this._repeatDelay = meta && Number.isFinite(meta.repeatDelay) ? meta.repeatDelay : 0;
         this._yoyo = !!(meta && meta.yoyo);
@@ -356,6 +365,62 @@ class TweenHandle {
             : (spec && spec.toVars && typeof spec.toVars === "object" ? { ...spec.toVars } : {});
         this._id = null;
         this._killed = false;
+    }
+    _mergedVars() {
+        const base = this._spec && this._spec.toVars && typeof this._spec.toVars === "object" ? this._spec.toVars : {};
+        return {
+            ...base,
+            ...(this.vars || {}),
+            duration: this._dur,
+            delay: this._delay,
+            repeat: this._repeat,
+            repeatDelay: this._repeatDelay,
+            yoyo: this._yoyo,
+            paused: this._paused,
+            reversed: this._reversed,
+        };
+    }
+    _promoteFromBulk(tlHandle = 0, hasPos = 0, posOverride = 0) {
+        if (!this._bulkHandle || !this._spec) return false;
+        const w = this._gsap._w;
+        const prevTs = typeof w.wasm_bulk_get_timescale === "function" ? w.wasm_bulk_get_timescale(this._bulkHandle) : 1;
+        const prevProg = typeof w.wasm_bulk_get_progress === "function" ? w.wasm_bulk_get_progress(this._bulkHandle) : 0;
+        w.wasm_bulk_kill(this._bulkHandle);
+        this._bulkHandle = 0;
+        this._bulkTargets = null;
+        const spec = this._spec;
+        spec.tlHandle = tlHandle;
+        spec.hasPos = hasPos;
+        spec.posOverride = posOverride;
+        const merged = this._mergedVars();
+        if (tlHandle) merged.delay = 0;
+        const promoted = this._gsap._createTweens(
+            spec.targets, spec.fromVars, merged,
+            spec.modeFlags, tlHandle, hasPos, posOverride, true, true
+        );
+        this._handles = promoted._handles;
+        this._h = promoted._h;
+        this._targets = promoted._targets;
+        if (Number.isFinite(prevTs) && prevTs > 0 && prevTs !== 1) {
+            for (const h of this._handles) w.wasm_tween_set_timescale(h, prevTs);
+        }
+        if (!tlHandle && prevProg > 0 && prevProg < 1) {
+            for (const h of this._handles) w.wasm_tween_progress(h, prevProg);
+        }
+        if (this._dynCbs && this._handles.length > 0) {
+            const ctrlH = this._handles[this._handles.length - 1];
+            const entry = this._gsap._callbacks.get(ctrlH) || {};
+            let flags = 0;
+            if (this._dynCbs.onStart) { entry.onStart = this._dynCbs.onStart; flags |= CB_START; }
+            if (this._dynCbs.onUpdate) { entry.onUpdate = this._dynCbs.onUpdate; flags |= CB_UPDATE; }
+            if (this._dynCbs.onRepeat) { entry.onRepeat = this._dynCbs.onRepeat; flags |= CB_REPEAT; }
+            if (this._dynCbs.onComplete) { entry.onComplete = this._dynCbs.onComplete; flags |= CB_COMPLETE; }
+            if (this._dynCbs.onReverseComplete) { entry.onReverseComplete = this._dynCbs.onReverseComplete; flags |= CB_REVERSE_COMPLETE; }
+            this._gsap._callbacks.set(ctrlH, entry);
+            if (typeof w.wasm_tween_set_cb_flags === "function") w.wasm_tween_set_cb_flags(ctrlH, flags);
+            this._dynCbs = null;
+        }
+        return true;
     }
     get ratio() {
         const p = this.progress();
@@ -383,9 +448,14 @@ class TweenHandle {
         }
         return this;
     }
-    totalDuration() {
-        if (this._repeat < 0) return 1e12;
-        return this._dur * (this._repeat + 1) + this._repeatDelay * this._repeat;
+    totalDuration(val) {
+        const cur = this._repeat < 0 ? 1e12 : (this._dur * (this._repeat + 1) + this._repeatDelay * this._repeat);
+        if (val === undefined) return cur;
+        const target = +val;
+        if (Number.isFinite(target) && target > 0 && cur > 0 && cur < 1e11) {
+            this.timeScale(cur / target);
+        }
+        return this;
     }
     delay(val) {
         if (val === undefined) return this._delay;
@@ -393,9 +463,15 @@ class TweenHandle {
         if (!Number.isFinite(d) || d < 0) return this;
         this._delay = d;
         if (this.vars) this.vars.delay = d;
+        if (this._bulkHandle) {
+            this._promoteFromBulk(0, 0, 0);
+        }
         const w = this._gsap._w;
         if (typeof w.wasm_tween_set_delay === "function") {
             for (const h of this._handles) w.wasm_tween_set_delay(h, d);
+        }
+        if (!this._parent) {
+            this._startTime = this._gsap.globalTimeline.time() + d;
         }
         return this;
     }
@@ -419,6 +495,9 @@ class TweenHandle {
         if (!Number.isFinite(d) || d < 0) return this;
         this._repeatDelay = d;
         if (this.vars) this.vars.repeatDelay = d;
+        if (this._bulkHandle) {
+            this._promoteFromBulk(0, 0, 0);
+        }
         const w = this._gsap._w;
         if (typeof w.wasm_tween_set_repeat_delay === "function") {
             for (const h of this._handles) w.wasm_tween_set_repeat_delay(h, d);
@@ -439,7 +518,20 @@ class TweenHandle {
         }
         return this;
     }
-    startTime() { return this._startTime; }
+    startTime(val) {
+        if (val === undefined) return this._startTime;
+        const st = +val;
+        if (!Number.isFinite(st) || st < 0) return this;
+        this._startTime = st;
+        if (this._bulkHandle) {
+            this._promoteFromBulk(0, 0, 0);
+        }
+        const w = this._gsap._w;
+        if (typeof w.wasm_tween_set_start_time === "function") {
+            for (const h of this._handles) w.wasm_tween_set_start_time(h, st);
+        }
+        return this;
+    }
     endTime(includeRepeats = true) {
         const span = includeRepeats ? this.totalDuration() : this._dur;
         return this._startTime + span / (this.timeScale() || 1);
@@ -535,7 +627,7 @@ class TweenHandle {
         this._handles = [];
         this._h = 0;
         const fresh = this._gsap._createTweens(
-            spec.targets, spec.fromVars, spec.toVars,
+            spec.targets, spec.fromVars, this._mergedVars(),
             spec.modeFlags, spec.tlHandle, spec.hasPos, spec.posOverride, true
         );
         this._handles = fresh._handles;
@@ -703,6 +795,7 @@ class TweenHandle {
         this._gsap._awaiters.delete(this);
         this._resolvePromise();
         const w = this._gsap._w;
+        const hadBulkHandle = !!this._bulkHandle;
         if (this._bulkHandle) {
             w.wasm_bulk_kill(this._bulkHandle);
             this._bulkHandle = 0;
@@ -712,7 +805,7 @@ class TweenHandle {
             this._gsap._callbacks.delete(h);
             this._gsap._jsPropDrivers.delete(h);
         }
-        if (this._bulkTargets && this._bulkTargets.length > 0) {
+        if (!hadBulkHandle && this._handles.length === 0 && this._bulkTargets && this._bulkTargets.length > 0) {
             this._gsap.killTweensOf(this._bulkTargets);
             this._bulkTargets = null;
         }
@@ -739,8 +832,11 @@ class TimelineHandle {
         this._lastStart = 0;
         this._lastDur = 0;
         this._hasLastChild = false;
-        this._startTime = 0;
-        this._delay = meta && Number.isFinite(meta.delay) ? meta.delay : 0;
+        const initDelay = meta && Number.isFinite(meta.delay) ? meta.delay : 0;
+        const rootNow = gsap && gsap.globalTimeline ? gsap.globalTimeline.time() : 0;
+        this._startTime = rootNow + initDelay;
+        this._parent = null;
+        this._delay = initDelay;
         this._repeat = meta && Number.isFinite(meta.repeat) ? (meta.repeat | 0) : 0;
         this._repeatDelay = meta && Number.isFinite(meta.repeatDelay) ? meta.repeatDelay : 0;
         this._yoyo = !!(meta && meta.yoyo);
@@ -978,31 +1074,34 @@ class TimelineHandle {
             if (!this._gsap._w.wasm_timeline_reparent(child._h, this._h, start, 1)) {
                 return this;
             }
+            const ri = this._gsap._rootAnims.indexOf(child);
+            if (ri >= 0) this._gsap._rootAnims.splice(ri, 1);
+            if (child._parent && child._parent !== this) {
+                const pi = child._parent._children.indexOf(child);
+                if (pi >= 0) child._parent._children.splice(pi, 1);
+            }
+            child._parent = this;
             this._lastStart = start;
             this._hasLastChild = true;
             this._lastDur = child.duration();
             child._startTime = start;
-            this._children.push(child);
+            if (!this._children.includes(child)) this._children.push(child);
         } else if (child instanceof TweenHandle) {
+            const ri = this._gsap._rootAnims.indexOf(child);
+            if (ri >= 0) this._gsap._rootAnims.splice(ri, 1);
+            if (child._parent && child._parent !== this) {
+                const pi = child._parent._children.indexOf(child);
+                if (pi >= 0) child._parent._children.splice(pi, 1);
+            }
+            child._parent = this;
             this._lastStart = start;
             this._hasLastChild = true;
             this._lastDur = child._dur || 0;
             child._startTime = start;
             if (child._bulkHandle && child._handles.length === 0 && child._spec) {
-                this._gsap._w.wasm_bulk_kill(child._bulkHandle);
-                child._bulkHandle = 0;
-                const spec = child._spec;
-                spec.tlHandle = this._h;
-                spec.hasPos = 1;
-                spec.posOverride = start;
-                const promoted = this._gsap._createTweens(
-                    spec.targets, spec.fromVars, spec.toVars,
-                    spec.modeFlags, this._h, 1, start, true
-                );
-                child._handles = promoted._handles;
-                child._h = promoted._h;
-                child._targets = promoted._targets;
+                child._promoteFromBulk(this._h, 1, start);
             } else {
+                child._bulkTargets = null;
                 if (child._spec) {
                     child._spec.tlHandle = this._h;
                     child._spec.hasPos = 1;
@@ -1012,7 +1111,7 @@ class TimelineHandle {
                     this._gsap._w.wasm_tween_reparent(h, this._h, start, 1);
                 }
             }
-            this._children.push(child);
+            if (!this._children.includes(child)) this._children.push(child);
         }
         return this;
     }
@@ -1031,11 +1130,20 @@ class TimelineHandle {
             this._gsap._w.wasm_tween_commit(h, start, 1);
             const ch = new TweenHandle(this._gsap, h);
             ch._startTime = start;
+            ch._parent = this;
             this._children.push(ch);
         }
         return this;
     }
-    duration() { return this._gsap._w.wasm_timeline_duration(this._h); }
+    duration(val) {
+        const d = this._gsap._w.wasm_timeline_duration(this._h);
+        if (val === undefined) return d;
+        const target = +val;
+        if (Number.isFinite(target) && target > 0 && d > 0) {
+            this.timeScale(d / target);
+        }
+        return this;
+    }
     time(val) {
         if (val === undefined) return this.progress() * this.duration();
         return this.seek(val);
@@ -1162,10 +1270,15 @@ class TimelineHandle {
         }
         return undefined;
     }
-    totalDuration() {
+    totalDuration(val) {
         const d = this.duration();
-        if (this._repeat < 0) return 1e12;
-        return d * (this._repeat + 1) + this._repeatDelay * this._repeat;
+        const cur = this._repeat < 0 ? 1e12 : (d * (this._repeat + 1) + this._repeatDelay * this._repeat);
+        if (val === undefined) return cur;
+        const target = +val;
+        if (Number.isFinite(target) && target > 0 && cur > 0 && cur < 1e11) {
+            this.timeScale(cur / target);
+        }
+        return this;
     }
     delay(val) {
         if (val === undefined) return this._delay;
@@ -1213,7 +1326,17 @@ class TimelineHandle {
         }
         return this;
     }
-    startTime() { return this._startTime; }
+    startTime(val) {
+        if (val === undefined) return this._startTime;
+        const st = +val;
+        if (!Number.isFinite(st) || st < 0) return this;
+        this._startTime = st;
+        const w = this._gsap._w;
+        if (typeof w.wasm_timeline_set_start_time === "function") {
+            w.wasm_timeline_set_start_time(this._h, st);
+        }
+        return this;
+    }
     endTime(includeRepeats = true) {
         const span = includeRepeats ? this.totalDuration() : this.duration();
         return this._startTime + span / (this.timeScale() || 1);
@@ -1633,13 +1756,23 @@ export class GsapWasm {
             get frame() { return self._tickerFrame; },
         };
         this.globalTimeline = {
-            time() { return self._tickerTime; },
+            time() {
+                if (typeof self._w.wasm_timeline_get_time === "function") {
+                    return self._w.wasm_timeline_get_time(0);
+                }
+                return self._tickerTime;
+            },
             timeScale(ts) {
                 if (ts === undefined) return self._globalTimeScale;
                 const v = Number(ts);
                 if (Number.isFinite(v) && v >= 0) {
                     self._globalTimeScale = v;
-                    self._w.wasm_timeline_set_timescale(0, v);
+                    if (v === 0) {
+                        self._w.wasm_timeline_pause(0);
+                    } else {
+                        self._w.wasm_timeline_set_timescale(0, v);
+                        if (!self._globalPaused) self._w.wasm_timeline_resume(0);
+                    }
                 }
                 return self.globalTimeline;
             },
@@ -1649,20 +1782,69 @@ export class GsapWasm {
             },
             pause() {
                 self._globalPaused = true;
-                self.exportRoot().pause();
+                self._w.wasm_timeline_pause(0);
                 return self.globalTimeline;
             },
             play() {
                 self._globalPaused = false;
-                self.exportRoot().play();
+                if (self._globalTimeScale > 0) self._w.wasm_timeline_resume(0);
                 return self.globalTimeline;
             },
             resume() {
                 self._globalPaused = false;
-                self.exportRoot().resume();
+                if (self._globalTimeScale > 0) self._w.wasm_timeline_resume(0);
                 return self.globalTimeline;
             },
             getChildren() { return self.exportRoot().children; },
+            getTweensOf(targets, nested = true) {
+                const list = self._resolveTargetList(targets);
+                if (list.length === 0) return [];
+                const tset = new Set(list);
+                const out = [];
+                const seen = new Set();
+                const visit = (anim, depth) => {
+                    if (!anim || anim._killed || seen.has(anim)) return;
+                    seen.add(anim);
+                    if (anim instanceof TimelineHandle) {
+                        if (nested || depth === 0) {
+                            for (const ch of anim._children) visit(ch, depth + 1);
+                        }
+                        return;
+                    }
+                    if (anim instanceof TweenHandle && anim._targets) {
+                        for (let i = 0; i < anim._targets.length; i++) {
+                            if (tset.has(anim._targets[i])) {
+                                out.push(anim);
+                                return;
+                            }
+                        }
+                    }
+                };
+                for (const a of self._rootAnims) {
+                    if (a instanceof TimelineHandle && !nested) continue;
+                    visit(a, 0);
+                }
+                return out;
+            },
+            clear() {
+                const list = self._rootAnims.slice();
+                self._rootAnims.length = 0;
+                for (const ch of list) {
+                    if (ch && typeof ch.kill === "function") ch.kill();
+                }
+                for (let i = 0; i < self._activeSprings.length; i++) {
+                    self._activeSprings[i].done = true;
+                }
+                self._activeSprings.length = 0;
+                self._springMap = new WeakMap();
+                if (self._awaiters.size > 0) {
+                    for (const anim of Array.from(self._awaiters)) {
+                        self._awaiters.delete(anim);
+                        if (anim && typeof anim._resolvePromise === "function") anim._resolvePromise();
+                    }
+                }
+                return self.globalTimeline;
+            },
         };
     }
 
@@ -2024,7 +2206,7 @@ export class GsapWasm {
         this._w.wasm_clear_frame_buffers();
     }
 
-    _createTweens(targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride, _skipTrack = false) {
+    _createTweens(targets, fromVars, toVars, modeFlags, tlHandle, hasPos, posOverride, _skipTrack = false, _forceNoBulk = false) {
         this._ensureViews();
         this._ensureTrackDirty(1);
         const vars = toVars || {};
@@ -2087,7 +2269,7 @@ export class GsapWasm {
 
         // Fast bulk path for plain gsap.to(objOrArray, simpleVars) (N >= 1, zero-alloc prop & dup check!)
         const canBulkRoute = (
-            tlHandle === 0 && modeFlags === 0 && duration > 0 && list.length >= 1 &&
+            !_forceNoBulk && tlHandle === 0 && modeFlags === 0 && duration > 0 && list.length >= 1 &&
             !vars.paused && !vars.reversed && !vars.immediateRender &&
             !cbFlags && !vars.snap && !vars.physics2D && !vars.motionPath && !vars.morphSVG &&
             !vars.drawSVG && !vars.text && !vars.scrambleText && !vars.inertia && !vars.scrollTo && !vars.code &&
@@ -2246,7 +2428,7 @@ export class GsapWasm {
                                 paused: !!vars.paused, reversed: !!vars.reversed,
                                 easeId: ease.id, easeP1: ease.p1, easeP2: ease.p2, vars
                             };
-                            const grpHandle = new TweenHandle(this, [], list.slice(), bulkH, list.slice(), grpSpec, grpMeta);
+                            const grpHandle = new TweenHandle(this, [], bulkH ? null : list.slice(), bulkH, list.slice(), grpSpec, grpMeta);
                             grpHandle._revertSnap = revertSnap;
                             if (!_skipTrack) {
                                 this._registerId(vars.id, grpHandle);
@@ -2859,6 +3041,7 @@ export class GsapWasm {
      * Packages active root tweens/timelines into a controllable Timeline-like group (`gsap.exportRoot()`).
      */
     exportRoot() {
+        this._rootAnims = this._rootAnims.filter((a) => a && !a._killed);
         const snapshot = this._rootAnims.slice();
         return {
             children: snapshot,
@@ -3122,9 +3305,9 @@ export class GsapWasm {
             let mass = vars.mass;
             if (easeStr && Object.hasOwn(SPRING_PRESETS, easeStr)) {
                 const p = SPRING_PRESETS[easeStr];
-                if (stiffness === undefined) stiffness = p.k;
-                if (damping === undefined) damping = p.c;
-                if (mass === undefined) mass = p.m;
+                if (stiffness === undefined) stiffness = p.stiffness;
+                if (damping === undefined) damping = p.damping;
+                if (mass === undefined) mass = p.mass;
             } else if (easeStr.startsWith("spring(")) {
                 const m = /^spring\(\s*([^,\s)]+)(?:\s*,\s*([^,\s)]+))?(?:\s*,\s*([^,\s)]+))?\s*\)$/.exec(easeStr);
                 if (m) {
@@ -3485,11 +3668,11 @@ export class GsapWasm {
         if (this._jsPropDrivers.size > 0) {
             this._syncJsPropDrivers();
         }
-        if (this._activeSprings.length > 0) {
-            this._syncSprings(dt, syncObjects, syncDOM);
+        if (this._activeSprings.length > 0 && !this._globalPaused && this._globalTimeScale > 0) {
+            this._syncSprings(dt * this._globalTimeScale, syncObjects, syncDOM);
         }
-        if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0) {
-            this.scrollTrigger.updateContainerAnimations(dt);
+        if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0 && !this._globalPaused && this._globalTimeScale > 0) {
+            this.scrollTrigger.updateContainerAnimations(dt * this._globalTimeScale);
         }
         if (snap.count > 0) {
             this._dispatchEventRange(snap.evs, snap.count, 2);
@@ -3528,11 +3711,11 @@ export class GsapWasm {
             if (this._jsPropDrivers.size > 0) {
                 this._syncJsPropDrivers();
             }
-            if (this._activeSprings.length > 0) {
-                this._syncSprings(dt, syncObjects, syncDOM);
+            if (this._activeSprings.length > 0 && !this._globalPaused && this._globalTimeScale > 0) {
+                this._syncSprings(dt * this._globalTimeScale, syncObjects, syncDOM);
             }
-            if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0) {
-                this.scrollTrigger.updateContainerAnimations(dt);
+            if (this.scrollTrigger !== null && this.scrollTrigger._entries.size > 0 && !this._globalPaused && this._globalTimeScale > 0) {
+                this.scrollTrigger.updateContainerAnimations(dt * this._globalTimeScale);
             }
             if (this._awaiters.size > 0) {
                 this._flushAwaiters();

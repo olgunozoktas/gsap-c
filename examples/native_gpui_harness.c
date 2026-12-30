@@ -368,6 +368,24 @@ static void reentrant_event_cb(void *u, const gsap_host_event_t *ev) {
     }
 }
 
+typedef struct {
+    int tl_start;
+    int tl_complete;
+    int tl_rev_complete;
+    int child_complete;
+} tl_ev_collector_t;
+
+static void on_tl_ev_collect(void *u, const gsap_host_event_t *ev) {
+    tl_ev_collector_t *c = (tl_ev_collector_t *)u;
+    if (ev->binding == GSAP_INVALID_HANDLE && ev->user_tag == 777) {
+        if (ev->event_type == GSAP_EV_START) c->tl_start++;
+        else if (ev->event_type == GSAP_EV_COMPLETE) c->tl_complete++;
+        else if (ev->event_type == GSAP_EV_REVERSE_COMPLETE) c->tl_rev_complete++;
+    } else if (ev->event_type == GSAP_EV_COMPLETE) {
+        c->child_complete++;
+    }
+}
+
 static void test_adversarial_contracts(void) {
     /* A. ABI mismatch & caller-provided arena sizing */
     gsap_host_config_t bad = gsap_host_default_config();
@@ -1121,6 +1139,199 @@ static void test_adversarial_contracts(void) {
               "spring-vel: rejects stale binding");
 
         gsap_host_destroy(rh);
+    }
+
+    /* S. v3.3 Native Host Timeline Choreography (gsap_host_tl_*) */
+    {
+        alloc_tracker_t str = {0};
+        gsap_host_config_t scfg = gsap_host_default_config();
+        scfg.max_bindings = 16;
+        scfg.max_anims = 32;
+        scfg.max_timelines = 8;
+        scfg.max_events = 64;
+        scfg.alloc_fn = tracked_alloc;
+        scfg.free_fn = tracked_free;
+        scfg.alloc_ctx = &str;
+
+        gsap_host_t *sh = NULL;
+        CHECK(gsap_host_create(&scfg, &sh) == GSAP_STATUS_OK && sh != NULL, "host-tl: created");
+        str.alloc_calls = 0; /* zero steady-state allocations from here on */
+
+        gsap_binding_t b1 = GSAP_INVALID_HANDLE, b2 = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(sh, (gsap_view_ref_t){4001, 1, 0}, NULL, &b1) == GSAP_STATUS_OK, "host-tl: bind b1");
+        CHECK(gsap_host_bind(sh, (gsap_view_ref_t){4002, 1, 0}, NULL, &b2) == GSAP_STATUS_OK, "host-tl: bind b2");
+
+        /* ABI mismatch check */
+        gsap_host_tl_desc_t bad_td = gsap_host_tl_default_desc();
+        bad_td.struct_size = 4;
+        gsap_host_tl_t bad_tl = 0;
+        CHECK(gsap_host_tl_create(sh, &bad_td, &bad_tl) == GSAP_STATUS_ABI_MISMATCH, "host-tl: rejects bad struct_size");
+
+        /* Create delayed timeline (200ms delay), check empty timeline stays IDLE */
+        gsap_host_tl_desc_t td = gsap_host_tl_default_desc();
+        td.delay_ns = 200 * NS_PER_MS;
+        td.cb_flags = GSAP_CB_START | GSAP_CB_COMPLETE | GSAP_CB_REVERSE_COMPLETE;
+        td.user_tag = 777;
+        gsap_host_tl_t tl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(sh, &td, &tl) == GSAP_STATUS_OK && tl != GSAP_INVALID_HANDLE, "host-tl: create delayed tl");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "host-tl: empty timeline does not spin wake");
+
+        /* Add two sequential child tweens: b1.x 0->100 (0..500ms), b2.y 0->200 (500ms..1000ms) */
+        gsap_anim_desc_t ad1 = {0};
+        ad1.struct_size = sizeof(ad1);
+        ad1.prop_count = 1;
+        ad1.prop_ids[0] = GSAP_PROP_X;
+        ad1.to_vals[0] = 100.0;
+        ad1.ease_id = GSAP_EASE_NONE;
+        ad1.duration_ns = 500 * NS_PER_MS;
+        ad1.cb_flags = GSAP_CB_COMPLETE;
+        ad1.user_tag = 101;
+
+        gsap_anim_desc_t ad2 = {0};
+        ad2.struct_size = sizeof(ad2);
+        ad2.prop_count = 1;
+        ad2.prop_ids[0] = GSAP_PROP_Y;
+        ad2.to_vals[0] = 200.0;
+        ad2.ease_id = GSAP_EASE_NONE;
+        ad2.duration_ns = 500 * NS_PER_MS;
+        ad2.cb_flags = GSAP_CB_COMPLETE;
+        ad2.user_tag = 202;
+
+        gsap_anim_t ch1 = 0, ch2 = 0;
+        CHECK(gsap_host_tl_add(sh, tl, b1, &ad1, 0, &ch1) == GSAP_STATUS_OK && ch1 != GSAP_INVALID_HANDLE, "host-tl: add child 1");
+        CHECK(gsap_host_tl_add(sh, tl, b2, &ad2, 500 * NS_PER_MS, &ch2) == GSAP_STATUS_OK && ch2 != GSAP_INVALID_HANDLE, "host-tl: add child 2");
+
+        /* Delayed wake deadline */
+        gsap_wake_t sw = gsap_host_next_wake(sh);
+        CHECK(sw.kind == GSAP_WAKE_AT_DEADLINE && sw.deadline_ns == 200 * NS_PER_MS, "host-tl: delayed wake is AT_DEADLINE 200ms");
+
+        gsap_host_stats_t sst = {0};
+        gsap_host_get_stats(sh, &sst);
+        CHECK(sst.delayed_anims == 1 && sst.active_anims == 0, "host-tl: stats reports 1 delayed timeline");
+
+        /* Smart sleep past 200ms delay + 50ms active */
+        uint64_t st = 250 * NS_PER_MS;
+        CHECK(gsap_host_advance(sh, st) == GSAP_STATUS_OK, "host-tl: advance past delay");
+        double vx = 0.0, vy = 0.0;
+        gsap_host_get_prop(sh, b1, GSAP_PROP_X, &vx);
+        gsap_host_get_prop(sh, b2, GSAP_PROP_Y, &vy);
+        CHECK_NEAR(vx, 10.0, 0.5, "host-tl: child 1 moved to x=10 after 50ms active");
+        CHECK_NEAR(vy, 0.0, 1e-6, "host-tl: child 2 still at y=0");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IMMEDIATE, "host-tl: active wake is IMMEDIATE");
+
+        /* Verify dirty spans emitted for b1 */
+        gsap_change_span_t sp = {0};
+        CHECK(gsap_host_read_changes(sh, &sp) == GSAP_STATUS_OK && sp.count >= 1, "host-tl: dirty change emitted");
+        CHECK(gsap_host_acknowledge(sh, sp.change_gen) == GSAP_STATUS_OK, "host-tl: ack changes");
+
+        /* Pause -> wake becomes IDLE and clock advance holds position */
+        CHECK(gsap_host_tl_pause(sh, tl) == GSAP_STATUS_OK, "host-tl: pause");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "host-tl: paused timeline wake is IDLE");
+        st += 100 * NS_PER_MS;
+        gsap_host_advance(sh, st);
+        gsap_host_get_prop(sh, b1, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 10.0, 0.5, "host-tl: paused holds x=10");
+
+        /* Seek to 750ms -> b1.x=100, b2.y=100 + immediately visible in dirty span! */
+        CHECK(gsap_host_tl_seek(sh, tl, 750 * NS_PER_MS) == GSAP_STATUS_OK, "host-tl: seek 750ms");
+        gsap_host_get_prop(sh, b1, GSAP_PROP_X, &vx);
+        gsap_host_get_prop(sh, b2, GSAP_PROP_Y, &vy);
+        CHECK_NEAR(vx, 100.0, 1e-6, "host-tl: seek 750ms sets b1.x=100");
+        CHECK_NEAR(vy, 100.0, 1e-6, "host-tl: seek 750ms sets b2.y=100");
+        CHECK(gsap_host_read_changes(sh, &sp) == GSAP_STATUS_OK && sp.count == 2, "host-tl: seek harvested both dirty bindings");
+        gsap_host_acknowledge(sh, sp.change_gen);
+
+        double prog = 0.0;
+        uint64_t t_ns = 0;
+        CHECK(gsap_host_tl_get_progress(sh, tl, &prog) == GSAP_STATUS_OK && fabs(prog - 0.75) < 1e-6, "host-tl: progress=0.75");
+        CHECK(gsap_host_tl_get_time(sh, tl, &t_ns) == GSAP_STATUS_OK && t_ns == 750 * NS_PER_MS, "host-tl: time=750ms");
+
+        /* Set timeScale(2.0), resume, advance 150ms (300ms timeline time) -> completes at 1000ms! */
+        CHECK(gsap_host_tl_set_timescale(sh, tl, 2.0) == GSAP_STATUS_OK, "host-tl: timescale 2.0");
+        CHECK(gsap_host_tl_resume(sh, tl) == GSAP_STATUS_OK, "host-tl: resume");
+        for (int k = 0; k < 3; k++) {
+            st += 50 * NS_PER_MS;
+            gsap_host_advance(sh, st);
+        }
+        gsap_host_get_prop(sh, b2, GSAP_PROP_Y, &vy);
+        CHECK_NEAR(vy, 200.0, 1e-6, "host-tl: 2x resumed completes b2.y=200");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "host-tl: completed timeline wake is IDLE");
+
+        /* Drain events: must include timeline START + COMPLETE (user_tag=777, binding=0) + child COMPLETE */
+        tl_ev_collector_t scnt = {0};
+        uint32_t d_ev = gsap_host_drain_events(sh, on_tl_ev_collect, &scnt);
+        CHECK(d_ev >= 2 && scnt.tl_start >= 1 && scnt.tl_complete == 1 && scnt.child_complete >= 1,
+              "host-tl: drained timeline START/COMPLETE and child COMPLETE events");
+
+        /* Reverse completed timeline back to 0 -> b1.x=0, b2.y=0 + REVERSE_COMPLETE */
+        CHECK(gsap_host_tl_reverse(sh, tl) == GSAP_STATUS_OK, "host-tl: reverse");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IMMEDIATE, "host-tl: reversed wake is IMMEDIATE");
+        for (int k = 0; k < 12; k++) {
+            st += 50 * NS_PER_MS;
+            gsap_host_advance(sh, st);
+        }
+        gsap_host_get_prop(sh, b1, GSAP_PROP_X, &vx);
+        gsap_host_get_prop(sh, b2, GSAP_PROP_Y, &vy);
+        CHECK_NEAR(vx, 0.0, 1e-6, "host-tl: reverse restores b1.x=0");
+        CHECK_NEAR(vy, 0.0, 1e-6, "host-tl: reverse restores b2.y=0");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "host-tl: reverse-completed wake is IDLE");
+        tl_ev_collector_t rcnt = {0};
+        gsap_host_drain_events(sh, on_tl_ev_collect, &rcnt);
+        CHECK(rcnt.tl_rev_complete == 1, "host-tl: drained timeline REVERSE_COMPLETE event");
+
+        /* Restart works cleanly */
+        CHECK(gsap_host_tl_restart(sh, tl) == GSAP_STATUS_OK, "host-tl: restart");
+        st += 50 * NS_PER_MS;
+        gsap_host_advance(sh, st);
+        gsap_host_get_prop(sh, b1, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 20.0, 0.5, "host-tl: restart @2x moves b1.x=20 after 50ms");
+
+        /* Destroy frees timeline + children; stale handle rejected */
+        CHECK(gsap_host_tl_destroy(sh, tl) == GSAP_STATUS_OK, "host-tl: destroy");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "host-tl: wake IDLE after destroy");
+        CHECK(gsap_host_tl_play(sh, tl) == GSAP_STATUS_STALE_HANDLE, "host-tl: stale handle rejected after destroy");
+        /* Audit H-1/H-2/H-3/H-4 regressions */
+        gsap_host_tl_desc_t td2 = gsap_host_tl_default_desc();
+        td2.delay_ns = 5000 * NS_PER_MS; /* 5s delay */
+        gsap_host_tl_t tl2 = GSAP_INVALID_HANDLE;
+        gsap_anim_t tl2_ch = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(sh, &td2, &tl2) == GSAP_STATUS_OK, "audit-H1: create 5s delayed tl");
+        /* H-4: active spring on b1 must NOT be killed by delayed timeline child add */
+        gsap_spring_desc_t h4sp = {0};
+        h4sp.struct_size = sizeof(h4sp);
+        h4sp.prop_count = 1;
+        h4sp.prop_ids[0] = GSAP_PROP_X;
+        h4sp.to_vals[0] = 50.0;
+        CHECK(gsap_host_spring_to(sh, b1, &h4sp) == GSAP_STATUS_OK, "audit-H4: start host spring");
+        ad1.overwrite = GSAP_OVERWRITE_AUTO;
+        CHECK(gsap_host_tl_add(sh, tl2, b1, &ad1, 0, &tl2_ch) == GSAP_STATUS_OK, "audit-H4: add delayed child");
+        double h4_vel = 0.0;
+        st += 16 * NS_PER_MS;
+        gsap_host_advance(sh, st);
+        CHECK(gsap_host_get_spring_velocity(sh, b1, GSAP_PROP_X, &h4_vel) == GSAP_STATUS_OK && fabs(h4_vel) > 1.0,
+              "audit-H4: delayed timeline child did NOT prematurely kill active spring");
+        gsap_host_cancel_binding(sh, b1, (uint16_t)(1u << GSAP_PROP_X));
+        /* Re-add child for H-1 & H-2 */
+        ad1.overwrite = GSAP_OVERWRITE_NONE;
+        CHECK(gsap_host_tl_add(sh, tl2, b1, &ad1, 0, &tl2_ch) == GSAP_STATUS_OK, "audit-H1/H2: re-add child");
+        /* H-2: timeline-owned child rejected by gsap_host_resume_anim (prevents delayed_anim_count leak!) */
+        CHECK(gsap_host_resume_anim(sh, tl2_ch) == GSAP_STATUS_INVALID_ARG, "audit-H2: resume_anim rejects timeline-owned child");
+        /* H-1: seeking a 5s delayed timeline resets start_time so next advance moves immediately (no 5s spin) */
+        CHECK(gsap_host_tl_seek(sh, tl2, 100 * NS_PER_MS) == GSAP_STATUS_OK, "audit-H1: seek delayed tl to 100ms");
+        st += 50 * NS_PER_MS;
+        gsap_host_advance(sh, st);
+        uint64_t t2_ns = 0;
+        CHECK(gsap_host_tl_get_time(sh, tl2, &t2_ns) == GSAP_STATUS_OK && t2_ns >= 145 * NS_PER_MS,
+              "audit-H1: delayed timeline advanced immediately after seek (no 5s wake spin)");
+        CHECK(gsap_host_tl_destroy(sh, tl2) == GSAP_STATUS_OK, "audit-H1: destroy tl2");
+
+        /* H-3: huge idle clock jump (> 1e15ns) stays clamped and leaves host healthy */
+        st += 2000000000000000ULL;
+        CHECK(gsap_host_advance(sh, st) == GSAP_STATUS_OK, "audit-H3: huge idle clock jump handled cleanly");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "audit-H3: idle wake preserved after huge jump");
+        CHECK(str.alloc_calls == 0, "host-tl: ZERO steady-state heap allocations across full timeline & audit lifecycle");
+
+        gsap_host_destroy(sh);
     }
 }
 

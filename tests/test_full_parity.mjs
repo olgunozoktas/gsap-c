@@ -1186,8 +1186,8 @@ test("21. v2.9 Tween & Timeline state getters/setters (paused/reversed/time/tota
     assert.equal(master.yoyo(), true);
     assert.ok(Math.abs(master.duration() - 1.5) < 1e-3);
     assert.ok(Math.abs(master.totalDuration() - 3.25) < 1e-3);
-    assert.ok(Math.abs(master.endTime(false) - 1.5) < 1e-3);
-    assert.ok(Math.abs(master.endTime(true) - 3.25) < 1e-3);
+    assert.ok(Math.abs(master.endTime(false) - (master.startTime() + 1.5)) < 1e-3);
+    assert.ok(Math.abs(master.endTime(true) - (master.startTime() + 3.25)) < 1e-3);
 
     // Recursive tl.getById() lookup (direct child, nested timeline, and child inside nested timeline!)
     const directTw = master.getById("direct-tw");
@@ -1600,6 +1600,163 @@ test("26. v3.2 live mutator setters (duration/delay/repeat/repeatDelay/yoyo), tl
     g.tick(1.25);
     assert.ok(Math.abs(o.x - 75) < 1e-1, `tl.repeat(1).yoyo(true) at 1.25 expected 75, got ${o.x}`);
     tlLive.kill();
+});
+
+test("27. v3.3 globalTimeline timeScale/pause on timelines & springs, totalDuration(val) & startTime(val)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. globalTimeline.timeScale(0.5) scales root tween, user timeline, AND analytical spring in lockstep!
+    const tRoot = { x: 0 }, tTl = { x: 0 }, tPaused = { x: 0 }, tSpring = { x: 0 };
+    const twRoot = g.to(tRoot, { x: 100, duration: 1.0, ease: "none" });
+    const tl = g.timeline();
+    tl.to(tTl, { x: 100, duration: 1.0, ease: "none" }, 0);
+    const twManualPaused = g.to(tPaused, { x: 100, duration: 1.0, ease: "none", paused: true });
+    g.springTo(tSpring, { x: 100 }, { stiffness: 220, damping: 18 });
+
+    g.globalTimeline.timeScale(0.5);
+    assert.equal(g.globalTimeline.timeScale(), 0.5);
+    g.tick(1.0); // 0.5s of global time
+    assert.ok(Math.abs(g.globalTimeline.time() - 0.5) < 1e-6, `globalTimeline.time() expected 0.5, got ${g.globalTimeline.time()}`);
+    assert.ok(Math.abs(tRoot.x - 50) < 1e-2, `root tween at 0.5x expected 50, got ${tRoot.x}`);
+    assert.ok(Math.abs(tTl.x - 50) < 1e-2, `user timeline at 0.5x expected 50, got ${tTl.x}`);
+    assert.equal(tPaused.x, 0, "individually paused tween stays at 0");
+    const springAtHalf = tSpring.x;
+    assert.ok(springAtHalf > 10, "spring advanced at 0.5x");
+
+    // globalTimeline.pause() freezes ALL animations (including springs), and resume() does NOT unpause twManualPaused!
+    g.globalTimeline.pause();
+    assert.equal(g.globalTimeline.paused(), true);
+    g.tick(1.0);
+    assert.ok(Math.abs(tRoot.x - 50) < 1e-2, "global pause holds root tween");
+    assert.ok(Math.abs(tTl.x - 50) < 1e-2, "global pause holds user timeline");
+    assert.ok(Math.abs(tSpring.x - springAtHalf) < 1e-6, "global pause holds spring");
+    g.globalTimeline.resume();
+    g.globalTimeline.timeScale(1.0);
+    g.tick(0.5);
+    assert.ok(Math.abs(tRoot.x - 100) < 1e-2, "global resume completes root tween");
+    assert.ok(Math.abs(tTl.x - 100) < 1e-2, "global resume completes user timeline");
+    assert.equal(twManualPaused.paused(), true, "globalTimeline.resume() preserves individually paused tween");
+    assert.equal(tPaused.x, 0, "individually paused tween never moved");
+
+    // globalTimeline.getTweensOf() and clear()
+    const found = g.globalTimeline.getTweensOf(tPaused, true);
+    assert.equal(found.length, 1);
+    g.globalTimeline.clear();
+    assert.equal(g.globalTimeline.getChildren().length, 0);
+    twRoot.kill();
+    tl.kill();
+
+    // 2. totalDuration(val) setter on TweenHandle & TimelineHandle adjusts timeScale cleanly
+    const o1 = { x: 0 };
+    const twTD = g.to(o1, { x: 100, duration: 1.0, repeat: 1, ease: "none" }); // totalDuration = 2.0
+    assert.equal(twTD.totalDuration(), 2.0);
+    assert.equal(twTD.totalDuration(1.0), twTD); // sets timeScale = 2.0
+    assert.ok(Math.abs(twTD.timeScale() - 2.0) < 1e-6);
+    g.tick(0.25); // 0.5s effective => x=50
+    assert.ok(Math.abs(o1.x - 50) < 1e-1, `tw.totalDuration(1.0) expected x=50 at 0.25s, got ${o1.x}`);
+    twTD.kill();
+
+    // 3. startTime(val) setter & endTime() on TweenHandle & TimelineHandle
+    const o2 = { x: 0 }, o3 = { y: 0 };
+    const master = g.timeline({ paused: true });
+    const sub = g.timeline();
+    sub.to(o3, { y: 100, duration: 0.5, ease: "none" }, 0);
+    const childTw = g.to(o2, { x: 100, duration: 1.0, ease: "none" });
+    master.add(childTw, 0);
+    master.add(sub, 0.5);
+    assert.equal(childTw.startTime(0.5), childTw);
+    assert.equal(childTw.startTime(), 0.5);
+    assert.ok(Math.abs(childTw.endTime() - 1.5) < 1e-6);
+    assert.equal(sub.startTime(1.5), sub);
+    assert.equal(sub.startTime(), 1.5);
+    assert.ok(Math.abs(sub.endTime() - 2.0) < 1e-6);
+    master.totalDuration(1.0); // 2.0s timeline -> timeScale = 2.0
+    assert.ok(Math.abs(master.timeScale() - 2.0) < 1e-6);
+    master.seek(1.0); // midpoint of childTw (0.5..1.5), before sub (1.5..2.0)
+    assert.ok(Math.abs(o2.x - 50) < 1e-1, `shifted childTw at t=1.0 expected x=50, got ${o2.x}`);
+    assert.ok(Math.abs(o3.y - 0) < 1e-1, `shifted sub at t=1.0 expected y=0, got ${o3.y}`);
+    master.seek(1.75);
+    assert.ok(Math.abs(o3.y - 50) < 1e-1, `shifted sub at t=1.75 expected y=50, got ${o3.y}`);
+    master.kill();
+});
+
+test("28. v3.3 Zero-Knowledge audit hardening (J-1..J-6, C-1..C-3: clear springs, bulk kill isolation, bulk delay/startTime, tl.duration, quickTo presets)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // J-1: globalTimeline.clear() stops and clears active springs
+    const spObj = { x: 0 };
+    g.springTo(spObj, { x: 100 });
+    g.globalTimeline.clear();
+    g.tick(0.2);
+    assert.equal(spObj.x, 0, "J-1: globalTimeline.clear() must stop active springs");
+    assert.equal(g.isTweening(spObj), false, "J-1: cleared spring target must not report isTweening");
+
+    // J-2: tw1.kill() on bulk-backed tween must NOT kill unrelated tw2 on same target!
+    const iso = { x: 0, y: 0 };
+    const tw1 = g.to(iso, { x: 100, duration: 1.0, ease: "none" });
+    const tw2 = g.to(iso, { y: 200, duration: 1.0, ease: "none" });
+    tw1.kill();
+    g.tick(0.5);
+    assert.equal(iso.x, 0, "J-2: killed tw1 must not move x");
+    assert.ok(Math.abs(iso.y - 100) < 1e-1, `J-2: unrelated tw2 must survive tw1.kill(), expected y=100, got ${iso.y}`);
+    tw2.kill();
+
+    // J-3: delay(val), repeatDelay(val), startTime(val) work on bulk-backed N=1 tweens via auto-promotion
+    const bk = { x: 0 };
+    const twBk = g.to(bk, { x: 100, duration: 1.0, ease: "none" });
+    twBk.delay(0.5);
+    g.tick(0.25);
+    assert.equal(bk.x, 0, `J-3: bulk tw.delay(0.5) must defer start past 0.25s, got x=${bk.x}`);
+    g.tick(0.5); // 0.25s into 1.0s => x=25
+    assert.ok(Math.abs(bk.x - 25) < 1e-1, `J-3: bulk tw.delay(0.5) expected x=25 at 0.75s, got ${bk.x}`);
+    twBk.kill();
+
+    // J-4: tl.add(bulkTw) preserves prior live mutations (duration/repeat/yoyo/timeScale) AND detaches from globalTimeline._rootAnims
+    const mObj = { x: 0 };
+    const mutTw = g.to(mObj, { x: 100, duration: 1.0, ease: "none" });
+    mutTw.duration(2.0).timeScale(2.0); // effective 1.0s span
+    const parentTl = g.timeline({ paused: true });
+    parentTl.add(mutTw, 0.5);
+    assert.equal(g.globalTimeline.getTweensOf(mObj, false).length, 0, "J-4: reparented tween must not appear as direct root child");
+    assert.equal(g.globalTimeline.getTweensOf(mObj, true).length, 1, "J-4: reparented tween appears with nested=true");
+    assert.equal(mutTw.duration(), 2.0, "J-4: promoted tween preserved duration(2.0)");
+    assert.ok(Math.abs(mutTw.timeScale() - 2.0) < 1e-6, "J-4: promoted tween preserved timeScale(2.0)");
+    assert.ok(Math.abs(parentTl.duration() - 1.5) < 1e-6, `J-4: parentTl.duration expected 1.5 (0.5 + 2.0/2.0), got ${parentTl.duration()}`);
+
+    // J-5: TimelineHandle.duration(val) setter returns this & adjusts timeScale; root _startTime uses globalTimeline.time() + delay
+    assert.equal(parentTl.duration(0.75), parentTl, "J-5: tl.duration(val) returns this for chaining");
+    assert.ok(Math.abs(parentTl.timeScale() - 2.0) < 1e-6, `J-5: tl.duration(0.75) on 1.5s tl sets timeScale=2.0, got ${parentTl.timeScale()}`);
+    const nowT = g.globalTimeline.time();
+    const rootLate = g.to({ x: 0 }, { x: 10, duration: 1.0, delay: 0.4 });
+    assert.ok(Math.abs(rootLate.startTime() - (nowT + 0.4)) < 1e-6, "J-5: root tween _startTime = globalTimeline.time() + delay");
+    rootLate.kill();
+    parentTl.kill();
+
+    // C-1: globalTimeline.pause() suppresses ALL root tween onStart/onUpdate callbacks
+    let pausedUpdates = 0, pausedStarts = 0;
+    const pObj = { x: 0 };
+    const pTw = g.to(pObj, {
+        x: 100, duration: 1.0, ease: "none",
+        onStart: () => { pausedStarts++; },
+        onUpdate: () => { pausedUpdates++; },
+    });
+    g.globalTimeline.pause();
+    g.tick(0.2);
+    g.tick(0.2);
+    assert.equal(pausedStarts, 0, "C-1: paused globalTimeline must NOT fire onStart");
+    assert.equal(pausedUpdates, 0, "C-1: paused globalTimeline must NOT fire onUpdate");
+    g.globalTimeline.resume();
+    pTw.kill();
+
+    // J-6: quickTo with spring preset ("spring.stiff" vs "spring.gentle") actually reads preset stiffness/damping!
+    const qStiff = { x: 0 }, qGentle = { x: 0 };
+    const setStiff = g.quickTo(qStiff, "x", { ease: "spring.stiff" });
+    const setGentle = g.quickTo(qGentle, "x", { ease: "spring.gentle" });
+    setStiff(100);
+    setGentle(100);
+    g.tick(0.05);
+    assert.ok(qStiff.x > qGentle.x * 1.5, `J-6: spring.stiff (${qStiff.x.toFixed(1)}) must accelerate much faster than spring.gentle (${qGentle.x.toFixed(1)})`);
+    g.globalTimeline.clear();
 });
 
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

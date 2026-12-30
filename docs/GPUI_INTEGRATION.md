@@ -96,14 +96,15 @@ int main(void) {
 | Animate / Batch / Retarget / Cancel | `gsap_host_animate`, `gsap_host_animate_batch`, `gsap_host_retarget`, `gsap_host_cancel`, `gsap_host_cancel_binding` | Generation-checked `gsap_anim_t`; staggered batch with saturating `stagger_ns` & stale-binding resilience; smooth mid-flight retargeting via `GSAP_OVERWRITE_AUTO` |
 | Velocity-Preserving Springs | `gsap_host_spring_to` (`gsap_spring_desc_t`), `gsap_host_get_spring_velocity` | Analytical damped harmonic spring pool in single arena (0 steady allocs); auto-inherits exact instantaneous velocity on mid-flight retarget; queries exact real-time velocity (`units/sec`); formally verified by `GsapHostSpring.tla` |
 | Per-Anim Transport | `gsap_host_pause_anim`, `gsap_host_resume_anim`, `gsap_host_seek_anim`, `gsap_host_reverse_anim`, `gsap_host_set_anim_timescale`, `gsap_host_get_anim_progress` | Clamped finite seek emits immediate dirty span without waiting for a tick; pausing skips wake (`GSAP_WAKE_IDLE`) |
+| Native Host Timelines | `gsap_host_tl_create`, `gsap_host_tl_add`, `gsap_host_tl_play`, `gsap_host_tl_pause`, `gsap_host_tl_resume`, `gsap_host_tl_reverse`, `gsap_host_tl_restart`, `gsap_host_tl_seek`, `gsap_host_tl_set_timescale`, `gsap_host_tl_get_progress`, `gsap_host_tl_get_time`, `gsap_host_tl_destroy` | Zero-alloc single-arena multi-view choreography; delayed `AT_DEADLINE` & paused/completed `IDLE` wake integration; immediate dirty-span harvesting on `seek`/`restart`; timeline + child event draining |
 | Advance / Sample | `gsap_host_advance`, `gsap_host_sample_binding` | Monotonic `uint64_t now_ns` clock; duplicate timestamps are no-ops, decreasing clocks return `GSAP_STATUS_INVALID_CLOCK` |
 | Read / Acknowledge | `gsap_host_read_changes`, `gsap_host_acknowledge` | Bounded borrowed span + `GSAP_DAMAGE_COMPOSITE \| PAINT \| LAYOUT`; acknowledging older `change_gen` preserves mid-dispatch writes |
 | Wake Scheduling | `gsap_host_next_wake`, `cfg.wake_fn` | Returns `IDLE`, `IMMEDIATE`, or `AT_DEADLINE`; cancels wakes on teardown/window close |
 | UI-Thread Events | `gsap_host_drain_events` | Snapshotted before dispatch so callbacks can safely unbind/retarget/schedule |
 
-## 4. Measured Headless Frame Budgets (GSAP-C v3.2.0 — GCC C11 & Clang C23 `-O3`, 1,000 Active Compositor Bindings)
+## 4. Measured Headless Frame Budgets (GSAP-C v3.3.0 — GCC C11 & Clang C23 `-O3`, 1,000 Active Compositor Bindings)
 
-Measured on Linux x86_64 via `./examples/native_gpui_harness` (**627/627 assertions PASS** under GCC C11, Clang C23, and ASan/UBSan):
+Measured on Linux x86_64 via `./examples/native_gpui_harness` (**680/680 assertions PASS** under GCC C11, Clang C23, and ASan/UBSan):
 
 - **Steady-state heap allocations:** `0` (verified over 10,000 lifecycle cycles)
 - **Layout invalidations on transform/opacity animations:** `0` (`GSAP_DAMAGE_COMPOSITE` only)

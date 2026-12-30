@@ -308,6 +308,7 @@ GSAP_EXPORT void   wasm_tween_set_delay(uint32_t h, double delay) { gsap_tween_s
 GSAP_EXPORT void   wasm_tween_set_repeat(uint32_t h, int32_t rep) { gsap_tween_set_repeat(g_engine, h, rep); }
 GSAP_EXPORT void   wasm_tween_set_repeat_delay(uint32_t h, double rdelay) { gsap_tween_set_repeat_delay(g_engine, h, rdelay); }
 GSAP_EXPORT void   wasm_tween_set_yoyo(uint32_t h, uint32_t yoyo) { gsap_tween_set_yoyo(g_engine, h, yoyo); }
+GSAP_EXPORT void   wasm_tween_set_start_time(uint32_t h, double start_time) { gsap_tween_set_start_time(g_engine, h, start_time); }
 GSAP_EXPORT void   wasm_tween_kill(uint32_t h) { gsap_tween_kill(g_engine, h); }
 GSAP_EXPORT void   wasm_kill_tweens_of(uint32_t tid, uint32_t prop_mask) {
     gsap_kill_tweens_of(g_engine, tid, (uint16_t)prop_mask);
@@ -332,12 +333,16 @@ GSAP_EXPORT double wasm_timeline_get_label(uint32_t tl_h, const char *name) {
 GSAP_EXPORT double wasm_timeline_duration(uint32_t tl_h) {
     return gsap_timeline_duration(g_engine, tl_h);
 }
+GSAP_EXPORT double wasm_timeline_get_time(uint32_t tl_h) {
+    return gsap_timeline_get_time(g_engine, tl_h);
+}
 GSAP_EXPORT int    wasm_timeline_is_active(uint32_t tl_h) { return gsap_timeline_is_active(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_set_cb_flags(uint32_t tl_h, uint32_t cb_flags) { gsap_timeline_set_cb_flags(g_engine, tl_h, cb_flags); }
 GSAP_EXPORT void   wasm_timeline_set_delay(uint32_t tl_h, double delay) { gsap_timeline_set_delay(g_engine, tl_h, delay); }
 GSAP_EXPORT void   wasm_timeline_set_repeat(uint32_t tl_h, int32_t rep) { gsap_timeline_set_repeat(g_engine, tl_h, rep); }
 GSAP_EXPORT void   wasm_timeline_set_repeat_delay(uint32_t tl_h, double rdelay) { gsap_timeline_set_repeat_delay(g_engine, tl_h, rdelay); }
 GSAP_EXPORT void   wasm_timeline_set_yoyo(uint32_t tl_h, uint32_t yoyo) { gsap_timeline_set_yoyo(g_engine, tl_h, yoyo); }
+GSAP_EXPORT void   wasm_timeline_set_start_time(uint32_t tl_h, double start_time) { gsap_timeline_set_start_time(g_engine, tl_h, start_time); }
 GSAP_EXPORT void   wasm_timeline_play(uint32_t tl_h) { gsap_timeline_play(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_pause(uint32_t tl_h) { gsap_timeline_pause(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_resume(uint32_t tl_h) { gsap_timeline_resume(g_engine, tl_h); }

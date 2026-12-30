@@ -617,6 +617,100 @@ static void test_live_mutators(gsap_engine_t *e) {
     gsap_timeline_kill(e, tl);
 }
 
+static void test_root_timescale_and_start_time(gsap_engine_t *e) {
+    gsap_engine_reset(e);
+    uint32_t tid = gsap_target_create(e);
+    gsap_target_set(e, tid, GSAP_PROP_X, 0.0);
+
+    /* Root timeScale=0.5 must scale user timelines AND root tweens in lockstep! */
+    gsap_handle_t tl = gsap_timeline_create(e, GSAP_INVALID_HANDLE, 0.0, 0, 0.0, 0u, 0u, 0u);
+    gsap_handle_t tw = gsap_tween_begin(e, tid, tl, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, 0u);
+    gsap_tween_add_prop(e, tw, GSAP_PROP_X, 0.0, 100.0);
+    gsap_tween_commit(e, tw, 0.0, 1);
+
+    gsap_timeline_set_timescale(e, GSAP_INVALID_HANDLE, 0.5);
+    gsap_tick(e, 1.0);
+    CHECK_NEAR(gsap_timeline_get_time(e, GSAP_INVALID_HANDLE), 0.5, 1e-6, "root-ts: root time=0.5 after 1s at 0.5x");
+    CHECK_NEAR(gsap_timeline_get_time(e, tl), 0.5, 1e-6, "root-ts: user timeline scaled to 0.5s");
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 50.0, 1e-4, "root-ts: user timeline child at x=50");
+
+    /* Pausing root pauses user timelines cleanly */
+    gsap_timeline_pause(e, GSAP_INVALID_HANDLE);
+    gsap_tick(e, 1.0);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 50.0, 1e-4, "root-ts: paused root freezes user timeline");
+    gsap_timeline_resume(e, GSAP_INVALID_HANDLE);
+    gsap_timeline_set_timescale(e, GSAP_INVALID_HANDLE, 1.0);
+
+    /* start_time mutator shifts child inside timeline and updates timeline duration */
+    gsap_tween_set_start_time(e, tw, 0.5);
+    CHECK_NEAR(gsap_timeline_duration(e, tl), 1.5, 1e-6, "start-time: tween shifted to 0.5 updates tl duration to 1.5");
+    gsap_timeline_seek(e, tl, 1.0);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 50.0, 1e-4, "start-time: at t=1.0 shifted tween (0.5..1.5) is x=50");
+
+    /* Nested child timeline start_time setter */
+    gsap_handle_t sub = gsap_timeline_create(e, tl, 0.0, 0, 0.0, 0u, 0u, 0u);
+    uint32_t tid2 = gsap_target_create(e);
+    gsap_target_set(e, tid2, GSAP_PROP_Y, 0.0);
+    gsap_handle_t stw = gsap_tween_begin(e, tid2, sub, 0.5, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, 0u);
+    gsap_tween_add_prop(e, stw, GSAP_PROP_Y, 0.0, 100.0);
+    gsap_tween_commit(e, stw, 0.0, 1);
+    gsap_timeline_set_start_time(e, sub, 2.0);
+    CHECK_NEAR(gsap_timeline_duration(e, tl), 2.5, 1e-6, "start-time: nested sub timeline shifted to 2.0 -> parent dur=2.5");
+    gsap_timeline_seek(e, tl, 2.25);
+    CHECK_NEAR(gsap_target_get(e, tid2, GSAP_PROP_Y), 50.0, 1e-4, "start-time: nested sub timeline renders y=50 at t=2.25");
+
+    /* C-2: Shrinking child duration/start_time & nested timeline timeScale/repeat updates parent duration */
+    gsap_timeline_set_start_time(e, sub, 0.5);
+    CHECK_NEAR(gsap_timeline_duration(e, tl), 1.5, 1e-6, "audit-C2: shrinking sub start_time shrinks parent dur to 1.5");
+    gsap_tween_set_duration(e, tw, 0.25);
+    CHECK_NEAR(gsap_timeline_duration(e, tl), 1.0, 1e-6, "audit-C2: shrinking child tw duration shrinks parent dur to 1.0");
+    gsap_timeline_set_timescale(e, sub, 0.5); /* sub 0.5s / 0.5 = 1.0s => 0.5 + 1.0 = 1.5 */
+    CHECK_NEAR(gsap_timeline_duration(e, tl), 1.5, 1e-6, "audit-C2: nested sub timeScale(0.5) expands parent dur to 1.5");
+    gsap_timeline_set_repeat(e, sub, 1); /* sub total 1.0s / 0.5 = 2.0s => 0.5 + 2.0 = 2.5 */
+    CHECK_NEAR(gsap_timeline_duration(e, tl), 2.5, 1e-6, "audit-C2: nested sub repeat(1) expands parent dur to 2.5");
+    gsap_timeline_kill(e, tl);
+
+    /* C-1: Paused root timeline emits 0 dirty targets and 0 events for active root tweens */
+    gsap_engine_reset(e);
+    uint32_t pt = gsap_target_create(e);
+    gsap_target_set(e, pt, GSAP_PROP_X, 0.0);
+    gsap_handle_t ptw = gsap_tween_begin(e, pt, GSAP_INVALID_HANDLE, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, GSAP_CB_START | GSAP_CB_UPDATE, 0u);
+    gsap_tween_add_prop(e, ptw, GSAP_PROP_X, 0.0, 100.0);
+    gsap_tween_commit(e, ptw, 0.0, 0);
+    gsap_timeline_pause(e, GSAP_INVALID_HANDLE);
+    uint32_t pd = gsap_tick(e, 0.5);
+    CHECK(pd == 0u && gsap_event_count(e) == 0u, "audit-C1: paused root timeline produces 0 dirty and 0 events");
+    gsap_timeline_resume(e, GSAP_INVALID_HANDLE);
+    gsap_tween_kill(e, ptw);
+
+    /* C-3: Staggered bulk batch duration shrink still completes targets (prev_raw reset) */
+    uint32_t bstart = gsap_targets_create_bulk(e, 4u);
+    uint32_t pids[1] = { GSAP_PROP_X };
+    double pvals[1] = { 100.0 };
+    gsap_stagger_t stg = {0};
+    stg.each = 0.1;
+    gsap_to_bulk(e, bstart, 4u, pids, pvals, 1u, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0u, GSAP_OVERWRITE_NONE, &stg);
+    uint32_t bh = gsap_last_bulk_handle(e);
+    gsap_tick(e, 0.8); /* target 0 at x=80 */
+    gsap_bulk_set_duration(e, bh, 0.5); /* now target 0 is past end; must snap to 100, NOT stay stuck at 80! */
+    gsap_tick(e, 0.1);
+    CHECK_NEAR(gsap_target_get(e, bstart, GSAP_PROP_X), 100.0, 1e-4, "audit-C3: staggered bulk duration shrink completes target 0 to 100");
+    gsap_bulk_kill(e, bh);
+
+    /* C-4: Delayed timeline sought before delay clips first post-delay tick accurately */
+    gsap_engine_reset(e);
+    uint32_t d4t = gsap_target_create(e);
+    gsap_target_set(e, d4t, GSAP_PROP_X, 0.0);
+    gsap_handle_t d4tl = gsap_timeline_create(e, GSAP_INVALID_HANDLE, 0.5, 0, 0.0, 0u, 0u, 0u);
+    gsap_handle_t d4tw = gsap_tween_begin(e, d4t, d4tl, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, 0u);
+    gsap_tween_add_prop(e, d4tw, GSAP_PROP_X, 0.0, 100.0);
+    gsap_tween_commit(e, d4tw, 0.0, 1);
+    gsap_timeline_seek(e, d4tl, 0.2); /* pre-seek while still delayed at start_time=0.5 */
+    gsap_tick(e, 0.6); /* 0.1s past 0.5s delay => 0.2 + 0.1 = 0.3 => x=30 (NOT 0.2 + 0.6 = 0.8!) */
+    CHECK_NEAR(gsap_target_get(e, d4t, GSAP_PROP_X), 30.0, 1e-3, "audit-C4: pre-sought delayed timeline advances only post-delay dt (x=30)");
+    gsap_timeline_kill(e, d4tl);
+}
+
 int main(void) {
     size_t bytes = gsap_engine_required_bytes(4096, 4096, 64, 1024);
     void *mem = malloc(bytes);
@@ -637,6 +731,7 @@ int main(void) {
     test_zero_write_yoyo_and_repeat_delay(e);
     test_backward_timeline_scrub_audit(e);
     test_live_mutators(e);
+    test_root_timescale_and_start_time(e);
 
     printf("ALL %d NATIVE C11 TESTS PASSED!\n", g_pass);
     free(mem);

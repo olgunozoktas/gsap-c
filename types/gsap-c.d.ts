@@ -113,6 +113,7 @@ export interface TweenHandle {
     duration(): number;
     duration(value: number): this;
     totalDuration(): number;
+    totalDuration(value: number): this;
     delay(): number;
     delay(value: number): this;
     repeat(): number;
@@ -122,6 +123,7 @@ export interface TweenHandle {
     yoyo(): boolean;
     yoyo(value: boolean): this;
     startTime(): number;
+    startTime(value: number): this;
     endTime(includeRepeats?: boolean): number;
     isActive(): boolean;
     pause(): this;
@@ -217,7 +219,9 @@ export interface TimelineHandle {
         onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
     ): Promise<TResult1 | TResult2>;
     duration(): number;
+    duration(value: number): this;
     totalDuration(): number;
+    totalDuration(value: number): this;
     delay(): number;
     delay(value: number): this;
     repeat(): number;
@@ -227,6 +231,7 @@ export interface TimelineHandle {
     yoyo(): boolean;
     yoyo(value: boolean): this;
     startTime(): number;
+    startTime(value: number): this;
     endTime(includeRepeats?: boolean): number;
     timeScale(): number;
     timeScale(value: number): this;
@@ -372,6 +377,8 @@ export interface GsapEngine {
         play(): unknown;
         resume(): unknown;
         getChildren(): (TweenHandle | TimelineHandle)[];
+        getTweensOf(targets: unknown, nested?: boolean): TweenHandle[];
+        clear(): unknown;
     };
     to(targets: unknown, vars: TweenVars): TweenHandle;
     from(targets: unknown, vars: TweenVars): TweenHandle;

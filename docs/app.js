@@ -1905,6 +1905,78 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 33: v3.3 globalTimeline Time-Dilation, totalDuration(val) & startTime(val)
+  // --------------------------------------------------------------------------
+  {
+    const barA = document.getElementById("d33-bar-a");
+    const barB = document.getElementById("d33-bar-b");
+    const stat = document.getElementById("d33-stat");
+    const readout = document.getElementById("d33-readout");
+    const btnSlow = document.getElementById("d33-ts-slow");
+    const btnNorm = document.getElementById("d33-ts-norm");
+    const btnFast = document.getElementById("d33-ts-fast");
+    const btnPause = document.getElementById("d33-pause");
+    const btnTd = document.getElementById("d33-td");
+    const btnShift = document.getElementById("d33-shift");
+    if (barA && barB && stat && readout) {
+      const twLead33 = gsap.to(barA, { x: 220, duration: 1.0, ease: "power2.inOut" });
+      const twShift33 = gsap.to(barB, { x: 220, duration: 1.0, ease: "power2.inOut" });
+      const tl33 = gsap.timeline({ repeat: -1, yoyo: true });
+      tl33.add(twLead33, 0).add(twShift33, 0);
+      let shifted = false;
+
+      const sync33 = () => {
+        const gts = gsap.globalTimeline.timeScale();
+        const gp = gsap.globalTimeline.paused();
+        const effSpan = tl33.duration() / (tl33.timeScale() || 1);
+        readout.textContent = `global.timeScale()=${gts.toFixed(2)} · global.paused()=${gp} · tl.span=${effSpan.toFixed(2)}s (ts=${tl33.timeScale().toFixed(2)}x) · child.startTime()=${twShift33.startTime().toFixed(2)}s · endTime()=${twShift33.endTime().toFixed(2)}s`;
+      };
+
+      if (btnSlow) btnSlow.addEventListener("click", () => {
+        gsap.globalTimeline.timeScale(0.25);
+        stat.textContent = "globalTimeline.timeScale(0.25) — bullet-time across all timelines & springs!";
+        sync33();
+      });
+      if (btnNorm) btnNorm.addEventListener("click", () => {
+        gsap.globalTimeline.timeScale(1.0);
+        if (gsap.globalTimeline.paused()) gsap.globalTimeline.resume();
+        stat.textContent = "globalTimeline.timeScale(1.0) — real-time 60 FPS lockstep";
+        sync33();
+      });
+      if (btnFast) btnFast.addEventListener("click", () => {
+        gsap.globalTimeline.timeScale(2.5);
+        stat.textContent = "globalTimeline.timeScale(2.5) — 2.5x turbo across the entire engine!";
+        sync33();
+      });
+      if (btnPause) btnPause.addEventListener("click", () => {
+        if (gsap.globalTimeline.paused()) {
+          gsap.globalTimeline.resume();
+          stat.textContent = "globalTimeline.resume() — root clock running (individual pauses preserved)";
+        } else {
+          gsap.globalTimeline.pause();
+          stat.textContent = "globalTimeline.pause() — root clock frozen across all timelines & springs";
+        }
+        sync33();
+      });
+      if (btnTd) btnTd.addEventListener("click", () => {
+        tl33.repeat(0);
+        tl33.totalDuration(1.0);
+        tl33.repeat(-1);
+        stat.textContent = `tl.totalDuration(1.0) adjusted tl.timeScale() to ${tl33.timeScale().toFixed(2)}x!`;
+        sync33();
+      });
+      if (btnShift) btnShift.addEventListener("click", () => {
+        shifted = !shifted;
+        twShift33.startTime(shifted ? 0.6 : 0.0);
+        tl33.restart();
+        stat.textContent = `child.startTime(${shifted ? "0.6" : "0.0"}) -> endTime()=${twShift33.endTime().toFixed(2)}s`;
+        sync33();
+      });
+      sync33();
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

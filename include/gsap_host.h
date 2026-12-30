@@ -37,6 +37,7 @@ extern "C" {
 typedef struct gsap_host_s gsap_host_t;
 typedef uint32_t gsap_binding_t;
 typedef uint32_t gsap_anim_t;
+typedef uint32_t gsap_host_tl_t;
 
 typedef enum {
     GSAP_STATUS_OK                = 0,
@@ -250,6 +251,49 @@ gsap_status_t gsap_host_reverse_anim(gsap_host_t *host, gsap_anim_t anim);
 gsap_status_t gsap_host_seek_anim(gsap_host_t *host, gsap_anim_t anim, double progress);
 gsap_status_t gsap_host_set_anim_timescale(gsap_host_t *host, gsap_anim_t anim, double time_scale);
 gsap_status_t gsap_host_get_anim_progress(const gsap_host_t *host, gsap_anim_t anim, double *out_progress);
+
+/* Native Host Timeline Choreography (Zero Steady-State Allocations) */
+typedef struct {
+    uint32_t struct_size;
+    uint64_t delay_ns;
+    int32_t  repeat;         /* 0..N or -1 infinite */
+    uint32_t yoyo;
+    uint64_t repeat_delay_ns;
+    double   time_scale;     /* <= 0 => 1.0 */
+    uint32_t paused;         /* 1 => created paused */
+    uint32_t cb_flags;       /* GSAP_CB_* */
+    uint64_t user_tag;
+} gsap_host_tl_desc_t;
+
+gsap_host_tl_desc_t gsap_host_tl_default_desc(void);
+
+GSAP_HOST_NODISCARD
+gsap_status_t gsap_host_tl_create(
+    gsap_host_t *host,
+    const gsap_host_tl_desc_t *desc,
+    gsap_host_tl_t *out_tl
+);
+
+GSAP_HOST_NODISCARD
+gsap_status_t gsap_host_tl_add(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    gsap_binding_t binding,
+    const gsap_anim_desc_t *desc,
+    uint64_t position_ns,
+    gsap_anim_t *out_anim /* nullable */
+);
+
+gsap_status_t gsap_host_tl_play(gsap_host_t *host, gsap_host_tl_t tl);
+gsap_status_t gsap_host_tl_pause(gsap_host_t *host, gsap_host_tl_t tl);
+gsap_status_t gsap_host_tl_resume(gsap_host_t *host, gsap_host_tl_t tl);
+gsap_status_t gsap_host_tl_reverse(gsap_host_t *host, gsap_host_tl_t tl);
+gsap_status_t gsap_host_tl_restart(gsap_host_t *host, gsap_host_tl_t tl);
+gsap_status_t gsap_host_tl_seek(gsap_host_t *host, gsap_host_tl_t tl, uint64_t time_ns);
+gsap_status_t gsap_host_tl_set_timescale(gsap_host_t *host, gsap_host_tl_t tl, double time_scale);
+gsap_status_t gsap_host_tl_get_progress(const gsap_host_t *host, gsap_host_tl_t tl, double *out_progress);
+gsap_status_t gsap_host_tl_get_time(const gsap_host_t *host, gsap_host_tl_t tl, uint64_t *out_time_ns);
+gsap_status_t gsap_host_tl_destroy(gsap_host_t *host, gsap_host_tl_t tl);
 
 /* Host Monotonic Clock Advance & Side-Effect-Free Sampling */
 gsap_status_t gsap_host_advance(gsap_host_t *host, uint64_t now_ns);

@@ -1012,6 +1012,44 @@ static void update_timeline_duration_depth(gsap_engine_t *e, uint32_t tl_slot, d
     }
 }
 
+static void recompute_timeline_duration_depth(gsap_engine_t *e, uint32_t tl_slot, uint32_t depth) {
+    if (tl_slot == 0u || tl_slot >= e->max_timelines || depth >= e->max_timelines) return;
+    gsap_timeline_t *tl = &e->timelines[tl_slot];
+    if (tl->state == GSAP_STATE_FREE) return;
+
+    double max_end = 0.0;
+    uint32_t cur = tl->first_tween;
+    uint32_t guard = 0u;
+    while (cur != GSAP_NO_SLOT && cur < e->max_tweens && guard < e->max_tweens) {
+        const gsap_tween_t *tw = &e->tweens[cur];
+        if (tw->state != GSAP_STATE_FREE) {
+            double td = (tw->repeat < 0) ? tw->duration : tween_total_duration(tw);
+            double ts = (tw->time_scale > 0.0) ? tw->time_scale : 1.0;
+            double end = tw->start_time + td / ts;
+            if (gsap_is_finite(end) && end > max_end) max_end = end;
+        }
+        cur = tw->tl_next;
+        guard++;
+    }
+    for (uint32_t c = 1u; c < e->timeline_count; c++) {
+        const gsap_timeline_t *ch = &e->timelines[c];
+        if (ch->state != GSAP_STATE_FREE && ch->parent_slot == tl_slot && ch->parent_gen == tl->gen) {
+            double rep_d = (ch->repeat < 0) ? 0.0 : (double)ch->repeat;
+            double ch_tot = ch->duration * (rep_d + 1.0) + ch->repeat_delay * rep_d;
+            double ts = (ch->time_scale > 0.0) ? ch->time_scale : 1.0;
+            double end = ch->start_time + ch_tot / ts;
+            if (gsap_is_finite(end) && end > max_end) max_end = end;
+        }
+    }
+    tl->duration = max_end;
+    if (tl->parent_slot != GSAP_NO_SLOT && tl->parent_slot != 0u && tl->parent_slot < e->max_timelines) {
+        gsap_timeline_t *par = &e->timelines[tl->parent_slot];
+        if (par->state != GSAP_STATE_FREE && par->gen == tl->parent_gen) {
+            recompute_timeline_duration_depth(e, tl->parent_slot, depth + 1u);
+        }
+    }
+}
+
 void gsap_tween_commit(gsap_engine_t *e, gsap_handle_t tween_handle, double position_override, int has_position) {
     uint32_t slot = 0;
     gsap_tween_t *tw = resolve_tween(e, tween_handle, &slot);
@@ -1028,7 +1066,8 @@ void gsap_tween_commit(gsap_engine_t *e, gsap_handle_t tween_handle, double posi
     if (tw->timeline_slot != 0u) {
         /* Finite single-cycle duration for infinite children prevents 1e12 timeline pollution */
         double td = (tw->repeat < 0) ? tw->duration : tween_total_duration(tw);
-        update_timeline_duration_depth(e, tw->timeline_slot, tw->start_time + td, 0u);
+        double ts = (tw->time_scale > 0.0) ? tw->time_scale : 1.0;
+        update_timeline_duration_depth(e, tw->timeline_slot, tw->start_time + td / ts, 0u);
         tl_list_link(e, tw->timeline_slot, slot);
     }
 
@@ -1491,6 +1530,9 @@ void gsap_tween_set_timescale(gsap_engine_t *e, gsap_handle_t h, double ts) {
     tw->time_scale = ts;
     tw->total_time = cur;
     tween_reanchor_start(e, tw, cur);
+    if (tw->timeline_slot != 0u) {
+        recompute_timeline_duration_depth(e, tw->timeline_slot, 0u);
+    }
 }
 
 double gsap_tween_get_timescale(const gsap_engine_t *e, gsap_handle_t h) {
@@ -1517,8 +1559,7 @@ void gsap_tween_set_duration(gsap_engine_t *e, gsap_handle_t h, double dur) {
         tw->total_time = next_t;
         tween_reanchor_start(e, tw, next_t);
     } else if (tw->timeline_slot != 0u) {
-        double td = (tw->repeat < 0) ? tw->duration : tween_total_duration(tw);
-        update_timeline_duration_depth(e, tw->timeline_slot, tw->start_time + td, 0u);
+        recompute_timeline_duration_depth(e, tw->timeline_slot, 0u);
     }
 }
 
@@ -1527,7 +1568,7 @@ void gsap_tween_set_delay(gsap_engine_t *e, gsap_handle_t h, double delay) {
     if (!tw || !gsap_is_finite(delay) || delay < 0.0) return;
     if (tw->timeline_slot == 0u && !(tw->flags & GSAP_TW_FLAG_STARTED_EV)) {
         tw->start_time = e->timelines[0].local_time + delay;
-        if (tw->state == GSAP_STATE_PAUSED) {
+        if (tw->state == GSAP_STATE_PAUSED && !(tw->flags & GSAP_TW_FLAG_REVERSED)) {
             tw->total_time = -delay * ((tw->time_scale > 0.0) ? tw->time_scale : 1.0);
         }
     }
@@ -1538,8 +1579,7 @@ void gsap_tween_set_repeat(gsap_engine_t *e, gsap_handle_t h, int32_t repeat) {
     if (!tw) return;
     tw->repeat = (repeat < -1) ? -1 : repeat;
     if (tw->timeline_slot != 0u) {
-        double td = (tw->repeat < 0) ? tw->duration : tween_total_duration(tw);
-        update_timeline_duration_depth(e, tw->timeline_slot, tw->start_time + td, 0u);
+        recompute_timeline_duration_depth(e, tw->timeline_slot, 0u);
     }
 }
 
@@ -1548,7 +1588,7 @@ void gsap_tween_set_repeat_delay(gsap_engine_t *e, gsap_handle_t h, double rdela
     if (!tw || !gsap_is_finite(rdelay) || rdelay < 0.0) return;
     tw->repeat_delay = rdelay;
     if (tw->timeline_slot != 0u && tw->repeat > 0) {
-        update_timeline_duration_depth(e, tw->timeline_slot, tw->start_time + tween_total_duration(tw), 0u);
+        recompute_timeline_duration_depth(e, tw->timeline_slot, 0u);
     }
 }
 
@@ -1557,6 +1597,21 @@ void gsap_tween_set_yoyo(gsap_engine_t *e, gsap_handle_t h, uint32_t yoyo) {
     if (!tw) return;
     if (yoyo) tw->flags |= GSAP_TW_FLAG_YOYO;
     else tw->flags &= ~GSAP_TW_FLAG_YOYO;
+}
+
+void gsap_tween_set_start_time(gsap_engine_t *e, gsap_handle_t h, double start_time) {
+    gsap_tween_t *tw = resolve_tween(e, h, NULL);
+    if (!tw || !gsap_is_finite(start_time) || start_time < 0.0) return;
+    tw->start_time = start_time;
+    if (tw->timeline_slot != 0u) {
+        recompute_timeline_duration_depth(e, tw->timeline_slot, 0u);
+    } else if (tw->state == GSAP_STATE_PAUSED) {
+        double ts = (tw->time_scale > 0.0) ? tw->time_scale : 1.0;
+        double root_now = e->timelines[0].local_time;
+        tw->total_time = (tw->flags & GSAP_TW_FLAG_REVERSED)
+            ? ((tw->start_time - root_now) * ts)
+            : ((root_now - tw->start_time) * ts);
+    }
 }
 
 void gsap_tween_kill(gsap_engine_t *e, gsap_handle_t h) {
@@ -1607,10 +1662,11 @@ int gsap_tween_reparent(gsap_engine_t *e, gsap_handle_t tw_h, gsap_handle_t pare
     gsap_timeline_t *par = resolve_timeline(e, parent_tl_h, &par_slot);
     if (!tw || !par) return 0;
 
-    if (tw->timeline_slot == 0u) {
+    uint32_t old_par = tw->timeline_slot;
+    if (old_par == 0u) {
         active_list_remove(e, tw_slot);
     } else {
-        tl_list_unlink(e, tw->timeline_slot, tw_slot);
+        tl_list_unlink(e, old_par, tw_slot);
     }
     tw->timeline_slot = par_slot;
     if (has_pos && gsap_is_finite(pos)) {
@@ -1623,7 +1679,11 @@ int gsap_tween_reparent(gsap_engine_t *e, gsap_handle_t tw_h, gsap_handle_t pare
     } else {
         tl_list_link(e, par_slot, tw_slot);
         double td = (tw->repeat < 0) ? tw->duration : tween_total_duration(tw);
-        update_timeline_duration_depth(e, par_slot, tw->start_time + td, 0u);
+        double ts = (tw->time_scale > 0.0) ? tw->time_scale : 1.0;
+        update_timeline_duration_depth(e, par_slot, tw->start_time + td / ts, 0u);
+    }
+    if (old_par != 0u && old_par != par_slot) {
+        recompute_timeline_duration_depth(e, old_par, 0u);
     }
     return 1;
 }
@@ -1986,6 +2046,12 @@ double gsap_timeline_duration(const gsap_engine_t *e, gsap_handle_t tl_h) {
     return tl->duration;
 }
 
+double gsap_timeline_get_time(const gsap_engine_t *e, gsap_handle_t tl_h) {
+    const gsap_timeline_t *tl = resolve_timeline_const(e, tl_h, NULL);
+    if (!tl) return 0.0;
+    return tl->local_time;
+}
+
 int gsap_timeline_is_active(const gsap_engine_t *e, gsap_handle_t tl_h) {
     const gsap_timeline_t *tl = resolve_timeline_const(e, tl_h, NULL);
     return (tl && tl->state == GSAP_STATE_ACTIVE) ? 1 : 0;
@@ -2011,6 +2077,9 @@ void gsap_timeline_set_repeat(gsap_engine_t *e, gsap_handle_t tl_h, int32_t repe
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
     if (!tl || slot == 0u) return;
     tl->repeat = (repeat < -1) ? -1 : repeat;
+    if (tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT) {
+        recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
+    }
 }
 
 void gsap_timeline_set_repeat_delay(gsap_engine_t *e, gsap_handle_t tl_h, double rdelay) {
@@ -2018,6 +2087,9 @@ void gsap_timeline_set_repeat_delay(gsap_engine_t *e, gsap_handle_t tl_h, double
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
     if (!tl || slot == 0u || !gsap_is_finite(rdelay) || rdelay < 0.0) return;
     tl->repeat_delay = rdelay;
+    if (tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT) {
+        recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
+    }
 }
 
 void gsap_timeline_set_yoyo(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t yoyo) {
@@ -2026,6 +2098,16 @@ void gsap_timeline_set_yoyo(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t yoyo)
     if (!tl || slot == 0u) return;
     if (yoyo) tl->flags |= GSAP_TW_FLAG_YOYO;
     else tl->flags &= ~GSAP_TW_FLAG_YOYO;
+}
+
+void gsap_timeline_set_start_time(gsap_engine_t *e, gsap_handle_t tl_h, double start_time) {
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
+    if (!tl || slot == 0u || !gsap_is_finite(start_time) || start_time < 0.0) return;
+    tl->start_time = start_time;
+    if (tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT) {
+        recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
+    }
 }
 
 void gsap_timeline_play(gsap_engine_t *e, gsap_handle_t tl_h) {
@@ -2097,9 +2179,13 @@ double gsap_timeline_get_progress(const gsap_engine_t *e, gsap_handle_t tl_h) {
 }
 
 void gsap_timeline_set_timescale(gsap_engine_t *e, gsap_handle_t tl_h, double ts) {
-    gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
     if (!tl || !gsap_is_finite(ts) || ts <= 0.0) return;
     tl->time_scale = ts;
+    if (slot != 0u && tl->parent_slot != 0u && tl->parent_slot != GSAP_NO_SLOT) {
+        recompute_timeline_duration_depth(e, tl->parent_slot, 0u);
+    }
 }
 
 double gsap_timeline_get_timescale(const gsap_engine_t *e, gsap_handle_t tl_h) {
@@ -2214,7 +2300,12 @@ static void step_user_timelines(gsap_engine_t *e, double dt) {
         if (root_time < tl->start_time) continue;
 
         double dir = (tl->flags & GSAP_TW_FLAG_REVERSED) ? -1.0 : 1.0;
-        double scaled_dt = dt * tl->time_scale * dir;
+        double step_dt = dt;
+        if (!(tl->flags & GSAP_TW_FLAG_STARTED_EV)) {
+            double post_delay = root_time - tl->start_time;
+            if (post_delay < step_dt) step_dt = post_delay;
+        }
+        double scaled_dt = step_dt * tl->time_scale * dir;
         tl->raw_time += scaled_dt;
 
         double dur = tl->duration;
@@ -2772,20 +2863,22 @@ void gsap_bulk_set_duration(gsap_engine_t *e, uint32_t bh, double dur) {
     if (!bb->has_stagger && old_dur > 0.0 && dur > 0.0 && bb->local_time >= 0.0 && bb->repeat == 0) {
         double p = gsap_clamp01(bb->local_time / old_dur);
         bb->local_time = p * dur;
-        bb->prev_raw = -1.0;
     }
+    bb->prev_raw = -1.0;
 }
 
 void gsap_bulk_set_repeat(gsap_engine_t *e, uint32_t bh, int32_t repeat) {
     gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
     if (!bb) return;
     bb->repeat = (repeat < -1) ? -1 : repeat;
+    bb->prev_raw = -1.0;
 }
 
 void gsap_bulk_set_yoyo(gsap_engine_t *e, uint32_t bh, uint32_t yoyo) {
     gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
     if (!bb) return;
     bb->yoyo = yoyo ? 1u : 0u;
+    bb->prev_raw = -1.0;
 }
 
 void gsap_bulk_kill(gsap_engine_t *e, uint32_t bh) {
@@ -2802,17 +2895,17 @@ uint32_t gsap_tick(gsap_engine_t *e, double dt) {
     /* Reset frame dirty/event buffers in O(prev_dirty) */
     gsap_clear_frame_buffers(e);
 
-    /* Advance root timeline */
+    /* Advance root timeline (when globalTimeline is paused, freeze all root tweens, bulk batches & timelines) */
     gsap_timeline_t *root = &e->timelines[0];
-    double root_dt = 0.0;
-    if (root->state == GSAP_STATE_ACTIVE) {
-        root_dt = dt * root->time_scale;
-        root->raw_time += root_dt;
-        root->local_time = root->raw_time;
+    if (root->state != GSAP_STATE_ACTIVE) {
+        return 0u;
     }
+    double root_dt = dt * root->time_scale;
+    root->raw_time += root_dt;
+    root->local_time = root->raw_time;
 
     if (e->timeline_count > 1u) {
-        step_user_timelines(e, dt);
+        step_user_timelines(e, root_dt);
     }
 
     const double root_time = root->local_time;

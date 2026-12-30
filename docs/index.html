@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GSAP-C v3.2.0 Documentation — C11/C23, Live Mutators, 5 TLA+ Specs &amp; 32 Live WebAssembly Demos</title>
-  <meta name="description" content="Complete API reference with 32 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, Native GPUI Host velocity-preserving gsap_host_spring_to + gsap_host_get_spring_velocity, live duration/delay/repeat/yoyo mutators, tl.getLabelsArray(true), tl.add(array), tw.revert()/tl.revert(), and 8/8 formal verification (5 TLA+ specs)." />
-  <meta property="og:title" content="GSAP-C v3.2.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
-  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 32 live real-WASM interactive demos, Native C11/C23 GPUI Host velocity-preserving springs (0.37% @ 240 Hz), live tween/timeline mutators, and 5/5 TLA+ formal proofs." />
+  <title>GSAP-C v3.3.0 Documentation — C11/C23 Host Timelines, globalTimeline, 5 TLA+ Specs &amp; 33 Live WebAssembly Demos</title>
+  <meta name="description" content="Complete API reference with 33 live WebAssembly SIMD128 interactive demos, 100% Complete/Beyond GSAP parity, zero-alloc Native GPUI Host Timelines (gsap_host_tl_*) + velocity-preserving gsap_host_spring_to + gsap_host_get_spring_velocity, lockstep globalTimeline, live duration/totalDuration/delay/repeat/yoyo/startTime mutators, tl.getLabelsArray(true), tl.add(array), tw.revert()/tl.revert(), and 8/8 formal verification (5 TLA+ specs)." />
+  <meta property="og:title" content="GSAP-C v3.3.0 — Formally Verified C11/C23 + WebAssembly SIMD128 Animation Engine" />
+  <meta property="og:description" content="23/23 clean benchmark sweep vs GSAP 3.15.1, 33 live real-WASM interactive demos, Native C11/C23 GPUI Host Timelines & velocity-preserving springs (0.37% @ 240 Hz), lockstep globalTimeline, and 5/5 TLA+ formal proofs." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://olgunozoktas.github.io/gsap-c/" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
@@ -23,7 +23,7 @@
           <span class="brand-mark">G</span>
           <span>GSAP-C</span>
         </a>
-        <span class="version-tag">v3.2.0</span>
+        <span class="version-tag">v3.3.0</span>
       </div>
 
       <div class="topbar-center">
@@ -96,7 +96,7 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-group-title">Beyond GSAP (v2.2–v3.2 Exclusives)</div>
+        <div class="nav-group-title">Beyond GSAP (v2.2–v3.3 Exclusives)</div>
         <ul class="nav-list">
           <li><a class="nav-link" href="#spring-physics">18. Analytical C/WASM Springs</a></li>
           <li><a class="nav-link" href="#complex-css-keyframes">19. Keyframes &amp; Complex CSS</a></li>
@@ -113,6 +113,7 @@
           <li><a class="nav-link" href="#label-transport-ratio">30. Label Transport, tw.ratio &amp; quickSetter(unit)</a></li>
           <li><a class="nav-link" href="#tween-revert-nested-labels">31. tw.revert(), tl.revert() &amp; Nested Labels</a></li>
           <li><a class="nav-link" href="#live-mutators-nested-labels">32. Live Mutators &amp; tl.getLabelsArray(true)</a></li>
+          <li><a class="nav-link" href="#global-timeline-time-dilation">33. globalTimeline, totalDuration &amp; startTime</a></li>
         </ul>
       </div>
 
@@ -136,9 +137,9 @@
           <span class="hero-badge secondary">17/17 Complete/Beyond &middot; 0.0013 ms @ 100 / 0.37% @ 240 Hz</span>
           <span class="hero-badge">0 npm &middot; 0 CDN &middot; 5 TLA+ Specs &middot; 8/8 Verified</span>
         </div>
-        <h1>GSAP-C v3.2.0 Documentation</h1>
+        <h1>GSAP-C v3.3.0 Documentation</h1>
         <p class="hero-lead">
-          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and O(active) <strong>Native GPUI Host Adapter</strong> (zero-write repeating/yoyo 2-cache-line <code>gsap_tick</code> + fused ease cache + velocity-preserving <code>gsap_host_spring_to</code>, <code>gsap_host_get_spring_velocity</code>, <code>animate_batch</code>, <code>seek_anim</code>, <code>reverse_anim</code>, <code>pause_anim</code>, <code>resume_anim</code>, <code>set_anim_timescale</code>, <code>get_anim_progress</code>: <code>0.0013 ms</code> @ 100, <code>0.0148 ms</code> P50 / <code>0.0156 ms</code> P95 @ 1k = <code>0.37%</code> @ 240 Hz, <code>0.32 ms</code> @ 10k dense) — featuring <strong>32 live interactive demos</strong>, 100% Complete/Beyond parity across every GSAP subsystem (live <code>duration()</code>, <code>delay()</code>, <code>repeat()</code>, <code>repeatDelay()</code>, <code>yoyo()</code> setters, <code>tl.getLabelsArray(true)</code>, <code>tl.add([...])</code>, <code>tw.revert()</code> / <code>tl.revert()</code>, <code>tl.getNestedLabelTime()</code>, label transport, <code>tw.ratio</code> &amp; <code>vars</code>, unit-aware <code>quickSetter</code>, Promise-awaitable <code>.then()</code>, dynamic <code>eventCallback()</code>, full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollTrigger.batch</code>, <code>ScrollSmoother</code> parallax), analytical spring <code>quickTo()</code>, and real-time in-browser WASM benchmarks.
+          Clean-room, formally verified <strong>C11/C23 + zero-runtime WebAssembly (SIMD128)</strong> animation engine and O(active) <strong>Native GPUI Host Adapter</strong> (zero-alloc Native Host Timelines <code>gsap_host_tl_*</code> + velocity-preserving <code>gsap_host_spring_to</code> / <code>gsap_host_get_spring_velocity</code> + zero-write 2-cache-line <code>gsap_tick</code>: <code>0.0013 ms</code> @ 100, <code>0.0148 ms</code> P50 / <code>0.0156 ms</code> P95 @ 1k = <code>0.37%</code> @ 240 Hz, <code>0.32 ms</code> @ 10k dense) — featuring <strong>33 live interactive demos</strong>, 100% Complete/Beyond parity across every GSAP subsystem (lockstep <code>gsap.globalTimeline</code> time-dilation/pause, live <code>duration()</code>, <code>totalDuration()</code>, <code>delay()</code>, <code>repeat()</code>, <code>repeatDelay()</code>, <code>yoyo()</code>, <code>startTime()</code> setters, <code>tl.getLabelsArray(true)</code>, <code>tl.add([...])</code>, <code>tw.revert()</code> / <code>tl.revert()</code>, <code>tl.getNestedLabelTime()</code>, label transport, <code>tw.ratio</code> &amp; <code>vars</code>, unit-aware <code>quickSetter</code>, Promise-awaitable <code>.then()</code>, dynamic <code>eventCallback()</code>, full <code>Flip</code>, <code>Draggable</code>, <code>Observer</code>, <code>ScrollTrigger.batch</code>, <code>ScrollSmoother</code> parallax), analytical spring <code>quickTo()</code>, and real-time in-browser WASM benchmarks.
         </p>
         <div class="hero-cta">
           <a href="#spring-physics" class="btn btn-primary">Try Analytical C/WASM Springs</a>
@@ -172,7 +173,7 @@
       <section id="installation" class="doc-section">
         <h2>Installation &amp; Zero-Await Synchronous Import</h2>
         <p>
-          GSAP-C v3.2.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~35 KB gzipped / <code>dist/gsap.wasm</code> ~33 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
+          GSAP-C v3.3.0 offers <strong>two zero-dependency loading modes</strong>: an instant <strong>100% synchronous top-level ESM import</strong> (<code>gsap-c/sync</code>, ~2.1 ms compile in Chrome, zero <code>await</code> / zero <code>fetch</code>) and ultra-compact streaming binaries (<code>dist/gsap-simd.wasm</code> ~35 KB gzipped / <code>dist/gsap.wasm</code> ~33 KB gzipped), alongside pure ES modules in <code>js/</code>, subpath TypeScript declarations in <code>types/</code>, and native C11/C23 libraries (<code>libgsap.a</code>, <code>libgsap.so</code>, CMake, <code>pkg-config</code>).
         </p>
 
         <div class="code-block">
@@ -1664,6 +1665,58 @@ master.getLabelsArray(true);       // [{label:"intro",time:0}, ..., {label:"sub-
         </div>
       </section>
 
+      <!-- 33. GLOBAL TIMELINE TIME-DILATION, TOTALDURATION & STARTTIME SETTERS (v3.3) -->
+      <section id="global-timeline-time-dilation" class="doc-section">
+        <h2>33. <code>gsap.globalTimeline</code> Time-Dilation, <code>totalDuration(val)</code> &amp; <code>startTime(val)</code> (v3.3)</h2>
+        <p>
+          Drive every root tween, bulk SIMD batch, user timeline, and analytical spring in lockstep through the native C/WASM root clock (<code>gsap.globalTimeline.timeScale(0.25)</code>, <code>.pause()</code>, <code>.resume()</code>, <code>.time()</code>), rescale any tween or timeline to an exact target span via <code>totalDuration(val)</code>, and dynamically reposition child tweens or nested timelines along their parent with <code>startTime(val)</code> + <code>endTime()</code>. Native C11/C23 GPUI apps also gain zero-allocation <code>gsap_host_tl_*</code> choreography timelines!
+        </p>
+
+        <div class="demo-card">
+          <div class="demo-header">
+            <h3 class="demo-title">Global Root Clock Time-Dilation &amp; Live <code>startTime()</code> / <code>totalDuration()</code> Lab</h3>
+            <span id="d33-stat" class="demo-stat">globalTimeline @ 1.00x &middot; Shift child startTime or scale the entire engine live</span>
+          </div>
+          <div class="demo-controls">
+            <button id="d33-ts-slow" class="btn btn-sm" type="button">global 0.25x (Bullet-Time)</button>
+            <button id="d33-ts-norm" class="btn btn-sm btn-primary" type="button">global 1.0x</button>
+            <button id="d33-ts-fast" class="btn btn-sm" type="button">global 2.5x</button>
+            <button id="d33-pause" class="btn btn-sm" type="button">global.pause() / resume()</button>
+            <button id="d33-td" class="btn btn-sm" type="button">tl.totalDuration(1.0)</button>
+            <button id="d33-shift" class="btn btn-sm" type="button">Toggle child.startTime(0 / 0.6)</button>
+          </div>
+          <div class="demo-stage" style="min-height: 132px; display: flex; flex-direction: column; gap: 10px; justify-content: center; padding: 14px 18px;">
+            <div style="position: relative; height: 36px; display: flex; align-items: center;">
+              <div id="d33-bar-a" style="width: 72px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #f59e0b, #ef4444); color: #1a0902; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800;">lead</div>
+            </div>
+            <div style="position: relative; height: 36px; display: flex; align-items: center;">
+              <div id="d33-bar-b" style="width: 72px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #10b981, #06b6d4); color: #031510; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800;">shifted</div>
+            </div>
+            <div id="d33-readout" class="mono" style="font-size: 12px; opacity: 0.9;">global.timeScale()=1.00 &middot; tl.totalDuration()=2.00s &middot; child.startTime()=0.00s &middot; child.endTime()=1.00s</div>
+          </div>
+        </div>
+
+        <div class="code-block">
+          <div class="code-head">
+            <span>global-timeline-and-starttime.js</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>// Scale root tweens, SIMD bulk batches, user timelines &amp; springs in lockstep
+gsap.globalTimeline.timeScale(0.25); // Bullet-time across the entire WASM engine
+gsap.globalTimeline.pause();         // Preserves individual child .paused() flags!
+gsap.globalTimeline.resume();
+
+// Live totalDuration(val) &amp; startTime(val) setters backed directly by C11/WASM
+const tl = gsap.timeline({ repeat: -1, yoyo: true });
+const lead = gsap.to(barA, { x: 220, duration: 1.0 });
+const follower = gsap.to(barB, { x: 220, duration: 1.0 });
+tl.add(lead, 0).add(follower, 0);
+
+follower.startTime(0.6);             // Repositions child inside C/WASM timeline (endTime() = 1.60s)
+tl.totalDuration(1.0);               // Adjusts tl.timeScale() to hit exact 1.0s span!</code></pre>
+        </div>
+      </section>
+
       <!-- BENCHMARKS -->
       <section id="benchmarks" class="doc-section">
         <h2>Live Benchmarks &amp; Numerical Parity (23/23 Wins vs GSAP 3.15.1)</h2>
@@ -1764,7 +1817,7 @@ master.getLabelsArray(true);       // [{label:"intro",time:0}, ..., {label:"sub-
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v3.2</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
+              <tr><th>Workload (20-Run Alternating P50)</th><th>GSAP 3.15.1</th><th>GSAP-C v3.3</th><th>Speedup</th><th>Honest Notes / Parity</th></tr>
             </thead>
             <tbody>
               <tr><td>Bulk SoA 50k &times; 120f (<code>power2.out</code>, uniform)</td><td class="num">626.55 ms</td><td class="num">6.32 ms (SIMD)</td><td class="num speed-good">93.9&times;</td><td class="num">2.12&times; vs JS-TA loop (<code>.fill()</code> 5.06 ms); 2.39e-7</td></tr>
@@ -1812,10 +1865,10 @@ master.getLabelsArray(true);       // [{label:"intro",time:0}, ..., {label:"sub-
 
       <!-- PRODUCTION TRADE-OFFS -->
       <section id="production-guide" class="doc-section">
-        <h2>GSAP-C v3.2 vs Official GSAP — Beyond Parity</h2>
+        <h2>GSAP-C v3.3 vs Official GSAP — Beyond Parity</h2>
         <div class="two-col">
           <div class="info-panel">
-            <h3>Where GSAP-C v3.2 Beats &amp; Surpasses Official GSAP</h3>
+            <h3>Where GSAP-C v3.3 Beats &amp; Surpasses Official GSAP</h3>
             <ul>
               <li><strong>Every target count (1 to 50,000+):</strong> Clean <strong>23/23 sweep</strong> from <strong>N=1</strong> (<code>1.04&times;</code>) and <strong>N=10</strong> (<code>1.91&times;</code> total / <code>2.36&times;</code> tick) through <strong>10k drop-in JS</strong> (<code>5.74&times;</code>) and <strong>50k Bulk SoA</strong> (<code>93.9&times;</code> uniform / <code>54.0&times;</code> hetero).</li>
               <li><strong>Exclusives Official GSAP Doesn't Have:</strong> Analytical C/WASM <strong>spring physics</strong> (awaitable <code>gsap.springTo()</code>, spring <code>quickTo()</code>, native GPUI <strong>velocity-preserving <code>gsap_host_spring_to()</code></strong> &amp; <code>GSAP_EASE_SPRING</code> auto-duration), built-in zero-<code>innerHTML</code> <strong>CodePlugin</strong>, deterministic <strong>Portable Replay</strong>, WCAG <strong><code>prefersReducedMotion</code></strong> guard, and O(active) <strong>Native C11/C23 GPUI Host</strong> with <code>animate_batch</code>, <code>seek_anim</code>, <code>reverse_anim</code>, <code>pause_anim</code>/<code>resume_anim</code>/<code>set_anim_timescale</code>/<code>get_anim_progress</code> + IDLE wake (<code>0.0015 ms</code> @ 100, <code>0.0163 ms</code> P95 @ 1k = <code>0.39% @ 240 Hz</code>, <code>0.320 ms</code> @ 10k dense, <code>0.85 ms</code> under ASan+UBSan).</li>
@@ -1865,7 +1918,7 @@ python3 bench/browser_bench.py</code></pre>
       </section>
 
       <footer>
-        <span>GSAP-C v3.2.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
+        <span>GSAP-C v3.3.0 &middot; Formally Verified C11/C23 + WebAssembly SIMD128 &amp; Native GPUI Host &middot; MIT License</span>
         <span>
           <a href="https://github.com/olgunozoktas/gsap-c" target="_blank" rel="noopener noreferrer">GitHub</a>
           &middot;
