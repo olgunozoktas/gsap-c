@@ -235,6 +235,13 @@ gsap_status_t gsap_host_spring_to(
     const gsap_spring_desc_t *desc
 );
 
+gsap_status_t gsap_host_get_spring_velocity(
+    const gsap_host_t *host,
+    gsap_binding_t binding,
+    uint32_t prop_id,
+    double *out_velocity
+);
+
 gsap_status_t gsap_host_cancel(gsap_host_t *host, gsap_anim_t anim);
 gsap_status_t gsap_host_cancel_binding(gsap_host_t *host, gsap_binding_t binding, uint16_t prop_mask);
 gsap_status_t gsap_host_pause_anim(gsap_host_t *host, gsap_anim_t anim);

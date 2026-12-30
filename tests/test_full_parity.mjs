@@ -1530,4 +1530,76 @@ await (async () => {
     console.log("  PASS: 25. v3.1 Zero-Knowledge audit hardening (brand-new revert, reversed .then, dynamic eventCallback, cycle guard, removeLabel, quickSetter)");
 })();
 
+test("26. v3.2 live mutator setters (duration/delay/repeat/repeatDelay/yoyo), tl.getLabelsArray(true) & tl.add(array)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. Live duration/repeat/yoyo mutators on bulk-backed tween (N=1 fast path)
+    const b1 = { x: 0 };
+    const twBulk = g.to(b1, { x: 100, duration: 1.0, ease: "none" });
+    g.tick(0.5);
+    assert.ok(Math.abs(b1.x - 50) < 1e-2);
+    assert.equal(twBulk.duration(2.0), twBulk);
+    assert.equal(twBulk.duration(), 2.0);
+    g.tick(0.5); // 0.5s out of remaining 1.0s => 75!
+    assert.ok(Math.abs(b1.x - 75) < 1e-2, `bulk duration(2.0) mid-flight expected 75, got ${b1.x}`);
+    twBulk.repeat(1).yoyo(true);
+    assert.equal(twBulk.repeat(), 1);
+    assert.equal(twBulk.yoyo(), true);
+    g.tick(1.5); // +0.5 hits 100, +1.0 yoyos back to 50!
+    assert.ok(Math.abs(b1.x - 50) < 1e-1, `bulk repeat(1)+yoyo(true) expected 50, got ${b1.x}`);
+    twBulk.kill();
+
+    // 2. Live delay/repeatDelay/duration mutators on individual tween (with callback)
+    const b2 = { x: 0 };
+    let started = false;
+    const twInd = g.to(b2, { x: 100, duration: 1.0, delay: 0.2, ease: "none", onStart: () => { started = true; } });
+    twInd.delay(0.6).repeatDelay(0.25);
+    assert.equal(twInd.delay(), 0.6);
+    assert.equal(twInd.repeatDelay(), 0.25);
+    g.tick(0.4);
+    assert.equal(started, false, "delay(0.6) deferred tween start past 0.4s");
+    g.tick(0.4); // 0.2s into 1.0s duration -> x=20
+    assert.equal(started, true);
+    assert.ok(Math.abs(b2.x - 20) < 1e-1, `after delay(0.6) expected x=20, got ${b2.x}`);
+    twInd.kill();
+
+    // 3. Timeline live repeat/yoyo/repeatDelay/delay + tl.add([twA, twB, "sync"]) + tl.getLabelsArray(true)
+    const pA = { x: 0 }, pB = { y: 0 }, pC = { x: 0 };
+    const sub = g.timeline();
+    sub.to(pC, { x: 80, duration: 1.0, ease: "none" }, 0);
+    sub.addLabel("sub-mid", 0.5).addLabel("sub-end", 1.0);
+    sub.timeScale(2); // 0.5 -> +0.25s, 1.0 -> +0.5s in master time
+
+    const master = g.timeline({ paused: true });
+    master.addLabel("root-start", 0);
+    const twA = g.to(pA, { x: 100, duration: 0.5, ease: "none", paused: false });
+    const twB = g.to(pB, { y: 60, duration: 0.5, ease: "none", paused: false });
+    master.add([twA, twB, "array-mark"], 0.5);
+    master.add(sub, 1.0);
+
+    const flatLabels = master.getLabelsArray(false);
+    assert.deepEqual(flatLabels.map((l) => l.label), ["root-start", "array-mark"]);
+
+    const nestedLabels = master.getLabelsArray(true);
+    assert.deepEqual(nestedLabels.map((l) => l.label), ["root-start", "array-mark", "sub-mid", "sub-end"]);
+    assert.ok(Math.abs(nestedLabels[2].time - 1.25) < 1e-6);
+    assert.ok(Math.abs(nestedLabels[3].time - 1.5) < 1e-6);
+
+    master.seek(0.75); // midpoint of array-added [twA, twB] at 0.5..1.0
+    assert.ok(Math.abs(pA.x - 50) < 1e-1, `array-added twA at 0.75 expected 50, got ${pA.x}`);
+    assert.ok(Math.abs(pB.y - 30) < 1e-1, `array-added twB at 0.75 expected 30, got ${pB.y}`);
+
+    // Live timeline repeat(1) + yoyo(true)
+    const tlLive = g.timeline();
+    const o = { x: 0 };
+    tlLive.to(o, { x: 100, duration: 1.0, ease: "none" }, 0);
+    tlLive.repeat(1).repeatDelay(0).yoyo(true);
+    assert.equal(tlLive.repeat(), 1);
+    assert.equal(tlLive.yoyo(), true);
+    assert.equal(tlLive.totalDuration(), 2.0);
+    g.tick(1.25);
+    assert.ok(Math.abs(o.x - 75) < 1e-1, `tl.repeat(1).yoyo(true) at 1.25 expected 75, got ${o.x}`);
+    tlLive.kill();
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

@@ -961,6 +961,28 @@ gsap_status_t gsap_host_spring_to(
     return GSAP_STATUS_OK;
 }
 
+gsap_status_t gsap_host_get_spring_velocity(
+    const gsap_host_t *host,
+    gsap_binding_t binding,
+    uint32_t prop_id,
+    double *out_velocity
+) {
+    if (!host || !out_velocity || prop_id >= GSAP_PROP_COUNT) return GSAP_STATUS_INVALID_ARG;
+    const host_binding_slot_t *b = resolve_binding_const(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+    for (uint32_t j = 0; j < host->live_spring_count; j++) {
+        const host_spring_t *sp = &host->springs[j];
+        if (sp->binding == binding && sp->prop_id == prop_id) {
+            double nv = 0.0, ndv = 0.0;
+            gsap_spring_eval(sp->elapsed, sp->stiffness, sp->damping, sp->mass, sp->v0_norm, &nv, &ndv);
+            *out_velocity = sp->span * ndv * sp->time_scale;
+            return GSAP_STATUS_OK;
+        }
+    }
+    *out_velocity = 0.0;
+    return GSAP_STATUS_OK;
+}
+
 gsap_status_t gsap_host_cancel(gsap_host_t *host, gsap_anim_t anim) {
     if (!host || anim == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
     if (!host_tween_is_active_fast(host->engine, anim)) return GSAP_STATUS_STALE_HANDLE;

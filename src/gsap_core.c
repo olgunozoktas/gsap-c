@@ -1501,7 +1501,62 @@ double gsap_tween_get_timescale(const gsap_engine_t *e, gsap_handle_t h) {
 void gsap_tween_set_cb_flags(gsap_engine_t *e, gsap_handle_t h, uint32_t cb_flags) {
     gsap_tween_t *tw = resolve_tween(e, h, NULL);
     if (!tw) return;
-    tw->cb_flags = cb_flags;
+    tw->cb_flags = (uint8_t)cb_flags;
+}
+
+void gsap_tween_set_duration(gsap_engine_t *e, gsap_handle_t h, double dur) {
+    gsap_tween_t *tw = resolve_tween(e, h, NULL);
+    if (!tw || !gsap_is_finite(dur) || dur < 0.0) return;
+    double old_dur = tw->duration;
+    double cur = tween_current_total_time(e, tw);
+    tw->duration = dur;
+    if (tw->timeline_slot == 0u && cur >= 0.0 && old_dur > 0.0 && dur > 0.0 && tw->repeat == 0) {
+        double p = gsap_clamp01(cur / old_dur);
+        double next_t = p * dur;
+        tw->local_time = next_t;
+        tw->total_time = next_t;
+        tween_reanchor_start(e, tw, next_t);
+    } else if (tw->timeline_slot != 0u) {
+        double td = (tw->repeat < 0) ? tw->duration : tween_total_duration(tw);
+        update_timeline_duration_depth(e, tw->timeline_slot, tw->start_time + td, 0u);
+    }
+}
+
+void gsap_tween_set_delay(gsap_engine_t *e, gsap_handle_t h, double delay) {
+    gsap_tween_t *tw = resolve_tween(e, h, NULL);
+    if (!tw || !gsap_is_finite(delay) || delay < 0.0) return;
+    if (tw->timeline_slot == 0u && !(tw->flags & GSAP_TW_FLAG_STARTED_EV)) {
+        tw->start_time = e->timelines[0].local_time + delay;
+        if (tw->state == GSAP_STATE_PAUSED) {
+            tw->total_time = -delay * ((tw->time_scale > 0.0) ? tw->time_scale : 1.0);
+        }
+    }
+}
+
+void gsap_tween_set_repeat(gsap_engine_t *e, gsap_handle_t h, int32_t repeat) {
+    gsap_tween_t *tw = resolve_tween(e, h, NULL);
+    if (!tw) return;
+    tw->repeat = (repeat < -1) ? -1 : repeat;
+    if (tw->timeline_slot != 0u) {
+        double td = (tw->repeat < 0) ? tw->duration : tween_total_duration(tw);
+        update_timeline_duration_depth(e, tw->timeline_slot, tw->start_time + td, 0u);
+    }
+}
+
+void gsap_tween_set_repeat_delay(gsap_engine_t *e, gsap_handle_t h, double rdelay) {
+    gsap_tween_t *tw = resolve_tween(e, h, NULL);
+    if (!tw || !gsap_is_finite(rdelay) || rdelay < 0.0) return;
+    tw->repeat_delay = rdelay;
+    if (tw->timeline_slot != 0u && tw->repeat > 0) {
+        update_timeline_duration_depth(e, tw->timeline_slot, tw->start_time + tween_total_duration(tw), 0u);
+    }
+}
+
+void gsap_tween_set_yoyo(gsap_engine_t *e, gsap_handle_t h, uint32_t yoyo) {
+    gsap_tween_t *tw = resolve_tween(e, h, NULL);
+    if (!tw) return;
+    if (yoyo) tw->flags |= GSAP_TW_FLAG_YOYO;
+    else tw->flags &= ~GSAP_TW_FLAG_YOYO;
 }
 
 void gsap_tween_kill(gsap_engine_t *e, gsap_handle_t h) {
@@ -1939,7 +1994,38 @@ int gsap_timeline_is_active(const gsap_engine_t *e, gsap_handle_t tl_h) {
 void gsap_timeline_set_cb_flags(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t cb_flags) {
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
     if (!tl) return;
-    tl->cb_flags = cb_flags;
+    tl->cb_flags = (uint8_t)cb_flags;
+}
+
+void gsap_timeline_set_delay(gsap_engine_t *e, gsap_handle_t tl_h, double delay) {
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
+    if (!tl || slot == 0u || !gsap_is_finite(delay) || delay < 0.0) return;
+    if (tl->parent_slot == 0u && !(tl->flags & GSAP_TW_FLAG_STARTED_EV)) {
+        tl->start_time = e->timelines[0].local_time + delay;
+    }
+}
+
+void gsap_timeline_set_repeat(gsap_engine_t *e, gsap_handle_t tl_h, int32_t repeat) {
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
+    if (!tl || slot == 0u) return;
+    tl->repeat = (repeat < -1) ? -1 : repeat;
+}
+
+void gsap_timeline_set_repeat_delay(gsap_engine_t *e, gsap_handle_t tl_h, double rdelay) {
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
+    if (!tl || slot == 0u || !gsap_is_finite(rdelay) || rdelay < 0.0) return;
+    tl->repeat_delay = rdelay;
+}
+
+void gsap_timeline_set_yoyo(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t yoyo) {
+    uint32_t slot = 0u;
+    gsap_timeline_t *tl = resolve_timeline(e, tl_h, &slot);
+    if (!tl || slot == 0u) return;
+    if (yoyo) tl->flags |= GSAP_TW_FLAG_YOYO;
+    else tl->flags &= ~GSAP_TW_FLAG_YOYO;
 }
 
 void gsap_timeline_play(gsap_engine_t *e, gsap_handle_t tl_h) {
@@ -2676,6 +2762,30 @@ double gsap_bulk_get_timescale(const gsap_engine_t *e, uint32_t bh) {
     const gsap_bulk_batch_t *bb = &e->bulk_batches[slot_p1 - 1u];
     if (!bb->active || bb->gen != (bh >> 8)) return 1.0;
     return bb->time_scale;
+}
+
+void gsap_bulk_set_duration(gsap_engine_t *e, uint32_t bh, double dur) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (!bb || !gsap_is_finite(dur) || dur < 0.0) return;
+    double old_dur = bb->duration;
+    bb->duration = dur;
+    if (!bb->has_stagger && old_dur > 0.0 && dur > 0.0 && bb->local_time >= 0.0 && bb->repeat == 0) {
+        double p = gsap_clamp01(bb->local_time / old_dur);
+        bb->local_time = p * dur;
+        bb->prev_raw = -1.0;
+    }
+}
+
+void gsap_bulk_set_repeat(gsap_engine_t *e, uint32_t bh, int32_t repeat) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (!bb) return;
+    bb->repeat = (repeat < -1) ? -1 : repeat;
+}
+
+void gsap_bulk_set_yoyo(gsap_engine_t *e, uint32_t bh, uint32_t yoyo) {
+    gsap_bulk_batch_t *bb = resolve_bulk_batch(e, bh);
+    if (!bb) return;
+    bb->yoyo = yoyo ? 1u : 0u;
 }
 
 void gsap_bulk_kill(gsap_engine_t *e, uint32_t bh) {

@@ -1835,6 +1835,76 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 32: v3.2 Live Mutators (duration/repeat/yoyo), tl.add(array) & tl.getLabelsArray(true)
+  // --------------------------------------------------------------------------
+  {
+    const orbA = document.getElementById("d32-orb-a");
+    const orbB = document.getElementById("d32-orb-b");
+    const stat = document.getElementById("d32-stat");
+    const readout = document.getElementById("d32-readout");
+    const pillsWrap = document.getElementById("d32-pills");
+    const btnFast = document.getElementById("d32-dur-fast");
+    const btnSlow = document.getElementById("d32-dur-slow");
+    const btnYoyo = document.getElementById("d32-toggle-yoyo");
+    const btnRestart = document.getElementById("d32-restart");
+    if (orbA && orbB && stat && readout) {
+      const sub32 = gsap.timeline();
+      sub32.to(orbB, { x: 210, rotation: 360, duration: 1.0, ease: "power2.inOut" }, 0)
+        .addLabel("sub-half", 0.5)
+        .addLabel("sub-dock", 1.0)
+        .timeScale(2);
+
+      const twA32 = gsap.to(orbA, { x: 220, duration: 1.2, ease: "power2.inOut" });
+      const master32 = gsap.timeline({ repeat: -1, yoyo: true });
+      master32.addLabel("intro", 0);
+      master32.add([twA32, "batch-launch"], 0.2);
+      master32.add(sub32, 0.8);
+
+      const syncReadout = () => {
+        readout.textContent = `tw.duration()=${twA32.duration().toFixed(2)}s · master.repeat()=${master32.repeat()} · master.yoyo()=${master32.yoyo()} · totalLabels(nested)=${master32.getLabelsArray(true).length}`;
+      };
+
+      if (pillsWrap) {
+        const nested = master32.getLabelsArray(true);
+        for (const item of nested) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "btn btn-sm";
+          b.textContent = `${item.label} (${item.time.toFixed(2)}s)`;
+          b.addEventListener("click", () => {
+            master32.seek(item.label).pause();
+            stat.textContent = `master.seek("${item.label}") -> ${item.time.toFixed(2)}s`;
+            syncReadout();
+          });
+          pillsWrap.appendChild(b);
+        }
+      }
+
+      if (btnFast) btnFast.addEventListener("click", () => {
+        twA32.duration(0.5);
+        stat.textContent = "Live mutator: tw.duration(0.5) applied mid-flight!";
+        syncReadout();
+      });
+      if (btnSlow) btnSlow.addEventListener("click", () => {
+        twA32.duration(2.2);
+        stat.textContent = "Live mutator: tw.duration(2.2) stretched smoothly!";
+        syncReadout();
+      });
+      if (btnYoyo) btnYoyo.addEventListener("click", () => {
+        master32.yoyo(!master32.yoyo());
+        stat.textContent = `Live mutator: master.yoyo(${master32.yoyo()}) toggled in C/WASM!`;
+        syncReadout();
+      });
+      if (btnRestart) btnRestart.addEventListener("click", () => {
+        master32.restart();
+        stat.textContent = "master.restart() playing with tl.add([tw, label]) + nested 2x child";
+        syncReadout();
+      });
+      syncReadout();
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

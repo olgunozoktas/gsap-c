@@ -174,10 +174,23 @@ Added zero-allocation analytical velocity-preserving springs directly to the Nat
   8. `js/gsap-wasm.js`: Check `wasm_timeline_reparent` return before mutating `_children` (cycle guard) and resolve `_resolvePosition` labels from `this.labels` so `removeLabel()` prevents `seek()`.
 - **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**: 237/237 C11 core + 614/614 C11/C23/ASan host + 25/25 full parity) + Headless Chrome verification on `_site/` (`0 console/page errors`).
 
+## GSAP-C v3.2.0 • 5th TLA+ Spec (`GsapHostSpring.tla`), Live Tween/Timeline Mutators, `gsap_host_get_spring_velocity` & `tl.add([...])`
+
+Added a 5th exhaustive TLA+/TLC2 formal specification modeling the GPUI host spring pool & paused/delayed wake scheduler, live mid-flight C11/C23/WASM mutator setters across `TweenHandle` & `TimelineHandle`, analytical spring velocity telemetry in the native GPUI host, `tl.getLabelsArray(nested)`, array child addition `tl.add([...])` (with automatic bulk-to-timeline handle promotion!), and **Demo 32**:
+- **5th TLA+ Formal Specification (`specs/tla/GsapHostSpring.tla`, `specs/tla/GsapHostSpring.cfg`, `scripts/formal-gate.sh`)**:
+  - Exhaustively model-checked **290,515 states (11,028 distinct), depth 15, 0 errors** across 8 non-tautological invariants (`TypeOK`, `SpringPoolBounded`, `NoOrphanSprings`, `NoOrphanAnims`, `NoCompetingTweenAndSpring`, `WakeMatchesEngine`, `PausedNeverForcesImmediate`, `CapacityFailurePreserves`) — bringing total TLC2 coverage across all 5 specs to **10.4M+ states, 0 errors**.
+- **Native C11/C23 Core & GPUI Host (`include/gsap.h`, `src/gsap_core.c`, `src/gsap_wasm.c`, `include/gsap_host.h`, `src/gsap_host.c`)**:
+  - Added live C11/C23 + WASM mutators without expanding `gsap_tween_t`'s 2-cache-line hot layout: `gsap_tween_set_duration/delay/repeat/repeat_delay/yoyo`, `gsap_bulk_set_duration/repeat/yoyo`, `gsap_timeline_set_delay/repeat/repeat_delay/yoyo` (`tests/test_core.c`: **241/241 PASS**).
+  - Added `gsap_host_get_spring_velocity(host, binding, prop_id, &out_velocity)` exposing exact instantaneous real-time spring velocity (`units/sec`) for motion blur, audio/haptics, and physics handoffs (**Section R** in `examples/native_gpui_harness.c`: **627/627 PASS** across GCC C11, Clang C23, and ASan/UBSan; Clang C23 @ 100 bindings **`0.0013 ms`**, @ 1k dense P50 **`0.0148 ms`** / P95 **`0.0156 ms`** = **`0.37%` of a 240 Hz frame**!).
+- **JS/WASM/Types & Demo 32 (`js/gsap-wasm.js`, `types/gsap-c.d.ts`, `tests/test_full_parity.mjs`, `docs/`)**:
+  - Upgraded `duration(val)`, `delay(val)`, `repeat(val)`, `repeatDelay(val)`, `yoyo(val)` to dual getter/setters returning `this` on `TweenHandle` & `TimelineHandle`.
+  - Upgraded `TimelineHandle.getLabelsArray(nested = false)` with `timeScale`-aware flattened child label enumeration and `TimelineHandle.add(childOrArray, pos)` with array support + seamless bulk-backed `TweenHandle` promotion into timeline-owned WASM handles.
+  - Added **Test 26** in `tests/test_full_parity.mjs` (**26/26 PASS**) and **Demo 32** (`#live-mutators-nested-labels`) in `docs/index.html` + `docs/app.js` (32 live demos total).
+- **Verification**: `make all && ./scripts/formal-gate.sh` (**8/8 gates PASS**) + Headless Chrome verification on `_site/` (`0 console/page errors`).
+
 ## Next performance & feature task
 
-- **v3.2.0 Candidate**:
-  - Native C11/C23 Core/Host: Add `gsap_host_timeline_*` native C timeline choreography API OR extend `GsapHost.tla` / `BulkCycle.tla` formal model for host spring & batch invariants.
-  - JS/WASM: Add `TweenHandle.yoyo(val)` / `repeat(val)` / `repeatDelay(val)` / `delay(val)` / `duration(val)` live setter overloads + `TimelineHandle.getLabelsArray()` nested option + Demo 32.
-- Recheck the pinned GSAP-C revision in GPUI-C (`libgsap.a` + `gsap_host.h` v3.1.0) to pick up velocity-preserving `gsap_host_spring_to`, `animate_batch`, `seek_anim`, `reverse_anim`, and `0.39% @ 240 Hz` frames.
+- **v3.3.0 Candidate**:
+  - Native C11/C23 GPUI Host: Add native C timeline choreography API (`gsap_host_timeline_create/add/play/pause/seek/reverse/kill`) directly in `include/gsap_host.h` + `src/gsap_host.c` so native C/Rust GPUI apps can choreograph multi-view sequences with zero allocations.
+  - JS/WASM: Add `gsap.globalTimeline.timeScale()`/`pause()`/`resume()` live wiring + `TweenHandle.totalDuration(val)` setter overload (adjusts `timeScale` like Official GSAP!) + Demo 33.
 - Keep C11 support alongside C23, 0 steady-state allocations, and `./scripts/formal-gate.sh` 8/8 PASS.

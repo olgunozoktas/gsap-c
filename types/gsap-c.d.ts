@@ -111,11 +111,16 @@ export interface TweenHandle {
     readonly ratio: number;
     targets(): unknown[];
     duration(): number;
+    duration(value: number): this;
     totalDuration(): number;
     delay(): number;
+    delay(value: number): this;
     repeat(): number;
+    repeat(value: number): this;
     repeatDelay(): number;
+    repeatDelay(value: number): this;
     yoyo(): boolean;
+    yoyo(value: boolean): this;
     startTime(): number;
     endTime(includeRepeats?: boolean): number;
     isActive(): boolean;
@@ -162,7 +167,7 @@ export interface TimelineHandle {
     set(targets: unknown, vars: TweenVars, position?: number | string): this;
     addLabel(name: string, position?: number | string): this;
     removeLabel(name: string): this;
-    getLabelsArray(): { label: string; time: number }[];
+    getLabelsArray(nested?: boolean): { label: string; time: number }[];
     getNestedLabelTime(label: string): number | undefined;
     remove(child: TimelineHandle | TweenHandle | string): this;
     currentLabel(): string | undefined;
@@ -170,7 +175,10 @@ export interface TimelineHandle {
     nextLabel(afterTime?: number): string | undefined;
     previousLabel(beforeTime?: number): string | undefined;
     addPause(position?: number | string, callback?: (...args: unknown[]) => void, params?: unknown[]): this;
-    add(child: TimelineHandle | TweenHandle | string | (() => void), position?: number | string): this;
+    add(
+        child: TimelineHandle | TweenHandle | string | (() => void) | Array<TimelineHandle | TweenHandle | string | (() => void)>,
+        position?: number | string
+    ): this;
     call(fn: (...args: unknown[]) => void, params?: unknown[], position?: number | string): this;
     getById(id: string): TweenHandle | TimelineHandle | undefined;
     getTweensOf(target: unknown, nested?: boolean): TweenHandle[];
@@ -211,9 +219,13 @@ export interface TimelineHandle {
     duration(): number;
     totalDuration(): number;
     delay(): number;
+    delay(value: number): this;
     repeat(): number;
+    repeat(value: number): this;
     repeatDelay(): number;
+    repeatDelay(value: number): this;
     yoyo(): boolean;
+    yoyo(value: boolean): this;
     startTime(): number;
     endTime(includeRepeats?: boolean): number;
     timeScale(): number;

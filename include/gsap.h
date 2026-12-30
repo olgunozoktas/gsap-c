@@ -341,6 +341,9 @@ double   gsap_bulk_get_progress(const gsap_engine_t *e, uint32_t bh);
 int      gsap_bulk_is_active(const gsap_engine_t *e, uint32_t bh);
 void     gsap_bulk_set_timescale(gsap_engine_t *e, uint32_t bh, double ts);
 double   gsap_bulk_get_timescale(const gsap_engine_t *e, uint32_t bh);
+void     gsap_bulk_set_duration(gsap_engine_t *e, uint32_t bh, double dur);
+void     gsap_bulk_set_repeat(gsap_engine_t *e, uint32_t bh, int32_t repeat);
+void     gsap_bulk_set_yoyo(gsap_engine_t *e, uint32_t bh, uint32_t yoyo);
 void     gsap_bulk_kill(gsap_engine_t *e, uint32_t bh);
 
 /* Delayed Call */
@@ -360,6 +363,11 @@ double gsap_tween_get_progress(const gsap_engine_t *e, gsap_handle_t h);
 void   gsap_tween_set_timescale(gsap_engine_t *e, gsap_handle_t h, double ts);
 double gsap_tween_get_timescale(const gsap_engine_t *e, gsap_handle_t h);
 void   gsap_tween_set_cb_flags(gsap_engine_t *e, gsap_handle_t h, uint32_t cb_flags);
+void   gsap_tween_set_duration(gsap_engine_t *e, gsap_handle_t h, double dur);
+void   gsap_tween_set_delay(gsap_engine_t *e, gsap_handle_t h, double delay);
+void   gsap_tween_set_repeat(gsap_engine_t *e, gsap_handle_t h, int32_t repeat);
+void   gsap_tween_set_repeat_delay(gsap_engine_t *e, gsap_handle_t h, double rdelay);
+void   gsap_tween_set_yoyo(gsap_engine_t *e, gsap_handle_t h, uint32_t yoyo);
 void   gsap_tween_kill(gsap_engine_t *e, gsap_handle_t h);
 void   gsap_kill_tweens_of(gsap_engine_t *e, uint32_t target_id, uint16_t prop_mask);
 int    gsap_tween_reparent(gsap_engine_t *e, gsap_handle_t tw_h, gsap_handle_t parent_tl_h, double pos, int has_pos);
@@ -380,6 +388,10 @@ double gsap_timeline_get_label(const gsap_engine_t *e, gsap_handle_t tl_h, const
 double gsap_timeline_duration(const gsap_engine_t *e, gsap_handle_t tl_h);
 int    gsap_timeline_is_active(const gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_set_cb_flags(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t cb_flags);
+void   gsap_timeline_set_delay(gsap_engine_t *e, gsap_handle_t tl_h, double delay);
+void   gsap_timeline_set_repeat(gsap_engine_t *e, gsap_handle_t tl_h, int32_t repeat);
+void   gsap_timeline_set_repeat_delay(gsap_engine_t *e, gsap_handle_t tl_h, double rdelay);
+void   gsap_timeline_set_yoyo(gsap_engine_t *e, gsap_handle_t tl_h, uint32_t yoyo);
 void   gsap_timeline_play(gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_pause(gsap_engine_t *e, gsap_handle_t tl_h);
 void   gsap_timeline_resume(gsap_engine_t *e, gsap_handle_t tl_h);

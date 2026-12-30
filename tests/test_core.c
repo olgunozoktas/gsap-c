@@ -575,6 +575,48 @@ static void test_backward_timeline_scrub_audit(gsap_engine_t *e) {
     gsap_timeline_kill(e, tl2);
 }
 
+static void test_live_mutators(gsap_engine_t *e) {
+    gsap_engine_reset(e);
+    uint32_t tid = gsap_target_create(e);
+    gsap_target_set(e, tid, GSAP_PROP_X, 0.0);
+
+    /* 1. Tween live duration + repeat + yoyo mutators */
+    gsap_handle_t h = gsap_tween_begin(
+        e, tid, GSAP_INVALID_HANDLE, 1.0, 0.0,
+        GSAP_EASE_NONE, 0.0, 0.0,
+        0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, 0u
+    );
+    gsap_tween_add_prop(e, h, GSAP_PROP_X, 0.0, 100.0);
+    gsap_tween_commit(e, h, 0.0, 0);
+
+    gsap_tick(e, 0.5);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 50.0, 1e-6, "live-mut: x=50 at 0.5/1.0");
+    /* Stretch duration 1.0 -> 2.0 mid-flight: progress stays 0.5 (1.0s left), +0.5s reaches x=75 */
+    gsap_tween_set_duration(e, h, 2.0);
+    gsap_tick(e, 0.5);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 75.0, 1e-4, "live-mut: duration(2.0) keeps smooth progress -> x=75");
+
+    /* Arm repeat=1 + yoyo=1 mid-flight: +0.5s hits end (100), +1.0s reverses back to 50 */
+    gsap_tween_set_repeat(e, h, 1);
+    gsap_tween_set_yoyo(e, h, 1u);
+    gsap_tick(e, 1.5);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 50.0, 1e-3, "live-mut: repeat(1)+yoyo(1) reverses into cycle 2 -> x=50");
+    gsap_tween_kill(e, h);
+
+    /* 2. Timeline live repeat + yoyo mutator */
+    gsap_target_set(e, tid, GSAP_PROP_X, 0.0);
+    gsap_handle_t tl = gsap_timeline_create(e, GSAP_INVALID_HANDLE, 0.0, 0, 0.0, 0u, 0u, 0u);
+    gsap_handle_t ct = gsap_tween_begin(e, tid, tl, 1.0, 0.0, GSAP_EASE_NONE, 0.0, 0.0, 0, 0.0, 0u, GSAP_OVERWRITE_NONE, 0u, 0u);
+    gsap_tween_add_prop(e, ct, GSAP_PROP_X, 0.0, 100.0);
+    gsap_tween_commit(e, ct, 0.0, 1);
+    gsap_timeline_set_repeat(e, tl, 1);
+    gsap_timeline_set_repeat_delay(e, tl, 0.0);
+    gsap_timeline_set_yoyo(e, tl, 1u);
+    gsap_tick(e, 1.25);
+    CHECK_NEAR(gsap_target_get(e, tid, GSAP_PROP_X), 75.0, 1e-3, "live-mut: timeline repeat(1)+yoyo(1) at 1.25 -> x=75");
+    gsap_timeline_kill(e, tl);
+}
+
 int main(void) {
     size_t bytes = gsap_engine_required_bytes(4096, 4096, 64, 1024);
     void *mem = malloc(bytes);
@@ -594,6 +636,7 @@ int main(void) {
     test_spring_physics(e);
     test_zero_write_yoyo_and_repeat_delay(e);
     test_backward_timeline_scrub_audit(e);
+    test_live_mutators(e);
 
     printf("ALL %d NATIVE C11 TESTS PASSED!\n", g_pass);
     free(mem);

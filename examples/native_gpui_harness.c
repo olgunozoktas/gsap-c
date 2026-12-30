@@ -1056,6 +1056,72 @@ static void test_adversarial_contracts(void) {
 
         gsap_host_destroy(qh);
     }
+
+    /* R. v3.2 Analytical Spring Velocity Inspection (gsap_host_get_spring_velocity) */
+    {
+        gsap_host_config_t rcfg = gsap_host_default_config();
+        rcfg.max_bindings = 8;
+        rcfg.max_anims = 8;
+        gsap_host_t *rh = NULL;
+        CHECK(gsap_host_create(&rcfg, &rh) == GSAP_STATUS_OK && rh != NULL, "spring-vel: host created");
+
+        gsap_binding_t rb = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(rh, (gsap_view_ref_t){3001, 1, 0}, NULL, &rb) == GSAP_STATUS_OK, "spring-vel: bind");
+
+        double vel = -999.0;
+        CHECK(gsap_host_get_spring_velocity(rh, rb, GSAP_PROP_X, &vel) == GSAP_STATUS_OK && fabs(vel) < 1e-12,
+              "spring-vel: idle channel returns 0.0");
+
+        gsap_spring_desc_t sd = {0};
+        sd.struct_size = sizeof(sd);
+        sd.prop_count = 1;
+        sd.prop_ids[0] = GSAP_PROP_X;
+        sd.to_vals[0] = 200.0;
+        sd.stiffness = 220.0;
+        sd.damping = 16.0;
+        sd.mass = 1.0;
+        CHECK(gsap_host_spring_to(rh, rb, &sd) == GSAP_STATUS_OK, "spring-vel: start spring");
+
+        uint64_t rt = 0;
+        for (int k = 0; k < 4; k++) {
+            rt += 20 * NS_PER_MS;
+            gsap_host_advance(rh, rt);
+        }
+        double vel_mid = 0.0;
+        CHECK(gsap_host_get_spring_velocity(rh, rb, GSAP_PROP_X, &vel_mid) == GSAP_STATUS_OK && vel_mid > 200.0,
+              "spring-vel: positive instantaneous velocity mid-flight (> 200 px/s)");
+        double vel_y = -1.0;
+        CHECK(gsap_host_get_spring_velocity(rh, rb, GSAP_PROP_Y, &vel_y) == GSAP_STATUS_OK && fabs(vel_y) < 1e-12,
+              "spring-vel: untouched prop Y returns 0.0");
+
+        /* Mid-flight retarget preserves exact instantaneous velocity right at elapsed=0! */
+        sd.to_vals[0] = 20.0;
+        CHECK(gsap_host_spring_to(rh, rb, &sd) == GSAP_STATUS_OK, "spring-vel: retarget mid-flight");
+        double vel_retarget = 0.0;
+        CHECK(gsap_host_get_spring_velocity(rh, rb, GSAP_PROP_X, &vel_retarget) == GSAP_STATUS_OK,
+              "spring-vel: query right after retarget");
+        CHECK_NEAR(vel_retarget, vel_mid, 1e-3, "spring-vel: C1 velocity continuity matches exact pre-retarget velocity");
+
+        /* Settle -> velocity returns cleanly to 0.0 */
+        for (int k = 0; k < 150; k++) {
+            rt += 20 * NS_PER_MS;
+            gsap_host_advance(rh, rt);
+        }
+        double vel_done = -1.0;
+        CHECK(gsap_host_get_spring_velocity(rh, rb, GSAP_PROP_X, &vel_done) == GSAP_STATUS_OK && fabs(vel_done) < 1e-12,
+              "spring-vel: settled spring velocity returns 0.0");
+
+        /* Invalid prop / NULL / stale binding checks */
+        CHECK(gsap_host_get_spring_velocity(rh, rb, GSAP_PROP_COUNT, &vel) == GSAP_STATUS_INVALID_ARG,
+              "spring-vel: rejects out-of-range prop");
+        CHECK(gsap_host_get_spring_velocity(rh, rb, GSAP_PROP_X, NULL) == GSAP_STATUS_INVALID_ARG,
+              "spring-vel: rejects NULL out_velocity");
+        gsap_host_unbind(rh, rb);
+        CHECK(gsap_host_get_spring_velocity(rh, rb, GSAP_PROP_X, &vel) == GSAP_STATUS_STALE_HANDLE,
+              "spring-vel: rejects stale binding");
+
+        gsap_host_destroy(rh);
+    }
 }
 
 /* ============================================================================

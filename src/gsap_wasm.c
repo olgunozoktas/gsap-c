@@ -255,6 +255,9 @@ GSAP_EXPORT double   wasm_bulk_get_progress(uint32_t bh) { return gsap_bulk_get_
 GSAP_EXPORT int      wasm_bulk_is_active(uint32_t bh) { return gsap_bulk_is_active(g_engine, bh); }
 GSAP_EXPORT void     wasm_bulk_set_timescale(uint32_t bh, double ts) { gsap_bulk_set_timescale(g_engine, bh, ts); }
 GSAP_EXPORT double   wasm_bulk_get_timescale(uint32_t bh) { return gsap_bulk_get_timescale(g_engine, bh); }
+GSAP_EXPORT void     wasm_bulk_set_duration(uint32_t bh, double dur) { gsap_bulk_set_duration(g_engine, bh, dur); }
+GSAP_EXPORT void     wasm_bulk_set_repeat(uint32_t bh, int32_t rep) { gsap_bulk_set_repeat(g_engine, bh, rep); }
+GSAP_EXPORT void     wasm_bulk_set_yoyo(uint32_t bh, uint32_t yoyo) { gsap_bulk_set_yoyo(g_engine, bh, yoyo); }
 GSAP_EXPORT void     wasm_bulk_kill(uint32_t bh) { gsap_bulk_kill(g_engine, bh); }
 
 /* Compute stagger delays directly into g_engine->stagger_scratch for JS multi-target tweens */
@@ -300,6 +303,11 @@ GSAP_EXPORT double wasm_tween_get_progress(uint32_t h) { return gsap_tween_get_p
 GSAP_EXPORT void   wasm_tween_set_timescale(uint32_t h, double ts) { gsap_tween_set_timescale(g_engine, h, ts); }
 GSAP_EXPORT double wasm_tween_get_timescale(uint32_t h) { return gsap_tween_get_timescale(g_engine, h); }
 GSAP_EXPORT void   wasm_tween_set_cb_flags(uint32_t h, uint32_t cb_flags) { gsap_tween_set_cb_flags(g_engine, h, cb_flags); }
+GSAP_EXPORT void   wasm_tween_set_duration(uint32_t h, double dur) { gsap_tween_set_duration(g_engine, h, dur); }
+GSAP_EXPORT void   wasm_tween_set_delay(uint32_t h, double delay) { gsap_tween_set_delay(g_engine, h, delay); }
+GSAP_EXPORT void   wasm_tween_set_repeat(uint32_t h, int32_t rep) { gsap_tween_set_repeat(g_engine, h, rep); }
+GSAP_EXPORT void   wasm_tween_set_repeat_delay(uint32_t h, double rdelay) { gsap_tween_set_repeat_delay(g_engine, h, rdelay); }
+GSAP_EXPORT void   wasm_tween_set_yoyo(uint32_t h, uint32_t yoyo) { gsap_tween_set_yoyo(g_engine, h, yoyo); }
 GSAP_EXPORT void   wasm_tween_kill(uint32_t h) { gsap_tween_kill(g_engine, h); }
 GSAP_EXPORT void   wasm_kill_tweens_of(uint32_t tid, uint32_t prop_mask) {
     gsap_kill_tweens_of(g_engine, tid, (uint16_t)prop_mask);
@@ -326,6 +334,10 @@ GSAP_EXPORT double wasm_timeline_duration(uint32_t tl_h) {
 }
 GSAP_EXPORT int    wasm_timeline_is_active(uint32_t tl_h) { return gsap_timeline_is_active(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_set_cb_flags(uint32_t tl_h, uint32_t cb_flags) { gsap_timeline_set_cb_flags(g_engine, tl_h, cb_flags); }
+GSAP_EXPORT void   wasm_timeline_set_delay(uint32_t tl_h, double delay) { gsap_timeline_set_delay(g_engine, tl_h, delay); }
+GSAP_EXPORT void   wasm_timeline_set_repeat(uint32_t tl_h, int32_t rep) { gsap_timeline_set_repeat(g_engine, tl_h, rep); }
+GSAP_EXPORT void   wasm_timeline_set_repeat_delay(uint32_t tl_h, double rdelay) { gsap_timeline_set_repeat_delay(g_engine, tl_h, rdelay); }
+GSAP_EXPORT void   wasm_timeline_set_yoyo(uint32_t tl_h, uint32_t yoyo) { gsap_timeline_set_yoyo(g_engine, tl_h, yoyo); }
 GSAP_EXPORT void   wasm_timeline_play(uint32_t tl_h) { gsap_timeline_play(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_pause(uint32_t tl_h) { gsap_timeline_pause(g_engine, tl_h); }
 GSAP_EXPORT void   wasm_timeline_resume(uint32_t tl_h) { gsap_timeline_resume(g_engine, tl_h); }

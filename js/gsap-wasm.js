@@ -368,15 +368,77 @@ class TweenHandle {
     targets() {
         return this._targets ? this._targets.slice() : [];
     }
-    duration() { return this._dur; }
+    duration(val) {
+        if (val === undefined) return this._dur;
+        const d = +val;
+        if (!Number.isFinite(d) || d < 0) return this;
+        this._dur = d;
+        if (this.vars) this.vars.duration = d;
+        const w = this._gsap._w;
+        if (this._bulkHandle && typeof w.wasm_bulk_set_duration === "function") {
+            w.wasm_bulk_set_duration(this._bulkHandle, d);
+        }
+        if (typeof w.wasm_tween_set_duration === "function") {
+            for (const h of this._handles) w.wasm_tween_set_duration(h, d);
+        }
+        return this;
+    }
     totalDuration() {
         if (this._repeat < 0) return 1e12;
         return this._dur * (this._repeat + 1) + this._repeatDelay * this._repeat;
     }
-    delay() { return this._delay; }
-    repeat() { return this._repeat; }
-    repeatDelay() { return this._repeatDelay; }
-    yoyo() { return this._yoyo; }
+    delay(val) {
+        if (val === undefined) return this._delay;
+        const d = +val;
+        if (!Number.isFinite(d) || d < 0) return this;
+        this._delay = d;
+        if (this.vars) this.vars.delay = d;
+        const w = this._gsap._w;
+        if (typeof w.wasm_tween_set_delay === "function") {
+            for (const h of this._handles) w.wasm_tween_set_delay(h, d);
+        }
+        return this;
+    }
+    repeat(val) {
+        if (val === undefined) return this._repeat;
+        const r = Math.max(-1, (val | 0));
+        this._repeat = r;
+        if (this.vars) this.vars.repeat = r;
+        const w = this._gsap._w;
+        if (this._bulkHandle && typeof w.wasm_bulk_set_repeat === "function") {
+            w.wasm_bulk_set_repeat(this._bulkHandle, r);
+        }
+        if (typeof w.wasm_tween_set_repeat === "function") {
+            for (const h of this._handles) w.wasm_tween_set_repeat(h, r);
+        }
+        return this;
+    }
+    repeatDelay(val) {
+        if (val === undefined) return this._repeatDelay;
+        const d = +val;
+        if (!Number.isFinite(d) || d < 0) return this;
+        this._repeatDelay = d;
+        if (this.vars) this.vars.repeatDelay = d;
+        const w = this._gsap._w;
+        if (typeof w.wasm_tween_set_repeat_delay === "function") {
+            for (const h of this._handles) w.wasm_tween_set_repeat_delay(h, d);
+        }
+        return this;
+    }
+    yoyo(val) {
+        if (val === undefined) return this._yoyo;
+        const y = !!val;
+        this._yoyo = y;
+        if (this.vars) this.vars.yoyo = y;
+        const w = this._gsap._w;
+        if (this._bulkHandle && typeof w.wasm_bulk_set_yoyo === "function") {
+            w.wasm_bulk_set_yoyo(this._bulkHandle, y ? 1 : 0);
+        }
+        if (typeof w.wasm_tween_set_yoyo === "function") {
+            for (const h of this._handles) w.wasm_tween_set_yoyo(h, y ? 1 : 0);
+        }
+        return this;
+    }
     startTime() { return this._startTime; }
     endTime(includeRepeats = true) {
         const span = includeRepeats ? this.totalDuration() : this._dur;
@@ -794,13 +856,27 @@ class TimelineHandle {
         }
         return this;
     }
-    getLabelsArray() {
-        const names = Object.keys(this.labels);
-        const arr = new Array(names.length);
-        for (let i = 0; i < names.length; i++) {
-            const label = names[i];
-            arr[i] = { label, time: this.labels[label] };
-        }
+    getLabelsArray(nested = false) {
+        const arr = [];
+        const collect = (tl, offset, scale, visited) => {
+            if (!tl || visited.has(tl)) return;
+            visited.add(tl);
+            const names = Object.keys(tl.labels);
+            for (let i = 0; i < names.length; i++) {
+                const label = names[i];
+                arr.push({ label, time: offset + tl.labels[label] / scale });
+            }
+            if (nested) {
+                for (let i = 0; i < tl._children.length; i++) {
+                    const ch = tl._children[i];
+                    if (ch instanceof TimelineHandle) {
+                        const childTs = ch.timeScale() || 1;
+                        collect(ch, offset + ch._startTime / scale, scale * childTs, visited);
+                    }
+                }
+            }
+        };
+        collect(this, 0, 1, new Set());
         arr.sort((a, b) => a.time - b.time);
         return arr;
     }
@@ -882,6 +958,12 @@ class TimelineHandle {
     add(child, position) {
         const { hasPos, pos } = this._resolvePosition(position);
         const start = hasPos ? pos : this._gsap._w.wasm_timeline_duration(this._h);
+        if (Array.isArray(child)) {
+            for (let i = 0; i < child.length; i++) {
+                this.add(child[i], start);
+            }
+            return this;
+        }
         if (typeof child === "string") {
             this._lastStart = start;
             this._hasLastChild = true;
@@ -904,14 +986,31 @@ class TimelineHandle {
         } else if (child instanceof TweenHandle) {
             this._lastStart = start;
             this._hasLastChild = true;
+            this._lastDur = child._dur || 0;
             child._startTime = start;
-            if (child._spec) {
-                child._spec.tlHandle = this._h;
-                child._spec.hasPos = 1;
-                child._spec.posOverride = start;
-            }
-            for (const h of child._handles) {
-                this._gsap._w.wasm_tween_reparent(h, this._h, start, 1);
+            if (child._bulkHandle && child._handles.length === 0 && child._spec) {
+                this._gsap._w.wasm_bulk_kill(child._bulkHandle);
+                child._bulkHandle = 0;
+                const spec = child._spec;
+                spec.tlHandle = this._h;
+                spec.hasPos = 1;
+                spec.posOverride = start;
+                const promoted = this._gsap._createTweens(
+                    spec.targets, spec.fromVars, spec.toVars,
+                    spec.modeFlags, this._h, 1, start, true
+                );
+                child._handles = promoted._handles;
+                child._h = promoted._h;
+                child._targets = promoted._targets;
+            } else {
+                if (child._spec) {
+                    child._spec.tlHandle = this._h;
+                    child._spec.hasPos = 1;
+                    child._spec.posOverride = start;
+                }
+                for (const h of child._handles) {
+                    this._gsap._w.wasm_tween_reparent(h, this._h, start, 1);
+                }
             }
             this._children.push(child);
         }
@@ -1068,10 +1167,52 @@ class TimelineHandle {
         if (this._repeat < 0) return 1e12;
         return d * (this._repeat + 1) + this._repeatDelay * this._repeat;
     }
-    delay() { return this._delay; }
-    repeat() { return this._repeat; }
-    repeatDelay() { return this._repeatDelay; }
-    yoyo() { return this._yoyo; }
+    delay(val) {
+        if (val === undefined) return this._delay;
+        const d = +val;
+        if (!Number.isFinite(d) || d < 0) return this;
+        this._delay = d;
+        if (this.vars) this.vars.delay = d;
+        const w = this._gsap._w;
+        if (typeof w.wasm_timeline_set_delay === "function") {
+            w.wasm_timeline_set_delay(this._h, d);
+        }
+        return this;
+    }
+    repeat(val) {
+        if (val === undefined) return this._repeat;
+        const r = Math.max(-1, (val | 0));
+        this._repeat = r;
+        if (this.vars) this.vars.repeat = r;
+        const w = this._gsap._w;
+        if (typeof w.wasm_timeline_set_repeat === "function") {
+            w.wasm_timeline_set_repeat(this._h, r);
+        }
+        return this;
+    }
+    repeatDelay(val) {
+        if (val === undefined) return this._repeatDelay;
+        const d = +val;
+        if (!Number.isFinite(d) || d < 0) return this;
+        this._repeatDelay = d;
+        if (this.vars) this.vars.repeatDelay = d;
+        const w = this._gsap._w;
+        if (typeof w.wasm_timeline_set_repeat_delay === "function") {
+            w.wasm_timeline_set_repeat_delay(this._h, d);
+        }
+        return this;
+    }
+    yoyo(val) {
+        if (val === undefined) return this._yoyo;
+        const y = !!val;
+        this._yoyo = y;
+        if (this.vars) this.vars.yoyo = y;
+        const w = this._gsap._w;
+        if (typeof w.wasm_timeline_set_yoyo === "function") {
+            w.wasm_timeline_set_yoyo(this._h, y ? 1 : 0);
+        }
+        return this;
+    }
     startTime() { return this._startTime; }
     endTime(includeRepeats = true) {
         const span = includeRepeats ? this.totalDuration() : this.duration();
