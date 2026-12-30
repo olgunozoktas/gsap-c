@@ -1,6 +1,6 @@
 {
   "name": "gsap-c",
-  "version": "3.11.0",
+  "version": "3.12.0",
   "description": "Formally verified (TLA+/TLC, AnTT, AnTT Polyglot v2.0.0) data-oriented C11/C23 + zero-runtime WebAssembly (Scalar + SIMD128) animation engine with analytical spring physics and native GPUI host adapter",
   "type": "module",
   "main": "./js/all.js",

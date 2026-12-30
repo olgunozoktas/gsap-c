@@ -61,6 +61,7 @@ ExpoScaleEase._defaultInstance = gsap.expoScale;
 SlowMo._defaultInstance = gsap.slowMo;
 SteppedEase._defaultInstance = gsap.steppedEase;
 RoughEase._defaultInstance = gsap.roughEase;
+Flip._defaultInstance = gsap.flip;
 export default gsap;
 
 export {

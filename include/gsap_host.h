@@ -482,6 +482,25 @@ gsap_status_t gsap_host_get_binding_state(
     gsap_host_binding_state_t *out_state
 );
 
+/* Single-call batch telemetry snapshot across multiple bindings (stale entries zeroed with struct_size==0) */
+gsap_status_t gsap_host_get_binding_states(
+    const gsap_host_t *host,
+    const gsap_binding_t *bindings,
+    uint32_t count,
+    gsap_host_binding_state_t *out_states,
+    uint32_t *out_valid_count
+);
+
+/* Instant zero-alloc property setter (gsap.set equivalent) with overwrite & immediate dirty-span emission */
+gsap_status_t gsap_host_set_binding_values(
+    gsap_host_t *host,
+    gsap_binding_t binding,
+    const uint32_t *prop_ids,
+    const double *vals,
+    uint32_t prop_count,
+    uint32_t overwrite
+);
+
 /* Borrowed Dirty-Change Spans & Acknowledgment */
 gsap_status_t gsap_host_read_changes(gsap_host_t *host, gsap_change_span_t *out_span);
 gsap_status_t gsap_host_acknowledge(gsap_host_t *host, uint64_t change_gen);

@@ -3127,6 +3127,35 @@ gsap_status_t gsap_host_sample_binding(
     return GSAP_STATUS_OK;
 }
 
+static int host_tl_is_driven(const gsap_host_t *host, uint32_t tslot) {
+    if (!host || tslot == 0u || tslot >= host->max_timelines) return 0;
+    uint32_t cur_anc = tslot;
+    uint32_t steps = 0u;
+    int paused_below = 0;
+    while (steps < host->max_timelines) {
+        const gsap_timeline_t *at = &host->engine->timelines[cur_anc];
+        if (at->state == GSAP_STATE_FREE) return 0;
+        if (host->tl_meta[cur_anc].scrub_active) {
+            return (!paused_below && at->duration > 0.0) ? 1 : 0;
+        }
+        if (at->state == GSAP_STATE_PAUSED) {
+            paused_below = 1;
+        }
+        if (at->parent_slot == 0u || at->parent_slot == GSAP_NO_SLOT || at->parent_slot >= host->max_timelines) {
+            break;
+        }
+        uint32_t p = at->parent_slot;
+        if (host->engine->timelines[p].state == GSAP_STATE_FREE ||
+            host->engine->timelines[p].gen != at->parent_gen) {
+            break;
+        }
+        cur_anc = p;
+        steps++;
+    }
+    const gsap_timeline_t *rtl = &host->engine->timelines[cur_anc];
+    return (!paused_below && rtl->state == GSAP_STATE_ACTIVE && rtl->duration > 0.0) ? 1 : 0;
+}
+
 gsap_status_t gsap_host_get_binding_state(
     const gsap_host_t *host,
     gsap_binding_t binding,
@@ -3172,36 +3201,7 @@ gsap_status_t gsap_host_get_binding_state(
         if (tslot == 0u || tslot >= host->max_timelines) continue;
         const gsap_timeline_t *etl = &host->engine->timelines[tslot];
         if (etl->state == GSAP_STATE_FREE || etl->first_tween == GSAP_NO_SLOT) continue;
-        /* Walk upward tracking paused_below: a paused child is NOT driven even if an ancestor is scrubbing (Audit #16 C-4) */
-        uint32_t cur_anc = tslot;
-        uint32_t steps = 0u;
-        int paused_below = 0;
-        int driven = -1;
-        while (steps < host->max_timelines) {
-            const gsap_timeline_t *at = &host->engine->timelines[cur_anc];
-            if (host->tl_meta[cur_anc].scrub_active) {
-                driven = (!paused_below && at->duration > 0.0) ? 1 : 0;
-                break;
-            }
-            if (at->state == GSAP_STATE_PAUSED) {
-                paused_below = 1;
-            }
-            if (at->parent_slot == 0u || at->parent_slot == GSAP_NO_SLOT || at->parent_slot >= host->max_timelines) {
-                break;
-            }
-            uint32_t p = at->parent_slot;
-            if (host->engine->timelines[p].state == GSAP_STATE_FREE ||
-                host->engine->timelines[p].gen != at->parent_gen) {
-                break;
-            }
-            cur_anc = p;
-            steps++;
-        }
-        if (driven < 0) {
-            const gsap_timeline_t *rtl = &host->engine->timelines[cur_anc];
-            driven = (!paused_below && rtl->state == GSAP_STATE_ACTIVE && rtl->duration > 0.0) ? 1 : 0;
-        }
-        if (!driven) continue;
+        if (!host_tl_is_driven(host, tslot)) continue;
         uint32_t cur = etl->first_tween;
         uint32_t guard = 0u;
         while (cur != GSAP_NO_SLOT && cur < host->max_anims && guard < host->max_anims) {
@@ -3232,6 +3232,124 @@ gsap_status_t gsap_host_get_binding_state(
     out_state->active_spring_count = active_springs;
     out_state->active_spring_mask = spring_mask;
     out_state->is_animating = (active_anims > 0u || active_springs > 0u) ? 1u : 0u;
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_get_binding_states(
+    const gsap_host_t *host,
+    const gsap_binding_t *bindings,
+    uint32_t count,
+    gsap_host_binding_state_t *out_states,
+    uint32_t *out_valid_count
+) {
+    if (out_valid_count) *out_valid_count = 0u;
+    if (!host) return GSAP_STATUS_INVALID_ARG;
+    if (count == 0u) return GSAP_STATUS_OK;
+    if (!bindings || !out_states) return GSAP_STATUS_INVALID_ARG;
+
+    /* Pre-validate struct_size across the entire output span atomically */
+    for (uint32_t i = 0u; i < count; i++) {
+        if (out_states[i].struct_size != 0u &&
+            out_states[i].struct_size != (uint32_t)sizeof(gsap_host_binding_state_t)) {
+            return GSAP_STATUS_ABI_MISMATCH;
+        }
+    }
+
+    uint32_t valid = 0u;
+    for (uint32_t i = 0u; i < count; i++) {
+        gsap_status_t st = gsap_host_get_binding_state(host, bindings[i], &out_states[i]);
+        if (st == GSAP_STATUS_OK) {
+            valid++;
+        } else {
+            memset(&out_states[i], 0, sizeof(out_states[i]));
+        }
+    }
+    if (out_valid_count) *out_valid_count = valid;
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_set_binding_values(
+    gsap_host_t *host,
+    gsap_binding_t binding,
+    const uint32_t *prop_ids,
+    const double *vals,
+    uint32_t prop_count,
+    uint32_t overwrite
+) {
+    if (!host || !prop_ids || !vals || prop_count == 0u || prop_count > GSAP_PROP_COUNT) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    if (overwrite != GSAP_OVERWRITE_NONE &&
+        overwrite != GSAP_OVERWRITE_AUTO &&
+        overwrite != GSAP_OVERWRITE_ALL) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    host_binding_slot_t *b = resolve_binding(host, binding);
+    if (!b) return GSAP_STATUS_STALE_HANDLE;
+
+    /* Atomic pre-validation BEFORE mutating any channel or killing competing animations */
+    uint16_t mask = 0u;
+    for (uint32_t i = 0u; i < prop_count; i++) {
+        if (prop_ids[i] >= GSAP_PROP_COUNT) return GSAP_STATUS_INVALID_ARG;
+        if (!gsap_is_finite(vals[i])) return GSAP_STATUS_INVALID_ARG;
+        uint16_t bit = (uint16_t)(1u << prop_ids[i]);
+        if (mask & bit) return GSAP_STATUS_INVALID_ARG;
+        mask |= bit;
+    }
+
+    if (overwrite != GSAP_OVERWRITE_NONE) {
+        uint16_t kill_mask = (overwrite == GSAP_OVERWRITE_ALL) ? 0xFFFFu : mask;
+        uint32_t cur = host->engine->target_tween_head[b->target_id];
+        uint32_t guard = 0u;
+        while (cur != GSAP_NO_SLOT && cur < host->max_anims && guard < host->max_anims) {
+            uint32_t next = host->engine->tweens[cur].next_on_target;
+            const gsap_tween_t *tw = &host->engine->tweens[cur];
+            int should_touch = 0;
+            if (tw->state != GSAP_STATE_FREE) {
+                if (overwrite == GSAP_OVERWRITE_ALL) {
+                    should_touch = 1;
+                } else if (tw->prop_mask & kill_mask) {
+                    /* Audit #17 C-1: OVERWRITE_AUTO only strips active standalone tweens or driven timeline children */
+                    if (tw->timeline_slot == 0u) {
+                        should_touch = (tw->state == GSAP_STATE_ACTIVE);
+                    } else {
+                        should_touch = host_tl_is_driven(host, tw->timeline_slot);
+                    }
+                }
+            }
+            if (should_touch) {
+                gsap_handle_t kh = gsap_v_pack_handle(cur, tw->gen);
+                int killed = (kill_mask == 0xFFFFu)
+                    ? (gsap_tween_kill(host->engine, kh), 1)
+                    : gsap_tween_strip_props(host->engine, kh, kill_mask);
+                if (killed) {
+                    if (host->anim_meta[cur].live == 1u) remove_live_anim(host, cur);
+                    else if (host->anim_meta[cur].live == 2u) {
+                        clear_anim_delayed(host, cur);
+                        host->anim_meta[cur].live = 0u;
+                        host->anim_meta[cur].tween_h = GSAP_INVALID_HANDLE;
+                    }
+                }
+            }
+            cur = next;
+            guard++;
+        }
+        if (host->live_spring_count > 0u) {
+            remove_springs_for_binding(host, binding, kill_mask);
+        }
+        sweep_inactive_anims(host);
+        if (host->live_tl_count > 0u) sweep_auto_destroy_tls(host);
+    }
+
+    double *channels = host->engine->channels;
+    const size_t stride = (size_t)host->engine->max_targets;
+    const size_t slot = (size_t)b->target_id;
+    for (uint32_t i = 0u; i < prop_count; i++) {
+        channels[(size_t)prop_ids[i] * stride + slot] = vals[i];
+    }
+
+    record_pending_dirty(host, b->target_id, mask);
+    maybe_notify_wake(host);
     return GSAP_STATUS_OK;
 }
 

@@ -2865,6 +2865,168 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 42: TOGGLECLASS, ONCE, ONTOGGLE, ONSCRUBCOMPLETE & FLIP.KILLFLIPSOF (v3.12)
+  // --------------------------------------------------------------------------
+  let d42Tick = null;
+  {
+    const stat42 = document.getElementById("d42-stat");
+    const readout42 = document.getElementById("d42-readout");
+    const scrub42 = document.getElementById("d42-scrub");
+    const scrollVal42 = document.getElementById("d42-scroll-val");
+    const card42 = document.getElementById("d42-card");
+    const cardState42 = document.getElementById("d42-card-state");
+    const onceBadge42 = document.getElementById("d42-once-badge");
+    const slotA42 = document.getElementById("d42-slot-a");
+    const slotB42 = document.getElementById("d42-slot-b");
+    const tile42 = document.getElementById("d42-tile");
+    const b0 = document.getElementById("d42-scroll-0");
+    const bMid = document.getElementById("d42-scroll-mid");
+    const bEnd = document.getElementById("d42-scroll-end");
+    const bRearm = document.getElementById("d42-rearm");
+    const bFlipGo = document.getElementById("d42-flip-go");
+    const bFlipKill = document.getElementById("d42-flip-kill");
+
+    if (stat42 && readout42 && scrub42 && card42 && slotA42 && slotB42 && tile42) {
+      createFullGsap(wasmMod, { maxTargets: 16, maxTweens: 16, maxTimelines: 4 }).then((d42Gsap) => {
+        const virtWrap42 = {
+          clientWidth: 800,
+          clientHeight: 400,
+          addEventListener() {},
+          removeEventListener() {},
+        };
+        let virtY42 = 0;
+        let toggles42 = 0;
+        let scrubCompletes42 = 0;
+        let onceState42 = "armed";
+        let killedFlips42 = 0;
+        let flipRunning42 = false;
+        let stOnce42 = null;
+
+        d42Gsap.scrollTrigger.scrollerProxy(virtWrap42, {
+          scrollTop(val) {
+            if (arguments.length) virtY42 = val;
+            return virtY42;
+          },
+          getBoundingClientRect: () => ({ top: 0, left: 0, width: 800, height: 400 }),
+          scrollHeight: () => 1400,
+        });
+
+        const scrubObj42 = { p: 0 };
+        const scrubTw42 = d42Gsap.to(scrubObj42, { p: 1, duration: 1, ease: "none", paused: true });
+
+        const render42 = (note) => {
+          const hasCls = card42.classList.contains("is-active") && card42.classList.contains("highlight");
+          if (scrollVal42) scrollVal42.textContent = `${Math.round(virtY42)}px`;
+          scrub42.value = String(Math.round(virtY42));
+          if (cardState42) {
+            cardState42.textContent = hasCls
+              ? `ACTIVE (.is-active.highlight · scrub=${Math.round(scrubTw42.progress() * 100)}%)`
+              : `Inactive (scrub=${Math.round(scrubTw42.progress() * 100)}%)`;
+          }
+          if (onceBadge42) onceBadge42.textContent = `once: ${onceState42}`;
+          readout42.textContent =
+            `toggleClass=${hasCls} · toggles=${toggles42} · scrubCompletes=${scrubCompletes42} · once=${onceState42} · flipRunning=${flipRunning42} · killedFlips=${killedFlips42}`;
+          if (note) stat42.textContent = note;
+        };
+
+        const stMain42 = d42Gsap.scrollTrigger.create({
+          scroller: virtWrap42,
+          start: 200,
+          end: 700,
+          scrub: 0.12,
+          animation: scrubTw42,
+          toggleClass: { targets: card42, className: "is-active highlight" },
+          onToggle: () => { toggles42++; render42(); },
+          onScrubComplete: () => { scrubCompletes42++; render42("onScrubComplete fired (smooth scrub settled)"); },
+        });
+
+        const armOnce42 = () => {
+          if (stOnce42) { stOnce42.kill(); stOnce42 = null; }
+          onceState42 = "armed";
+          stOnce42 = d42Gsap.scrollTrigger.create({
+            scroller: virtWrap42,
+            start: 200,
+            end: 700,
+            once: true,
+            onEnter: () => { onceState42 = "active"; render42(); },
+            onLeave: () => { onceState42 = "fired+killed"; render42("once: true completed & auto-killed"); },
+          });
+        };
+        armOnce42();
+
+        const setScroll42 = (y, note) => {
+          virtY42 = y;
+          stMain42.scroll(y);
+          render42(note);
+        };
+
+        let lastScrubP42 = -1;
+        d42Tick = (dt) => {
+          d42Gsap.scrollTrigger.update(virtY42, dt);
+          const curP = scrubTw42.progress();
+          if (Math.abs(curP - lastScrubP42) > 1e-5) {
+            lastScrubP42 = curP;
+            const hasCls = card42.classList.contains("is-active") && card42.classList.contains("highlight");
+            if (cardState42) {
+              cardState42.textContent = hasCls
+                ? `ACTIVE (.is-active.highlight · scrub=${Math.round(curP * 100)}%)`
+                : `Inactive (scrub=${Math.round(curP * 100)}%)`;
+            }
+          }
+        };
+
+        if (b0) b0.addEventListener("click", () => setScroll42(0, "Scrolled to 0px (toggleClass removed)"));
+        if (bMid) bMid.addEventListener("click", () => setScroll42(450, "Scrolled to 450px (toggleClass active, smooth scrubbing)"));
+        if (bEnd) bEnd.addEventListener("click", () => setScroll42(900, "Scrolled to 900px (past end -> once auto-killed)"));
+        if (bRearm) {
+          bRearm.addEventListener("click", () => {
+            setScroll42(0);
+            armOnce42();
+            render42("Re-armed once: true trigger at scroll 0px");
+          });
+        }
+        scrub42.addEventListener("input", () => setScroll42(Number(scrub42.value)));
+
+        if (bFlipGo) {
+          bFlipGo.addEventListener("click", () => {
+            if (flipRunning42) gsap.flip.killFlipsOf(tile42, true);
+            const st = gsap.flip.getState(tile42);
+            const targetSlot = tile42.parentNode === slotA42 ? slotB42 : slotA42;
+            targetSlot.appendChild(tile42);
+            flipRunning42 = true;
+            gsap.flip.from(st, {
+              duration: 1.8,
+              ease: "power2.inOut",
+              onComplete: () => {
+                flipRunning42 = false;
+                render42("Flip completed cleanly");
+              },
+            });
+            render42("Flip.from() running (1.8s) — click Flip.killFlipsOf(tile) to interrupt!");
+          });
+        }
+        if (bFlipKill) {
+          bFlipKill.addEventListener("click", () => {
+            const wasRunning = flipRunning42;
+            gsap.flip.killFlipsOf(tile42, true);
+            flipRunning42 = false;
+            if (wasRunning) {
+              killedFlips42++;
+              render42("Flip.killFlipsOf(tile, true) completed & cleared active Flip");
+            } else {
+              render42("No active Flip running on tile (no-op)");
+            }
+          });
+        }
+
+        render42("Ready — scrub or click presets & Flip buttons");
+      }).catch(() => {
+        stat42.textContent = "Demo 42 initialization failed";
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();
@@ -2988,6 +3150,9 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
       d37Readout.textContent =
         `gestures=${d37Gestures} · delayedCall(isTweening=true, p=${p37.toFixed(2)}, fires=${d37Fires}) · shadowDots=${d37ShadowCount}`;
     }
+
+    // Demo 42 smooth scrub tick
+    if (d42Tick) d42Tick(dt);
 
     requestAnimationFrame(frame);
   }

@@ -300,6 +300,8 @@ export interface ScrollTriggerConfig {
     pinType?: "fixed" | "transform";
     pinReparent?: boolean;
     anticipatePin?: number;
+    toggleClass?: string | { targets?: unknown; className: string };
+    once?: boolean;
     refreshPriority?: number;
     invalidateOnRefresh?: boolean;
     fastScrollEnd?: boolean | number;
@@ -309,6 +311,8 @@ export interface ScrollTriggerConfig {
     onLeave?: (self: ScrollTriggerHandle) => void;
     onEnterBack?: (self: ScrollTriggerHandle) => void;
     onLeaveBack?: (self: ScrollTriggerHandle) => void;
+    onToggle?: (self: ScrollTriggerHandle) => void;
+    onScrubComplete?: (self: ScrollTriggerHandle) => void;
     onUpdate?: (self: ScrollTriggerHandle) => void;
     onRefresh?: (self: ScrollTriggerHandle) => void;
 }
@@ -586,6 +590,7 @@ export interface GsapEngine {
     slowMo: SlowMo;
     steppedEase: SteppedEase;
     roughEase: RoughEase;
+    flip: Flip;
 }
 
 export interface RoughEaseConfig {
@@ -664,6 +669,20 @@ export declare class Draggable {
     startDrag(e?: unknown): this;
     endDrag(e?: unknown): this;
     kill(): void;
+}
+
+export declare class Flip {
+    constructor(gsap: GsapEngine);
+    getState(targets: unknown, vars?: Record<string, unknown>): Record<string, unknown>;
+    from(state: Record<string, unknown>, vars?: Record<string, unknown>): TimelineHandle;
+    fit(el: unknown, targetEl: unknown, vars?: Record<string, unknown>): TweenHandle | TimelineHandle | Record<string, unknown>;
+    makeAbsolute(targets: unknown): Array<Record<string, unknown>>;
+    killFlipsOf(targets: unknown, complete?: boolean): void;
+    static getState(targets: unknown, vars?: Record<string, unknown>): Record<string, unknown>;
+    static from(state: Record<string, unknown>, vars?: Record<string, unknown>): TimelineHandle;
+    static fit(el: unknown, targetEl: unknown, vars?: Record<string, unknown>): TweenHandle | TimelineHandle | Record<string, unknown>;
+    static makeAbsolute(targets: unknown): Array<Record<string, unknown>>;
+    static killFlipsOf(targets: unknown, complete?: boolean): void;
 }
 
 export type GsapFullInstance = GsapEngine;

@@ -3503,4 +3503,354 @@ test("44. v3.11 Zero-Knowledge Audit #16 regressions (J-1..J-2: hitTest Infinity
     }
 });
 
+// ----------------------------------------------------------------------------
+// 45. v3.12 ScrollTrigger toggleClass / once / onToggle / onScrubComplete & Flip.killFlipsOf()
+// ----------------------------------------------------------------------------
+test("45. v3.12 ScrollTrigger toggleClass (string & {targets,className}), once, onToggle, onScrubComplete & Flip.killFlipsOf()", () => {
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    try {
+        const makeClassEl = (name, rect) => {
+            const set = new Set();
+            return {
+                name,
+                nodeType: 1,
+                style: {},
+                classList: {
+                    add(...cs) { for (const c of cs) set.add(c); },
+                    remove(...cs) { for (const c of cs) set.delete(c); },
+                    contains(c) { return set.has(c); },
+                    get size() { return set.size; },
+                },
+                getBoundingClientRect() { return { ...this._rect }; },
+                _rect: rect || { left: 0, top: 0, right: 100, bottom: 50, width: 100, height: 50 },
+                addEventListener() {},
+                removeEventListener() {},
+            };
+        };
+
+        const trigEl = makeClassEl("trig");
+        const navEl = makeClassEl("nav");
+        const badgeEl = makeClassEl("badge");
+        globalThis.document = {
+            body: makeClassEl("body"),
+            documentElement: { scrollHeight: 3000, scrollWidth: 1200 },
+            querySelector(sel) { return sel === ".nav" ? navEl : (sel === ".badge" ? badgeEl : null); },
+            querySelectorAll(sel) {
+                if (sel === ".nav, .badge") return [navEl, badgeEl];
+                if (sel === ".nav") return [navEl];
+                return [];
+            },
+            addEventListener() {},
+            removeEventListener() {},
+        };
+        globalThis.window = {
+            scrollX: 0, scrollY: 0, innerWidth: 1200, innerHeight: 800,
+            addEventListener() {}, removeEventListener() {},
+            scrollTo(x, y) { this.scrollX = x; this.scrollY = y; },
+        };
+
+        const g = createGsapSync({ maxTargets: 32, maxTweens: 32, maxTimelines: 8 });
+
+        // 1. toggleClass string + onToggle
+        const toggles = [];
+        const st1 = g.scrollTrigger.create({
+            trigger: trigEl,
+            start: 100,
+            end: 300,
+            toggleClass: "is-active lit",
+            onToggle(self) { toggles.push(self.isActive); },
+        });
+        g.scrollTrigger.update(50, 0.016);
+        assert.equal(trigEl.classList.contains("is-active"), false, "before start: toggleClass absent");
+        assert.deepEqual(toggles, [], "before start: onToggle not fired");
+        g.scrollTrigger.update(200, 0.016);
+        assert.equal(trigEl.classList.contains("is-active"), true, "inside active zone: is-active added");
+        assert.equal(trigEl.classList.contains("lit"), true, "inside active zone: multi-class lit added");
+        assert.deepEqual(toggles, [true], "onToggle fired with isActive=true");
+        g.scrollTrigger.update(350, 0.016);
+        assert.equal(trigEl.classList.contains("is-active"), false, "after end: is-active removed");
+        assert.deepEqual(toggles, [true, false], "onToggle fired with isActive=false");
+        // Re-enter then kill() -> must clean up class!
+        g.scrollTrigger.update(200, 0.016);
+        assert.equal(trigEl.classList.contains("is-active"), true, "re-entered: is-active added");
+        st1.kill();
+        assert.equal(trigEl.classList.contains("is-active"), false, "kill() removes active toggleClass");
+
+        // 2. toggleClass object { targets, className } + once: true
+        g.scrollTrigger.update(0, 0.016);
+        const onceTarget = { x: 0 };
+        const onceTw = g.to(onceTarget, { x: 100, duration: 1, paused: true });
+        let onceEnters = 0;
+        let onceLeaves = 0;
+        const stOnce = g.scrollTrigger.create({
+            trigger: trigEl,
+            animation: onceTw,
+            start: 100,
+            end: 300,
+            once: true,
+            toggleClass: { targets: ".nav, .badge", className: "sticky-on" },
+            onEnter() { onceEnters++; },
+            onLeave() { onceLeaves++; },
+        });
+        g.scrollTrigger.update(200, 0.016);
+        assert.equal(onceEnters, 1, "once: onEnter fired");
+        assert.equal(navEl.classList.contains("sticky-on") && badgeEl.classList.contains("sticky-on"), true, "object toggleClass applied to both targets");
+        g.scrollTrigger.update(350, 0.016);
+        assert.equal(onceLeaves, 1, "once: onLeave fired");
+        assert.equal(navEl.classList.contains("sticky-on"), false, "once: toggleClass cleaned up on leave/kill");
+        assert.ok(Math.abs(onceTw.progress() - 1) < 1e-4, "once: animation frozen at progress 1");
+        assert.equal(g.scrollTrigger.getAll().includes(stOnce), false, "once: ScrollTrigger auto-killed after leave");
+        // Scrolling back never re-fires!
+        g.scrollTrigger.update(200, 0.016);
+        assert.equal(onceEnters, 1, "once: never re-enters after auto-kill");
+
+        // 3. onScrubComplete with smooth scrub: 0.2
+        const scrubTarget = { x: 0 };
+        const scrubTw = g.to(scrubTarget, { x: 200, duration: 1, paused: true });
+        let scrubCompletes = 0;
+        const stScrub = g.scrollTrigger.create({
+            animation: scrubTw,
+            start: 100,
+            end: 500,
+            scrub: 0.2,
+            onScrubComplete() { scrubCompletes++; },
+        });
+        g.scrollTrigger.update(100, 0.016);
+        g.scrollTrigger.update(300, 0.016); // smooth lags behind target 0.5 -> _scrubActive = true
+        assert.equal(scrubCompletes, 0, "onScrubComplete does not fire while still catching up");
+        for (let k = 0; k < 25; k++) g.scrollTrigger.update(300, 0.1);
+        assert.equal(scrubCompletes, 1, "onScrubComplete fires once smooth scrub settles");
+        g.scrollTrigger.update(300, 0.1);
+        assert.equal(scrubCompletes, 1, "onScrubComplete does not spam after settling");
+        stScrub.kill();
+
+        // 4. Flip.killFlipsOf(targets, complete)
+        const flipA = makeClassEl("flipA", { left: 0, top: 0, right: 80, bottom: 40, width: 80, height: 40 });
+        const flipB = makeClassEl("flipB", { left: 0, top: 50, right: 80, bottom: 90, width: 80, height: 40 });
+        const flip = new Flip(g);
+        const stFlip = flip.getState([flipA, flipB]);
+        flipA._rect = { left: 200, top: 0, right: 280, bottom: 40, width: 80, height: 40 };
+        flipB._rect = { left: 0, top: 150, right: 80, bottom: 190, width: 80, height: 40 };
+        const tlA = flip.from(stFlip, { targets: [flipA], duration: 1 });
+        const tlB = flip.from(stFlip, { targets: [flipB], duration: 1 });
+        g.tick(0.25);
+        assert.equal(tlA.isActive(), true, "tlA active mid-flight");
+        assert.equal(tlB.isActive(), true, "tlB active mid-flight");
+        flip.killFlipsOf([flipA], true);
+        assert.equal(tlA.isActive(), false, "killFlipsOf kills flipA timeline");
+        assert.equal(tlB.isActive(), true, "killFlipsOf leaves unrelated flipB timeline running");
+        flip.killFlipsOf([flipB], false);
+        assert.equal(tlB.isActive(), false, "killFlipsOf(complete=false) kills flipB without forcing end");
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+        if (prevDoc === undefined) delete globalThis.document;
+        else globalThis.document = prevDoc;
+    }
+});
+
+test("46. v3.12 Zero-Knowledge Audit #17 regressions (J-1..J-8: initial toggleClass, once+scrub, snap onScrubComplete, shared Flip killFlipsOf & static Flip)", () => {
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    try {
+        const makeEl = (name, rect) => {
+            const cls = new Set();
+            return {
+                nodeType: 1,
+                name,
+                style: {},
+                _rect: rect || { left: 0, top: 0, right: 100, bottom: 50, width: 100, height: 50 },
+                getBoundingClientRect() { return this._rect; },
+                classList: {
+                    add(c) { cls.add(c); },
+                    remove(c) { cls.delete(c); },
+                    contains(c) { return cls.has(c); },
+                },
+            };
+        };
+
+        const elA = makeEl("elA", { left: 0, top: 0, right: 80, bottom: 40, width: 80, height: 40 });
+        const elB = makeEl("elB", { left: 0, top: 50, right: 80, bottom: 90, width: 80, height: 40 });
+        const refEl = { current: elA };
+        globalThis.document = {
+            body: makeEl("body"),
+            documentElement: { scrollHeight: 3000, scrollWidth: 1200 },
+            querySelector(sel) {
+                if (sel === "[bad") throw new SyntaxError("invalid selector");
+                return sel === ".a" ? elA : (sel === ".b" ? elB : null);
+            },
+            querySelectorAll(sel) {
+                if (sel === "[bad") throw new SyntaxError("invalid selector");
+                if (sel === ".a") return [elA];
+                if (sel === ".b") return [elB];
+                return [];
+            },
+            addEventListener() {},
+            removeEventListener() {},
+        };
+        globalThis.window = {
+            scrollX: 0, scrollY: 0, innerWidth: 1200, innerHeight: 800,
+            addEventListener() {}, removeEventListener() {},
+            scrollTo(x, y) { this.scrollX = x; this.scrollY = y; },
+        };
+
+        const g = createGsapSync({ maxTargets: 32, maxTweens: 32, maxTimelines: 8 });
+
+        // J-1: Created while ALREADY inside active zone -> toggleClass applied immediately, refresh does not spuriously toggle, React ref & Set targets work!
+        g.scrollTrigger.update(200, 0.016);
+        let initToggles = 0;
+        const stInit = g.scrollTrigger.create({
+            trigger: refEl,
+            start: 100,
+            end: 300,
+            toggleClass: { targets: new Set([refEl, elB]), className: "live-now" },
+            onToggle() { initToggles++; },
+        });
+        assert.equal(elA.classList.contains("live-now") && elB.classList.contains("live-now"), true, "J-1: toggleClass applied immediately on active create() with ref & Set");
+        globalThis.window.scrollY = 200;
+        stInit.refresh();
+        assert.equal(initToggles, 0, "J-1: refresh() while staying active does NOT spuriously fire onToggle");
+        g.scrollTrigger.update(50, 0.016);
+        assert.equal(initToggles, 1, "J-1: leaving initial active zone fires onToggle once");
+        assert.equal(elA.classList.contains("live-now"), false, "J-1: leaving removes toggleClass");
+        stInit.kill();
+
+        // J-1: toggleClass: { className } defaults targets to trigger; invalid selector & missing classList do not throw
+        const noClsEl = { nodeType: 1, style: {}, getBoundingClientRect() { return { left: 0, top: 0, width: 10, height: 10 }; } };
+        const stDef = g.scrollTrigger.create({
+            trigger: elA,
+            start: 100,
+            end: 200,
+            toggleClass: { className: "def-cls" },
+        });
+        const stBad = g.scrollTrigger.create({
+            trigger: noClsEl,
+            start: 100,
+            end: 200,
+            toggleClass: { targets: "[bad", className: "x" },
+        });
+        g.scrollTrigger.update(150, 0.016);
+        assert.equal(elA.classList.contains("def-cls"), true, "J-1: toggleClass object without targets defaults to trigger");
+        stDef.kill();
+        stBad.kill();
+
+        // J-2: once: true with smooth scrub > 0 waits for smooth scrub to settle at 1 & fires onScrubComplete before auto-kill
+        g.scrollTrigger.update(0, 0.016);
+        const onceScrubObj = { v: 0 };
+        const onceScrubTw = g.to(onceScrubObj, { v: 100, duration: 1, ease: "none", paused: true });
+        let onceScrubDone = 0;
+        const stOnceScrub = g.scrollTrigger.create({
+            animation: onceScrubTw,
+            start: 100,
+            end: 300,
+            scrub: 0.15,
+            once: true,
+            onScrubComplete() { onceScrubDone++; },
+        });
+        g.scrollTrigger.update(400, 0.016); // jump straight BEFORE -> AFTER while smooth scrub lags behind
+        assert.equal(g.scrollTrigger.getAll().includes(stOnceScrub), true, "J-2: once+smooth-scrub stays alive while catching up");
+        assert.ok(onceScrubTw.progress() < 0.99, "J-2: smooth scrub has not snapped prematurely");
+        for (let k = 0; k < 30; k++) g.scrollTrigger.update(400, 0.1);
+        assert.equal(onceScrubDone, 1, "J-2: onScrubComplete fired before once auto-kill");
+        assert.ok(Math.abs(onceScrubTw.progress() - 1) < 1e-4, "J-2: once+smooth-scrub reached progress 1");
+        assert.equal(g.scrollTrigger.getAll().includes(stOnceScrub), false, "J-2: once+smooth-scrub auto-killed after settle");
+
+        // J-2: re-entrant kill() inside onEnter skips subsequent onLeave/onToggle/onUpdate on BEFORE->AFTER jump
+        g.scrollTrigger.update(0, 0.016);
+        let afterKillCalls = 0;
+        const stReent = g.scrollTrigger.create({
+            start: 100,
+            end: 200,
+            onEnter(self) { self.kill(); },
+            onLeave() { afterKillCalls++; },
+            onToggle() { afterKillCalls++; },
+            onUpdate() { afterKillCalls++; },
+        });
+        g.scrollTrigger.update(300, 0.016);
+        assert.equal(afterKillCalls, 0, "J-2: killing inside onEnter suppresses remaining callbacks");
+        assert.equal(g.scrollTrigger.getAll().includes(stReent), false, "J-2: re-entrant trigger removed");
+
+        // J-3: onScrubComplete works with numeric snap > 0 AND single-step fast settle
+        g.scrollTrigger.update(0, 0.016);
+        let snapScrubDone = 0;
+        const stSnapScrub = g.scrollTrigger.create({
+            start: 100,
+            end: 500,
+            scrub: 0.1,
+            snap: 0.25,
+            onScrubComplete() { snapScrubDone++; },
+        });
+        g.scrollTrigger.update(220, 0.016); // unsnapped 0.30 -> WASM snaps target to 0.25
+        for (let k = 0; k < 25; k++) g.scrollTrigger.update(220, 0.1);
+        assert.equal(snapScrubDone, 1, "J-3: onScrubComplete fires with numeric snap: 0.25");
+        stSnapScrub.kill();
+
+        g.scrollTrigger.update(0, 0.016);
+        let fastDone = 0;
+        const stFastScrub = g.scrollTrigger.create({
+            start: 100,
+            end: 500,
+            scrub: 0.01,
+            onScrubComplete() { fastDone++; },
+        });
+        g.scrollTrigger.update(300, 0.5); // settles in single step!
+        assert.equal(fastDone, 1, "J-3: onScrubComplete fires on single-step fast settle");
+        stFastScrub.kill();
+
+        // J-4, J-5, J-6, J-7: Shared Flip.from([elA, elB]) selective killFlipsOf + absolute style restore + Flip.fit + static Flip + SSR/bad selector
+        const flip = g.flip;
+        elA._rect = { left: 0, top: 0, right: 80, bottom: 40, width: 80, height: 40 };
+        elB._rect = { left: 0, top: 50, right: 80, bottom: 90, width: 80, height: 40 };
+        elA.style.position = "relative";
+        elB.style.position = "relative";
+        const stShared = flip.getState([elA, elB]);
+        elA._rect = { left: 200, top: 0, right: 280, bottom: 40, width: 80, height: 40 };
+        elB._rect = { left: 0, top: 250, right: 80, bottom: 290, width: 80, height: 40 };
+        const tlShared = flip.from(stShared, { duration: 1, absolute: true, ease: "none" });
+        assert.equal(elA.style.position, "absolute", "J-4: absolute: true lifted elA");
+        assert.equal(elB.style.position, "absolute", "J-4: absolute: true lifted elB");
+        g.tick(0.25);
+        // Kill ONLY elA (via React ref!) with complete=true -> elA jumps to x=0 & restores position="relative", elB keeps animating!
+        flip.killFlipsOf(refEl, true);
+        assert.ok(Math.abs(g.getProperty(elA, "x")) < 1e-4, "J-4: killFlipsOf(elA, true) completed elA to x=0");
+        assert.equal(elA.style.position, "relative", "J-4: killFlipsOf(elA) restored elA absolute style");
+        assert.equal(elB.style.position, "absolute", "J-4: elB stays lifted while still animating");
+        assert.equal(tlShared.isActive(), true, "J-4: shared timeline remains active for elB");
+        const bYBefore = g.getProperty(elB, "y");
+        g.tick(0.25);
+        assert.ok(Math.abs(g.getProperty(elB, "y")) < Math.abs(bYBefore), "J-4: elB kept animating after elA was killed");
+        // Kill elB with complete=false -> stays mid-flight (y != 0) & restores position="relative"
+        const bYMid = g.getProperty(elB, "y");
+        flip.killFlipsOf(elB, false);
+        assert.ok(Math.abs(g.getProperty(elB, "y") - bYMid) < 1e-4 && Math.abs(bYMid) > 10, "J-4: complete=false left elB mid-flight");
+        assert.equal(elB.style.position, "relative", "J-4: killFlipsOf(elB, false) restored elB absolute style");
+        assert.equal(flip._activeFlips.size, 0, "J-6: _activeFlips empty after killing all elements");
+
+        // J-4/J-6: Flip.fit() + killFlipsOf & prune: true with 0 changes does not leak
+        const stNoOp = flip.getState([elA]);
+        flip.from(stNoOp, { prune: true, duration: 1 });
+        assert.equal(flip._activeFlips.size, 0, "J-6: prune: true with 0 changes does not leak _activeFlips");
+        const fitTw = flip.fit(elA, elB, { duration: 1 });
+        assert.equal(fitTw.isActive(), true, "Flip.fit() tween active");
+        flip.killFlipsOf("[bad", true); // J-5: invalid selector does not throw
+        flip.killFlipsOf(elA, true);
+        assert.equal(fitTw.isActive(), false, "J-4: Flip.killFlipsOf kills Flip.fit() tween");
+
+        // J-5: SSR string (no document) does not split into chars
+        delete globalThis.document;
+        flip.killFlipsOf(".missing-in-ssr", true);
+
+        // J-7: Static Flip.killFlipsOf & Flip.getState delegate to default sync instance
+        assert.equal(typeof Flip.killFlipsOf, "function", "J-7: Flip.killFlipsOf static method exists");
+        assert.equal(typeof Flip.getState, "function", "J-7: Flip.getState static method exists");
+        Flip.killFlipsOf(".none", true);
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+        if (prevDoc === undefined) delete globalThis.document;
+        else globalThis.document = prevDoc;
+    }
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

@@ -49,30 +49,50 @@ function parseAnchor(token, size) {
 
 function resolveEl(target) {
     if (!target) return null;
+    const win = typeof window !== "undefined" ? window : null;
     if (typeof target === "string") {
         if (typeof document === "undefined") return null;
         try { return document.querySelector(target); } catch { return null; }
     }
-    if (Array.isArray(target) || (typeof target === "object" && typeof target.length === "number" && !target.nodeType && target !== (typeof window !== "undefined" ? window : null))) {
+    if (typeof target === "object" && "current" in target && !target.nodeType && target !== win) {
+        return resolveEl(target.current);
+    }
+    if (Array.isArray(target) || (typeof target === "object" && typeof target.length === "number" && !target.nodeType && target !== win)) {
         return resolveEl(target[0]);
+    }
+    if (typeof target === "object" && !target.nodeType && target !== win && typeof target[Symbol.iterator] === "function") {
+        for (const item of target) {
+            const el = resolveEl(item);
+            if (el) return el;
+        }
+        return null;
     }
     return typeof target === "object" ? target : null;
 }
 
 function collectTargetList(targets) {
     if (!targets) return [];
+    const win = typeof window !== "undefined" ? window : null;
     if (typeof targets === "string") {
         if (typeof document === "undefined") return [];
         try { return Array.from(document.querySelectorAll(targets)); } catch { return []; }
+    }
+    if (typeof targets === "object" && "current" in targets && !targets.nodeType && targets !== win) {
+        return collectTargetList(targets.current);
     }
     if (Array.isArray(targets)) {
         const out = [];
         for (let i = 0; i < targets.length; i++) out.push(...collectTargetList(targets[i]));
         return out;
     }
-    if (typeof targets === "object" && typeof targets.length === "number" && !targets.nodeType && targets !== (typeof window !== "undefined" ? window : null)) {
+    if (typeof targets === "object" && typeof targets.length === "number" && !targets.nodeType && targets !== win) {
         const out = [];
         for (let i = 0; i < targets.length; i++) out.push(...collectTargetList(targets[i]));
+        return out;
+    }
+    if (typeof targets === "object" && !targets.nodeType && targets !== win && typeof targets[Symbol.iterator] === "function") {
+        const out = [];
+        for (const item of targets) out.push(...collectTargetList(item));
         return out;
     }
     return [targets];
@@ -897,6 +917,13 @@ export class ScrollTriggerManager {
             _snapTween: null,
             _snapping: false,
             scrubEnabled: scrub >= 0,
+            scrubSmooth: scrub > 0 ? scrub : 0,
+            snapInc: snapInc > 0 ? snapInc : 0,
+            _scrubActive: false,
+            _lastSmoothProg: null,
+            _wasActive: false,
+            _toggleClassActive: false,
+            once: !!config.once,
             acts,
             wasPinned: false,
             fastScrollEndThreshold: config.fastScrollEnd === true
@@ -934,9 +961,23 @@ export class ScrollTriggerManager {
             w.wasm_scrolltrigger_set_custom_axis(id, 1);
         }
 
+        // Audit #17 J-1: Sync initial active state & toggleClass on create() so triggers created inside
+        // their active zone immediately get toggleClass and never spuriously fire onToggle on refresh()
+        const initProxy = this._getProxy(entry.scrollerEl);
+        if ((isCustomAxis || initProxy) && !entry.containerAnimation && typeof w.wasm_scrolltrigger_update_one === "function") {
+            const { scrollPos: initPos } = getScrollerMetrics(entry.scrollerEl, entry.horizontal, initProxy);
+            w.wasm_scrolltrigger_update_one(id, initPos, 0);
+        }
+        const initZone = w.wasm_scrolltrigger_zone(id);
+        entry._wasActive = (initZone === 1);
+        entry._lastSmoothProg = w.wasm_scrolltrigger_progress(id);
+        if (entry._wasActive) {
+            this._applyToggleClass(entry, true);
+        }
+
         // GSAP parity: pause attached animation when scrubbed or not yet entered
         if (anim && typeof anim.pause === "function") {
-            if (scrub >= 0 || w.wasm_scrolltrigger_zone(id) === 0) {
+            if (scrub >= 0 || initZone === 0) {
                 anim.pause();
             }
         }
@@ -991,6 +1032,7 @@ export class ScrollTriggerManager {
             kill() {
                 self._cancelSnap(entry);
                 self._clearAnticipateTimer(entry);
+                self._applyToggleClass(entry, false);
                 self._removeMarkers(entry);
                 w.wasm_scrolltrigger_kill(id);
                 entry._pinAnticipated = 0;
@@ -1134,6 +1176,38 @@ export class ScrollTriggerManager {
         return false;
     }
 
+    _applyToggleClass(entry, active) {
+        const tc = entry.config && entry.config.toggleClass;
+        if (!tc) return;
+        const want = !!active;
+        if (entry._toggleClassActive === want) return;
+        entry._toggleClassActive = want;
+        let targetSpec = null;
+        let classStr = "";
+        if (typeof tc === "string") {
+            targetSpec = entry.triggerEl;
+            classStr = tc;
+        } else if (typeof tc === "object") {
+            targetSpec = tc.targets !== undefined ? tc.targets : entry.triggerEl;
+            classStr = typeof tc.className === "string" ? tc.className : "";
+        }
+        const classes = classStr.trim().split(/\s+/).filter(Boolean);
+        if (classes.length === 0 || !targetSpec) return;
+        const els = collectTargetList(targetSpec);
+        for (let i = 0; i < els.length; i++) {
+            const el = els[i];
+            if (!el || !el.classList) continue;
+            for (let j = 0; j < classes.length; j++) {
+                try {
+                    if (want && typeof el.classList.add === "function") el.classList.add(classes[j]);
+                    else if (!want && typeof el.classList.remove === "function") el.classList.remove(classes[j]);
+                } catch {
+                    // ignore invalid token
+                }
+            }
+        }
+    }
+
     _applyEntryState(entry, scrollPos, stepDt) {
         const w = this._gsap._w;
         const id = entry.id;
@@ -1163,7 +1237,37 @@ export class ScrollTriggerManager {
                 cbMask = 0;
             }
         }
+
+        const isActiveNow = (zone === 1);
+        const toggled = isActiveNow !== entry._wasActive;
+        entry._wasActive = isActiveNow;
+        this._applyToggleClass(entry, isActiveNow);
+
+        let scrubCompleted = false;
         const cfg = entry.config;
+
+        if (entry.scrubSmooth > 0) {
+            const smoothProg = w.wasm_scrolltrigger_progress(id);
+            let effEnd = entry.endPx;
+            if (effEnd <= entry.startPx) {
+                const eps = Math.max(1.0, Math.abs(entry.startPx) * 1e-12);
+                effEnd = entry.startPx + eps;
+            }
+            let rawProg = zone === 0
+                ? 0
+                : (zone === 2 ? 1 : Math.max(0, Math.min(1, (scrollPos - entry.startPx) / (effEnd - entry.startPx))));
+            if (zone === 1 && entry.snapInc > 0) {
+                rawProg = Math.max(0, Math.min(1, Math.round(rawProg / entry.snapInc) * entry.snapInc));
+            }
+            const moved = entry._lastSmoothProg !== null && Math.abs(smoothProg - entry._lastSmoothProg) > 1e-7;
+            if (Math.abs(smoothProg - rawProg) > 1e-5) {
+                entry._scrubActive = true;
+            } else if (entry._scrubActive || (moved && stepDt > 0)) {
+                entry._scrubActive = false;
+                scrubCompleted = true;
+            }
+            entry._lastSmoothProg = smoothProg;
+        }
 
         if (cfg.animation) {
             const hs = Array.isArray(cfg.animation._handles) ? cfg.animation._handles : null;
@@ -1231,7 +1335,7 @@ export class ScrollTriggerManager {
                 }
             }
         }
-        return { entry, emask, cbMask };
+        return { entry, emask, cbMask, zone, toggled, scrubCompleted };
     }
 
     _enforcePreventOverlaps(results) {
@@ -1275,15 +1379,36 @@ export class ScrollTriggerManager {
     }
 
     _fireEntryCallbacks(results) {
+        const w = this._gsap._w;
         for (let i = 0; i < results.length; i++) {
-            const { entry, cbMask } = results[i];
+            const { entry, emask, cbMask, zone, toggled, scrubCompleted } = results[i];
+            if (!this._entries.has(entry.id)) continue;
             const cfg = entry.config;
             const handle = entry.handle;
             if (cbMask & 1 && cfg.onEnter) cfg.onEnter(handle);
+            if (!this._entries.has(entry.id)) continue;
             if (cbMask & 2 && cfg.onLeave) cfg.onLeave(handle);
+            if (!this._entries.has(entry.id)) continue;
             if (cbMask & 4 && cfg.onEnterBack) cfg.onEnterBack(handle);
+            if (!this._entries.has(entry.id)) continue;
             if (cbMask & 8 && cfg.onLeaveBack) cfg.onLeaveBack(handle);
+            if (!this._entries.has(entry.id)) continue;
+            if (toggled && cfg.onToggle) cfg.onToggle(handle);
+            if (!this._entries.has(entry.id)) continue;
+            if (scrubCompleted && cfg.onScrubComplete) cfg.onScrubComplete(handle);
+            if (!this._entries.has(entry.id)) continue;
             if (cfg.onUpdate) cfg.onUpdate(handle);
+            if (!this._entries.has(entry.id)) continue;
+            if (entry.once && (zone === 2 || (emask & 2))) {
+                if (entry.scrubSmooth > 0) {
+                    const sp = w.wasm_scrolltrigger_progress(entry.id);
+                    if (entry._scrubActive || sp < 1 - 1e-5) continue;
+                }
+                if (cfg.animation && !entry.scrubEnabled) {
+                    this._forceAnimProgress(cfg.animation, 1);
+                }
+                handle.kill();
+            }
         }
     }
 

@@ -1336,22 +1336,28 @@ export class Draggable {
 // ============================================================================
 function resolveFlipElements(targets) {
     if (!targets) return [];
-    if (typeof targets === "string" && typeof document !== "undefined") {
-        return Array.from(document.querySelectorAll(targets));
+    const win = typeof window !== "undefined" ? window : null;
+    if (typeof targets === "string") {
+        if (typeof document === "undefined") return [];
+        try { return Array.from(document.querySelectorAll(targets)); } catch { return []; }
+    }
+    if (typeof targets === "object" && "current" in targets && !targets.nodeType && targets !== win) {
+        return resolveFlipElements(targets.current);
     }
     if (Array.isArray(targets)) {
         const out = [];
-        for (const t of targets) {
-            if (typeof t === "string" && typeof document !== "undefined") {
-                out.push(...document.querySelectorAll(t));
-            } else if (t) {
-                out.push(t);
-            }
-        }
+        for (let i = 0; i < targets.length; i++) out.push(...resolveFlipElements(targets[i]));
         return out;
     }
-    if (typeof targets.length === "number" && typeof targets !== "function") {
-        return Array.from(targets);
+    if (typeof targets === "object" && typeof targets.length === "number" && !targets.nodeType && targets !== win) {
+        const out = [];
+        for (let i = 0; i < targets.length; i++) out.push(...resolveFlipElements(targets[i]));
+        return out;
+    }
+    if (typeof targets === "object" && !targets.nodeType && targets !== win && typeof targets[Symbol.iterator] === "function") {
+        const out = [];
+        for (const item of targets) out.push(...resolveFlipElements(item));
+        return out;
     }
     return [targets];
 }
@@ -1380,6 +1386,31 @@ function isFlipVisible(el, rect) {
 export class Flip {
     constructor(gsap) {
         this._gsap = gsap;
+        this._activeFlips = new Set();
+    }
+
+    static getState(targets, vars) {
+        if (!Flip._defaultInstance) throw new Error("Flip: default instance not initialized");
+        return Flip._defaultInstance.getState(targets, vars);
+    }
+
+    static from(state, vars) {
+        if (!Flip._defaultInstance) throw new Error("Flip: default instance not initialized");
+        return Flip._defaultInstance.from(state, vars);
+    }
+
+    static fit(el, targetEl, vars) {
+        if (!Flip._defaultInstance) throw new Error("Flip: default instance not initialized");
+        return Flip._defaultInstance.fit(el, targetEl, vars);
+    }
+
+    static makeAbsolute(targets) {
+        if (!Flip._defaultInstance) throw new Error("Flip: default instance not initialized");
+        return Flip._defaultInstance.makeAbsolute(targets);
+    }
+
+    static killFlipsOf(targets, complete = true) {
+        if (Flip._defaultInstance) Flip._defaultInstance.killFlipsOf(targets, complete);
     }
 
     getState(targets, vars = {}) {
@@ -1496,8 +1527,9 @@ export class Flip {
             }
         }
         // Also catch elements in state.rects that were removed from activeEls
+        // (when customTargets selects a subset, only treat genuinely disconnected elements as leaving)
         for (const [el, first] of state.rects.entries()) {
-            if (!currentRects.has(el) && first.visible) {
+            if (!currentRects.has(el) && first.visible && (!customTargets || el.isConnected === false)) {
                 leaving.push({ el, first });
             }
         }
@@ -1550,25 +1582,53 @@ export class Flip {
             });
         }
 
+        const restoreMap = new Map();
+        const addRestore = (el, fn) => {
+            if (!el || typeof fn !== "function") return;
+            const prev = restoreMap.get(el);
+            let done = false;
+            const onceFn = () => {
+                if (done) return;
+                done = true;
+                fn();
+            };
+            restoreMap.set(el, prev ? () => { prev(); onceFn(); } : onceFn);
+        };
+        for (let i = 0; i < absSnapshots.length; i++) {
+            const snap = absSnapshots[i];
+            if (snap && snap.el) {
+                addRestore(snap.el, () => this._restoreAbsolute([snap]));
+            }
+        }
+        for (let i = 0; i < leaving.length; i++) {
+            const lv = leaving[i];
+            if (lv && lv._leaveSnap && lv.el && lv.el.style) {
+                const snap = lv._leaveSnap;
+                const el = lv.el;
+                addRestore(el, () => {
+                    el.style.display = snap.display;
+                    el.style.position = snap.position;
+                    el.style.left = snap.left;
+                    el.style.top = snap.top;
+                    el.style.width = snap.width;
+                    el.style.height = snap.height;
+                    el.style.margin = snap.margin;
+                });
+            }
+        }
+        const restoreAll = () => {
+            for (const fn of restoreMap.values()) fn();
+        };
+
         const tl = this._gsap.timeline({
             onComplete: () => {
-                if (absSnapshots.length > 0) this._restoreAbsolute(absSnapshots);
-                for (const lv of leaving) {
-                    if (lv._leaveSnap && lv.el && lv.el.style) {
-                        lv.el.style.display = lv._leaveSnap.display;
-                        lv.el.style.position = lv._leaveSnap.position;
-                        lv.el.style.left = lv._leaveSnap.left;
-                        lv.el.style.top = lv._leaveSnap.top;
-                        lv.el.style.width = lv._leaveSnap.width;
-                        lv.el.style.height = lv._leaveSnap.height;
-                        lv.el.style.margin = lv._leaveSnap.margin;
-                    }
-                }
+                restoreAll();
                 if (userOnComplete) userOnComplete();
             },
         });
 
         const staggerStep = typeof stagger === "number" ? stagger : 0;
+        const animatedEls = new Set();
         let idx = 0;
 
         for (const m of moving) {
@@ -1613,6 +1673,7 @@ export class Flip {
 
             if (changedGeom || changedExtra || !prune) {
                 tl.fromTo(el, fromProps, toProps, idx * staggerStep);
+                animatedEls.add(el);
                 idx++;
             }
         }
@@ -1620,27 +1681,136 @@ export class Flip {
         if (entering.length > 0) {
             if (typeof onEnter === "function") {
                 const res = onEnter(entering);
-                if (res && typeof res.progress === "function") tl.add(res, 0);
+                if (res && typeof res.progress === "function") {
+                    tl.add(res, 0);
+                    for (const el of entering) animatedEls.add(el);
+                }
             } else if (fade) {
                 tl.fromTo(entering, { opacity: 0 }, { opacity: 1, duration, ease }, 0);
+                for (const el of entering) animatedEls.add(el);
             }
         }
         if (leaving.length > 0) {
             const leaveEls = leaving.map((l) => l.el);
             if (typeof onLeave === "function") {
                 const res = onLeave(leaveEls);
-                if (res && typeof res.progress === "function") tl.add(res, 0);
+                if (res && typeof res.progress === "function") {
+                    tl.add(res, 0);
+                    for (const el of leaveEls) animatedEls.add(el);
+                }
             } else if (fade) {
                 tl.fromTo(leaveEls, { opacity: 1 }, { opacity: 0, duration, ease }, 0);
+                for (const el of leaveEls) animatedEls.add(el);
             }
         }
 
+        if (animatedEls.size === 0) {
+            // No animations were added (e.g. prune: true with no changes): restore any lifted styles immediately & don't leak into _activeFlips
+            restoreAll();
+            return tl;
+        }
+        this._trackFlip(tl, Array.from(animatedEls), restoreMap);
         return tl;
     }
 
+    _pruneActiveFlips() {
+        for (const rec of Array.from(this._activeFlips)) {
+            const a = rec.anim;
+            const alive = a && ((typeof a.isActive === "function" && a.isActive()) ||
+                (typeof a.paused === "function" && a.paused()));
+            if (!alive) this._activeFlips.delete(rec);
+        }
+    }
+
+    _trackFlip(anim, elements, restoreMap = null) {
+        if (!anim || !elements || elements.length === 0) return;
+        this._pruneActiveFlips();
+        const rec = {
+            anim,
+            elements: new Set(elements),
+            restoreMap: restoreMap || new Map(),
+        };
+        this._activeFlips.add(rec);
+        const cleanup = (runRestore) => {
+            this._activeFlips.delete(rec);
+            if (runRestore && rec.restoreMap) {
+                for (const fn of rec.restoreMap.values()) fn();
+            }
+        };
+        if (typeof anim.eventCallback === "function") {
+            const prev = anim.eventCallback("onComplete");
+            anim.eventCallback("onComplete", () => {
+                cleanup(false);
+                if (typeof prev === "function") prev();
+            });
+        }
+        if (typeof anim.kill === "function") {
+            const origKill = anim.kill.bind(anim);
+            anim.kill = (...args) => {
+                cleanup(true);
+                return origKill(...args);
+            };
+        }
+    }
+
+    killFlipsOf(targets, complete = true) {
+        const list = resolveFlipElements(targets);
+        this._pruneActiveFlips();
+        if (list.length === 0 || this._activeFlips.size === 0) return;
+        const targetSet = new Set(list);
+        const snapshot = Array.from(this._activeFlips);
+        for (let i = 0; i < snapshot.length; i++) {
+            const rec = snapshot[i];
+            const matchedEls = [];
+            for (const el of rec.elements) {
+                if (targetSet.has(el)) matchedEls.push(el);
+            }
+            if (matchedEls.length === 0) continue;
+
+            if (matchedEls.length === rec.elements.size || typeof rec.anim.getTweensOf !== "function") {
+                this._activeFlips.delete(rec);
+                if (complete !== false && typeof rec.anim.progress === "function") {
+                    rec.anim.progress(1);
+                }
+                for (const el of matchedEls) {
+                    const rfn = rec.restoreMap && rec.restoreMap.get(el);
+                    if (rfn) rfn();
+                }
+                if (typeof rec.anim.kill === "function") {
+                    rec.anim.kill();
+                }
+            } else {
+                // Audit #17 J-4: Only complete/kill the matched elements' child tweens so siblings keep animating!
+                for (let j = 0; j < matchedEls.length; j++) {
+                    const el = matchedEls[j];
+                    const childTweens = rec.anim.getTweensOf(el, true) || [];
+                    for (let k = 0; k < childTweens.length; k++) {
+                        const tw = childTweens[k];
+                        if (complete !== false && typeof tw.progress === "function") {
+                            tw.progress(1);
+                        }
+                        if (typeof tw.kill === "function") {
+                            tw.kill();
+                        }
+                    }
+                    const rfn = rec.restoreMap && rec.restoreMap.get(el);
+                    if (rfn) {
+                        rfn();
+                        rec.restoreMap.delete(el);
+                    }
+                    rec.elements.delete(el);
+                }
+                if (rec.elements.size === 0) {
+                    this._activeFlips.delete(rec);
+                    if (typeof rec.anim.kill === "function") rec.anim.kill();
+                }
+            }
+        }
+    }
+
     fit(el, targetEl, vars = {}) {
-        const src = typeof el === "string" && typeof document !== "undefined" ? document.querySelector(el) : el;
-        const dst = typeof targetEl === "string" && typeof document !== "undefined" ? document.querySelector(targetEl) : targetEl;
+        const src = resolveFlipElements(el)[0] || null;
+        const dst = resolveFlipElements(targetEl)[0] || null;
         if (!src || !dst || typeof src.getBoundingClientRect !== "function" || typeof dst.getBoundingClientRect !== "function") {
             return vars.getVars ? {} : this._gsap.timeline();
         }
@@ -1669,7 +1839,9 @@ export class Flip {
             outVars.height = dest.height;
         }
         if (vars.getVars) return outVars;
-        return this._gsap.to(src, outVars);
+        const tw = this._gsap.to(src, outVars);
+        this._trackFlip(tw, [src]);
+        return tw;
     }
 }
 

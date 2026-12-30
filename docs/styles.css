@@ -1583,3 +1583,13 @@ footer {
 .wasm-plot summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 12px 0; }
 .wasm-plot summary:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
 .wasm-plot details p { font-size: 14px; line-height: 1.6; margin: 0 0 14px; }
+
+/* Demo 42: ScrollTrigger toggleClass + once + onScrubComplete & Flip.killFlipsOf */
+.d42-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%; }
+.d42-card { padding: 14px 16px; border-radius: 12px; border: 1.5px solid var(--stage-border); background: var(--stage-surface); color: var(--stage-ink); transition: border-color 0.2s, box-shadow 0.2s, background 0.2s; }
+.d42-card.is-active { border-color: #10b981; }
+.d42-card.highlight { background: rgba(16, 185, 129, 0.14); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22); }
+.d42-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.d42-slot { min-height: 60px; padding: 8px; border-radius: 10px; border: 1.5px dashed var(--stage-border); display: flex; align-items: center; justify-content: center; background: rgba(148, 163, 184, 0.08); }
+.d42-tile { padding: 8px 14px; border-radius: 9px; background: linear-gradient(135deg, #10b981, #0ea5e9); color: #fff; font: 700 12px var(--font-mono); letter-spacing: 0.02em; user-select: none; }
+

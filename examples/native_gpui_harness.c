@@ -2684,6 +2684,210 @@ static void test_adversarial_contracts(void) {
         CHECK(trz.alloc_calls == allocs_z0, "Z: 0 steady-state heap allocations");
         gsap_host_destroy(zh);
     }
+
+    /* Section AA: v3.12.0 Native Host gsap_host_set_binding_values & gsap_host_get_binding_states */
+    {
+        alloc_tracker_t traa = {0};
+        gsap_host_config_t aacfg = gsap_host_default_config();
+        aacfg.max_bindings = 16;
+        aacfg.max_anims = 32;
+        aacfg.alloc_fn = tracked_alloc; aacfg.free_fn = tracked_free; aacfg.alloc_ctx = &traa;
+        gsap_host_t *aah = NULL;
+        CHECK(gsap_host_create(&aacfg, &aah) == GSAP_STATUS_OK, "AA: create host");
+        CHECK(gsap_host_advance(aah, 0ULL) == GSAP_STATUS_OK, "AA: init monotonic clock");
+        uint64_t allocs_aa0 = traa.alloc_calls;
+
+        gsap_binding_t b0 = 0, b1 = 0, b2 = 0;
+        gsap_view_ref_t v0 = { .view_id = 701, .generation = 1, .flags = 0 };
+        gsap_view_ref_t v1 = { .view_id = 702, .generation = 2, .flags = 0 };
+        gsap_view_ref_t v2 = { .view_id = 703, .generation = 3, .flags = 0 };
+        CHECK(gsap_host_bind(aah, v0, NULL, &b0) == GSAP_STATUS_OK, "AA: bind b0");
+        CHECK(gsap_host_bind(aah, v1, NULL, &b1) == GSAP_STATUS_OK, "AA: bind b1");
+        CHECK(gsap_host_bind(aah, v2, NULL, &b2) == GSAP_STATUS_OK, "AA: bind b2");
+
+        /* Start 2-prop tween (X + Y) and spring (OPACITY) on b0 */
+        gsap_anim_desc_t ad = {0};
+        ad.struct_size = sizeof(ad);
+        ad.prop_count = 2;
+        ad.prop_ids[0] = GSAP_PROP_X; ad.to_vals[0] = 100.0;
+        ad.prop_ids[1] = GSAP_PROP_Y; ad.to_vals[1] = 200.0;
+        ad.duration_ns = 400ULL * NS_PER_MS;
+        ad.ease_id = GSAP_EASE_NONE;
+        gsap_anim_t a0 = 0;
+        CHECK(gsap_host_animate(aah, b0, &ad, &a0) == GSAP_STATUS_OK, "AA: start X+Y tween on b0");
+
+        gsap_spring_desc_t sp = {0};
+        sp.struct_size = sizeof(sp);
+        sp.prop_count = 1;
+        sp.prop_ids[0] = GSAP_PROP_OPACITY; sp.to_vals[0] = 0.25;
+        sp.stiffness = 200.0; sp.damping = 20.0; sp.mass = 1.0;
+        CHECK(gsap_host_spring_to(aah, b0, &sp) == GSAP_STATUS_OK, "AA: start opacity spring on b0");
+
+        /* Atomic validation errors leave running tween & spring untouched */
+        uint32_t dup_ids[2] = { GSAP_PROP_X, GSAP_PROP_X };
+        double dup_vals[2] = { 10.0, 20.0 };
+        CHECK(gsap_host_set_binding_values(aah, b0, dup_ids, dup_vals, 2, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG,
+              "AA: set_binding_values rejects duplicate prop_ids");
+        uint32_t bad_id[1] = { GSAP_PROP_X };
+        double bad_nan[1] = { NAN };
+        CHECK(gsap_host_set_binding_values(aah, b0, bad_id, bad_nan, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG,
+              "AA: set_binding_values rejects NaN value");
+
+        /* Partial-overlap OVERWRITE_AUTO on X only: sets X=77 immediately, emits dirty span, strips X while Y & OPACITY spring keep animating! */
+        uint32_t set_x_id[1] = { GSAP_PROP_X };
+        double set_x_val[1] = { 77.0 };
+        CHECK(gsap_host_set_binding_values(aah, b0, set_x_id, set_x_val, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_OK,
+              "AA: set_binding_values(X=77, OVERWRITE_AUTO) ok");
+        gsap_change_span_t span = {0};
+        CHECK(gsap_host_read_changes(aah, &span) == GSAP_STATUS_OK && span.count == 1u &&
+              span.items[0].view_id == 701u && fabs(span.items[0].values[GSAP_PROP_X] - 77.0) < 1e-6 &&
+              span.items[0].damage_flags == GSAP_DAMAGE_COMPOSITE,
+              "AA: set_binding_values immediately emits dirty span with X=77 & COMPOSITE damage");
+        CHECK(gsap_host_acknowledge(aah, span.change_gen) == GSAP_STATUS_OK, "AA: ack span");
+
+        CHECK(gsap_host_advance(aah, 100ULL * NS_PER_MS) == GSAP_STATUS_OK &&
+              gsap_host_advance(aah, 200ULL * NS_PER_MS) == GSAP_STATUS_OK, "AA: advance 200ms (2x100ms)");
+        double vals0[GSAP_PROP_COUNT] = {0};
+        CHECK(gsap_host_sample_binding(aah, b0, vals0) == GSAP_STATUS_OK, "AA: sample b0");
+        CHECK(fabs(vals0[GSAP_PROP_X] - 77.0) < 1e-6, "AA: stripped X stayed at 77.0");
+        CHECK(fabs(vals0[GSAP_PROP_Y] - 100.0) < 1.0, "AA: surviving Y channel animated to ~100.0");
+
+        /* Batch gsap_host_get_binding_states across live + stale bindings */
+        CHECK(gsap_host_unbind(aah, b1) == GSAP_STATUS_OK, "AA: unbind b1 (stale)");
+        uint32_t set_b2_ids[2] = { GSAP_PROP_X, GSAP_PROP_WIDTH };
+        double set_b2_vals[2] = { 12.0, 320.0 };
+        CHECK(gsap_host_set_binding_values(aah, b2, set_b2_ids, set_b2_vals, 2, GSAP_OVERWRITE_NONE) == GSAP_STATUS_OK,
+              "AA: set b2 X+WIDTH");
+        gsap_binding_t blist[3] = { b0, b1, b2 };
+        gsap_host_binding_state_t states[3];
+        memset(states, 0, sizeof(states));
+        states[2].struct_size = 5u;
+        uint32_t valid_n = 99u;
+        CHECK(gsap_host_get_binding_states(aah, blist, 3, states, &valid_n) == GSAP_STATUS_ABI_MISMATCH && valid_n == 0u,
+              "AA: get_binding_states atomically rejects bad struct_size");
+        states[2].struct_size = 0u;
+        CHECK(gsap_host_get_binding_states(aah, blist, 3, states, &valid_n) == GSAP_STATUS_OK && valid_n == 2u,
+              "AA: get_binding_states returns valid_count == 2 (b0, b2 live; b1 stale)");
+        CHECK(states[0].struct_size == sizeof(gsap_host_binding_state_t) && states[0].view_id == 701u && states[0].is_animating == 1u,
+              "AA: states[0] valid & animating");
+        CHECK(states[1].struct_size == 0u && states[1].view_id == 0u, "AA: stale states[1] cleanly zeroed");
+        CHECK(states[2].struct_size == sizeof(gsap_host_binding_state_t) && states[2].view_id == 703u &&
+              fabs(states[2].values[GSAP_PROP_WIDTH] - 320.0) < 1e-6 &&
+              (states[2].damage_flags & GSAP_DAMAGE_LAYOUT) != 0u,
+              "AA: states[2] reports WIDTH=320 & LAYOUT damage");
+
+        /* OVERWRITE_ALL clears remaining Y tween + OPACITY spring and wakes IDLE */
+        CHECK(gsap_host_set_binding_values(aah, b0, set_x_id, set_x_val, 1, GSAP_OVERWRITE_ALL) == GSAP_STATUS_OK,
+              "AA: set_binding_values(OVERWRITE_ALL) cancels all anims & springs");
+        CHECK(gsap_host_next_wake(aah).kind == GSAP_WAKE_IDLE, "AA: wake IDLE after OVERWRITE_ALL");
+        CHECK(gsap_host_set_binding_values(aah, b1, set_x_id, set_x_val, 1, GSAP_OVERWRITE_NONE) == GSAP_STATUS_STALE_HANDLE,
+              "AA: stale binding rejected");
+
+        /* Audit #17 C-2: exhaustive invalid-arg validation on set_binding_values */
+        double inf_v[1] = { INFINITY };
+        double ninf_v[1] = { -INFINITY };
+        uint32_t oob_id[1] = { GSAP_PROP_COUNT };
+        CHECK(gsap_host_set_binding_values(NULL, b0, set_x_id, set_x_val, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG &&
+              gsap_host_set_binding_values(aah, b0, NULL, set_x_val, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG &&
+              gsap_host_set_binding_values(aah, b0, set_x_id, NULL, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG &&
+              gsap_host_set_binding_values(aah, b0, set_x_id, set_x_val, 0, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG &&
+              gsap_host_set_binding_values(aah, b0, set_x_id, set_x_val, GSAP_PROP_COUNT + 1u, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG &&
+              gsap_host_set_binding_values(aah, b0, oob_id, set_x_val, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG &&
+              gsap_host_set_binding_values(aah, b0, set_x_id, inf_v, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG &&
+              gsap_host_set_binding_values(aah, b0, set_x_id, ninf_v, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_INVALID_ARG &&
+              gsap_host_set_binding_values(aah, b0, set_x_id, set_x_val, 1, 99u) == GSAP_STATUS_INVALID_ARG,
+              "AA: set_binding_values rejects NULL/count=0/overflow/oob/+-Inf/bad-overwrite");
+
+        /* Audit #17 C-1/C-2: Two springs on b0 (X overlapping, SCALE_X non-overlapping), plus paused
+         * standalone tween & paused timeline child — OVERWRITE_AUTO strips X spring, preserves SCALE_X
+         * spring AND preserves paused standalone tween & paused timeline child! */
+        gsap_spring_desc_t sp_x = {0};
+        sp_x.struct_size = sizeof(sp_x); sp_x.prop_count = 1u; sp_x.prop_ids[0] = GSAP_PROP_X;
+        sp_x.to_vals[0] = 250.0; sp_x.stiffness = 180.0; sp_x.damping = 14.0; sp_x.mass = 1.0;
+        gsap_spring_desc_t sp_sx = sp_x;
+        sp_sx.prop_ids[0] = GSAP_PROP_SCALE_X; sp_sx.to_vals[0] = 2.0;
+        CHECK(gsap_host_spring_to(aah, b0, &sp_x) == GSAP_STATUS_OK &&
+              gsap_host_spring_to(aah, b0, &sp_sx) == GSAP_STATUS_OK, "AA: start X & SCALE_X springs");
+
+        gsap_anim_desc_t ptw_d = {0};
+        ptw_d.struct_size = sizeof(ptw_d);
+        ptw_d.prop_ids[0] = GSAP_PROP_X; ptw_d.to_vals[0] = 500.0;
+        ptw_d.prop_count = 1u;
+        ptw_d.duration_ns = 500ULL * NS_PER_MS;
+        ptw_d.ease_id = GSAP_EASE_NONE;
+        ptw_d.overwrite = GSAP_OVERWRITE_NONE;
+        gsap_anim_t ptw_h = 0u;
+        CHECK(gsap_host_animate(aah, b0, &ptw_d, &ptw_h) == GSAP_STATUS_OK &&
+              gsap_host_pause_anim(aah, ptw_h) == GSAP_STATUS_OK, "AA: create & pause standalone tween");
+
+        gsap_host_tl_desc_t ptl_d = gsap_host_tl_default_desc();
+        ptl_d.paused = 1u;
+        gsap_host_tl_t ptl_h = 0u;
+        CHECK(gsap_host_tl_create(aah, &ptl_d, &ptl_h) == GSAP_STATUS_OK, "AA: create paused timeline");
+        gsap_anim_desc_t ptl_c = ptw_d;
+        ptl_c.prop_ids[0] = GSAP_PROP_X; ptl_c.to_vals[0] = 600.0;
+        CHECK(gsap_host_tl_add(aah, ptl_h, b0, &ptl_c, 0ULL, NULL) == GSAP_STATUS_OK, "AA: add X child to paused tl");
+
+        double set_x_zero[1] = { 15.0 };
+        CHECK(gsap_host_set_binding_values(aah, b0, set_x_id, set_x_zero, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_OK,
+              "AA: OVERWRITE_AUTO on X");
+        /* Paused standalone tween & paused timeline child MUST survive! */
+        CHECK(gsap_host_resume_anim(aah, ptw_h) == GSAP_STATUS_OK, "AA: C-1 paused standalone tween survived OVERWRITE_AUTO");
+        gsap_host_tl_state_t ptl_st = {0};
+        CHECK(gsap_host_tl_get_state(aah, ptl_h, &ptl_st) == GSAP_STATUS_OK && ptl_st.duration_ns > 400ULL * NS_PER_MS,
+              "AA: C-1 paused timeline child survived OVERWRITE_AUTO");
+        gsap_host_binding_state_t b0_st = {0};
+        CHECK(gsap_host_get_binding_state(aah, b0, &b0_st) == GSAP_STATUS_OK &&
+              b0_st.active_spring_count == 1u &&
+              (b0_st.active_spring_mask & (1u << GSAP_PROP_SCALE_X)) != 0u &&
+              (b0_st.active_spring_mask & (1u << GSAP_PROP_X)) == 0u,
+              "AA: C-2 OVERWRITE_AUTO cancelled X spring but preserved SCALE_X spring");
+
+        /* Clean up ptw_h, ptl_h, springs; test fire-and-forget auto_destroy keyframe timeline reclaimed by OVERWRITE_AUTO */
+        CHECK(gsap_host_cancel(aah, ptw_h) == GSAP_STATUS_OK &&
+              gsap_host_tl_destroy(aah, ptl_h) == GSAP_STATUS_OK &&
+              gsap_host_set_binding_values(aah, b0, set_x_id, set_x_zero, 1, GSAP_OVERWRITE_ALL) == GSAP_STATUS_OK,
+              "AA: clear paused fixtures");
+        gsap_keyframe_step_t kf_steps[2] = {0};
+        kf_steps[0].prop_count = 1u; kf_steps[0].prop_ids[0] = GSAP_PROP_X; kf_steps[0].vals[0] = 50.0;
+        kf_steps[0].duration_ns = 150ULL * NS_PER_MS; kf_steps[0].ease_id = GSAP_EASE_NONE;
+        kf_steps[1].prop_count = 1u; kf_steps[1].prop_ids[0] = GSAP_PROP_X; kf_steps[1].vals[0] = 100.0;
+        kf_steps[1].duration_ns = 150ULL * NS_PER_MS; kf_steps[1].ease_id = GSAP_EASE_NONE;
+        gsap_keyframe_seq_desc_t kf_d = {0};
+        kf_d.struct_size = sizeof(kf_d); kf_d.steps = kf_steps; kf_d.step_count = 2u;
+        CHECK(gsap_host_animate_keyframes(aah, b0, &kf_d, NULL) == GSAP_STATUS_OK &&
+              gsap_host_next_wake(aah).kind != GSAP_WAKE_IDLE,
+              "AA: create fire-and-forget auto_destroy keyframe tl on X");
+        CHECK(gsap_host_set_binding_values(aah, b0, set_x_id, set_x_zero, 1, GSAP_OVERWRITE_AUTO) == GSAP_STATUS_OK,
+              "AA: OVERWRITE_AUTO strips active driven keyframe timeline children");
+        CHECK(gsap_host_next_wake(aah).kind == GSAP_WAKE_IDLE &&
+              gsap_host_get_binding_state(aah, b0, &b0_st) == GSAP_STATUS_OK && b0_st.is_animating == 0u,
+              "AA: C-2 emptied auto_destroy keyframe timeline reclaimed after OVERWRITE_AUTO");
+
+        /* Audit #17 C-2: get_binding_states edge cases (count==0, NULL out_valid_count, atomic ABI_MISMATCH, garbage stale zeroing, reuse) */
+        CHECK(gsap_host_get_binding_states(aah, NULL, 0, NULL, NULL) == GSAP_STATUS_OK,
+              "AA: get_binding_states(count=0, NULL, NULL) ok");
+        uint32_t zero_vc = 77u;
+        CHECK(gsap_host_get_binding_states(aah, NULL, 0, NULL, &zero_vc) == GSAP_STATUS_OK && zero_vc == 0u,
+              "AA: get_binding_states(count=0) zeroes out_valid_count");
+        /* Reuse already-populated states[] where struct_size == sizeof(...) + garbage on stale slot 1 */
+        states[0].view_id = 12345u;
+        states[1].view_id = 99999u;
+        states[1].values[GSAP_PROP_X] = 777.0;
+        states[2].struct_size = 7u; /* invalid */
+        CHECK(gsap_host_get_binding_states(aah, blist, 3, states, NULL) == GSAP_STATUS_ABI_MISMATCH &&
+              states[0].view_id == 12345u,
+              "AA: C-2 ABI_MISMATCH leaves states[0] untouched");
+        states[2].struct_size = sizeof(gsap_host_binding_state_t);
+        CHECK(gsap_host_get_binding_states(aah, blist, 3, states, NULL) == GSAP_STATUS_OK &&
+              states[0].view_id == 701u &&
+              states[1].struct_size == 0u && states[1].view_id == 0u && states[1].values[GSAP_PROP_X] == 0.0 &&
+              states[2].view_id == 703u,
+              "AA: C-2 get_binding_states reuse + stale garbage zeroed + NULL out_valid_count");
+
+        CHECK(traa.alloc_calls == allocs_aa0, "AA: 0 steady-state heap allocations");
+        gsap_host_destroy(aah);
+    }
 }
 
 /* ============================================================================

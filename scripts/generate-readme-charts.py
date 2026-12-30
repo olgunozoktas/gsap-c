@@ -417,8 +417,8 @@ def gen_gpui_formal_chart(theme_name, t):
         ("1–3. TLA+/TLC2 (10 specs)", "56.8M+ states · HostShift · 0 errors"),
         ("4. AnTT Dependent-Type", "51 declarations admitted · 0 holes"),
         ("5. AnTT Polyglot", "91 proved (34 contracts + 57 guards)"),
-        ("6. C11 + Clang C23 + ASan", "256 core + 1,219 host · 0 UB / 0 allocs"),
-        ("7. Parity, Audit & Types", "698 WASM + 15 audit + 44 parity + 19 .d.ts"),
+        ("6. C11 + Clang C23 + ASan", "256 core + 1,263 host · 0 UB / 0 allocs"),
+        ("7. Parity, Audit & Types", "698 WASM + 15 audit + 46 parity + 19 .d.ts"),
         ("8. Zero-Node Supply Chain", "6/6 CSP · 0 npm · 0 CDN · 0 innerHTML"),
     ]
     gy = ry + 50
@@ -432,7 +432,7 @@ def gen_gpui_formal_chart(theme_name, t):
         f'  <text x="24" y="{h-11}" font-family="{FONT}" font-size="10.5" fill="{t["muted"]}">'
         f'CMake find_package(gsap_c 2.0 REQUIRED) &amp; pkg-config verified with C11/C23 · 100 bindings 0.0013 ms · 1k P95 0.0149 ms (0.36% @ 240 Hz).</text>'
     )
-    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v3.11 Native C11/C23 GPUI Host Budget and 8/8 Formal Verification")
+    return svg_wrap(w, h, t, "\n".join(parts), "GSAP-C v3.12 Native C11/C23 GPUI Host Budget and 8/8 Formal Verification")
 
 
 def main():
