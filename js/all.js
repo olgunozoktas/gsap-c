@@ -921,8 +921,9 @@ function attachFullPlugins(gsap) {
             if (mm && typeof mm.revert === "function") mm.revert();
         }
         activeMatchMedias.clear();
-        if (gsap.scrollTrigger && typeof gsap.scrollTrigger.killAll === "function") {
-            gsap.scrollTrigger.killAll();
+        if (gsap.scrollTrigger) {
+            if (typeof gsap.scrollTrigger.reset === "function") gsap.scrollTrigger.reset();
+            else if (typeof gsap.scrollTrigger.killAll === "function") gsap.scrollTrigger.killAll();
         }
         if (gsap.customEase && gsap.customEase._paths) gsap.customEase._paths.clear();
         return origReset();

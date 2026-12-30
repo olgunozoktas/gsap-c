@@ -322,6 +322,7 @@ export interface ScrollTriggerHandle {
     readonly spacer: unknown;
     readonly markers: { start: HTMLElement; end: HTMLElement; scrollerStart: HTMLElement; scrollerEnd: HTMLElement } | null;
     getVelocity(): number;
+    scroll(value?: number): number;
     resolveSnap(progress?: number): number;
     refresh(): void;
     kill(): void;
@@ -514,6 +515,27 @@ export interface GsapEngine {
         positionInViewport(element: unknown, referencePoint?: "top" | "center" | "bottom" | "left" | "right" | number | string, horizontal?: boolean): number;
         saveStyles(targets: unknown): this;
         revertSavedStyles(targets?: unknown, clear?: boolean): this;
+        scrollerProxy(scroller: unknown, vars?: {
+            scrollTop?: (value?: number) => number | void;
+            scrollLeft?: (value?: number) => number | void;
+            getBoundingClientRect?: () => { top: number; left: number; width: number; height: number; right?: number; bottom?: number };
+            pinType?: "fixed" | "transform";
+            fixedMarkers?: boolean;
+            scrollHeight?: number | (() => number);
+            scrollWidth?: number | (() => number);
+        } | null | false): Record<string, unknown> | null;
+        config(vars?: {
+            limitCallbacks?: boolean;
+            ignoreMobileResize?: boolean;
+            autoRefreshEvents?: string;
+            syncInterval?: number;
+        }): {
+            limitCallbacks: boolean;
+            ignoreMobileResize: boolean;
+            autoRefreshEvents: string;
+            syncInterval: number;
+        };
+        maxScroll(element?: unknown, horizontal?: boolean): number;
         clearScrollMemory(): void;
         getAll(): ScrollTriggerHandle[];
         killAll(): void;

@@ -3014,4 +3014,224 @@ test("40. v3.9 Zero-Knowledge Audit #14 regressions (J-1..J-5, D-1: toggleAction
     }
 });
 
+test("41. v3.10 ScrollTrigger.scrollerProxy(), ScrollTrigger.config(limitCallbacks/ignoreMobileResize), ScrollTrigger.maxScroll() & st.scroll()", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. Virtual smooth-scroller via ScrollTrigger.scrollerProxy() + st.scroll(val?) + ScrollTrigger.maxScroll()
+    const virtEl = { clientHeight: 400, clientWidth: 600, addEventListener() {}, removeEventListener() {} };
+    let vScrollY = 0;
+    let vScrollX = 0;
+    g.scrollTrigger.scrollerProxy(virtEl, {
+        scrollTop(val) {
+            if (arguments.length) vScrollY = val;
+            return vScrollY;
+        },
+        scrollLeft(val) {
+            if (arguments.length) vScrollX = val;
+            return vScrollX;
+        },
+        getBoundingClientRect() {
+            return { top: 0, left: 0, width: 600, height: 400 };
+        },
+        pinType: "transform",
+        fixedMarkers: true,
+        scrollHeight: () => 2400,
+        scrollWidth: 1800,
+    });
+
+    assert.equal(g.scrollTrigger.maxScroll(virtEl), 2000, "maxScroll vertical via scrollerProxy == 2400 - 400");
+    assert.equal(g.scrollTrigger.maxScroll(virtEl, true), 1200, "maxScroll horizontal via scrollerProxy == 1800 - 600");
+
+    const box = { x: 0 };
+    const tw = g.to(box, { x: 200, duration: 1.0, ease: "none" });
+    const st = g.scrollTrigger.create({
+        scroller: virtEl,
+        start: 200,
+        end: 600,
+        scrub: true,
+        animation: tw,
+    });
+
+    assert.equal(st.scroll(), 0, "st.scroll() reads 0 from scrollerProxy");
+    st.scroll(400); // sets vScrollY=400 and updates immediately -> 50% progress -> x=100!
+    assert.equal(vScrollY, 400, "st.scroll(400) called proxy.scrollTop(400)");
+    assert.equal(st.scroll(), 400, "st.scroll() getter reflects 400");
+    assert.ok(Math.abs(st.progress - 0.5) < 1e-4, `st.progress == 0.5, got ${st.progress}`);
+    assert.ok(Math.abs(box.x - 100) < 1e-2, `scrubbed box.x == 100, got ${box.x}`);
+
+    // Horizontal trigger on same proxy
+    const stH = g.scrollTrigger.create({ scroller: virtEl, horizontal: true, start: 100, end: 500 });
+    stH.scroll(300);
+    assert.equal(vScrollX, 300, "horizontal st.scroll(300) called proxy.scrollLeft(300)");
+    assert.ok(Math.abs(stH.progress - 0.5) < 1e-4, "horizontal st.progress == 0.5");
+
+    // Proxy removal via null reverts to native scroller
+    g.scrollTrigger.scrollerProxy(virtEl, null);
+    assert.equal(g.scrollTrigger.scrollerProxy(virtEl), null, "scrollerProxy(el, null) removes proxy");
+    g.scrollTrigger.killAll();
+
+    // 2. ScrollTrigger.config({ limitCallbacks: true }) suppresses jump-over callbacks, allows real stops
+    const cfgBefore = g.scrollTrigger.config();
+    assert.equal(cfgBefore.limitCallbacks, false);
+    const cfgAfter = g.scrollTrigger.config({ limitCallbacks: true, ignoreMobileResize: true, syncInterval: 25 });
+    assert.equal(cfgAfter.limitCallbacks, true);
+    assert.equal(cfgAfter.ignoreMobileResize, true);
+    assert.equal(cfgAfter.syncInterval, 25);
+
+    let enters = 0, leaves = 0, enterBacks = 0, leaveBacks = 0;
+    g.scrollTrigger.create({
+        start: 200,
+        end: 300,
+        onEnter: () => enters++,
+        onLeave: () => leaves++,
+        onEnterBack: () => enterBacks++,
+        onLeaveBack: () => leaveBacks++,
+    });
+    g.scrollTrigger.update(0, 0.1);
+    g.scrollTrigger.update(500, 0.1); // jumps completely over [200..300] -> suppressed under limitCallbacks!
+    assert.equal(enters, 0, "limitCallbacks suppresses skipped-over onEnter");
+    assert.equal(leaves, 0, "limitCallbacks suppresses skipped-over onLeave");
+    g.scrollTrigger.update(250, 0.1); // stops INSIDE [200..300] -> fires onEnterBack!
+    assert.equal(enterBacks, 1, "limitCallbacks allows onEnterBack when stopping inside trigger");
+    g.scrollTrigger.update(100, 0.1); // leaves normally -> fires onLeaveBack!
+    assert.equal(leaveBacks, 1, "limitCallbacks allows normal onLeaveBack");
+
+    g.scrollTrigger.config({ limitCallbacks: false, ignoreMobileResize: false });
+    g.scrollTrigger.killAll();
+});
+
+test("42. v3.10 Zero-Knowledge Audit #15 regressions (C-5, J-1..J-7: refresh no-dup onEnter, fixedMarkers, body/html proxy, reset cleanup, maxScroll transform/null, containerAnim scroll, autoRefreshEvents)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // C-5: st.refresh() on scrolled scrollerProxy must NOT spuriously re-fire onEnter!
+    const vWrap = {
+        scrollHeight: 2000,
+        clientHeight: 2000, // CSS-transform container: scrollHeight === clientHeight!
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    let vy = 0;
+    g.scrollTrigger.scrollerProxy(vWrap, {
+        scrollTop(val) { if (arguments.length) vy = val; return vy; },
+        getBoundingClientRect: () => ({ top: 20, left: 0, width: 800, height: 400 }),
+        pinType: "transform",
+        fixedMarkers: true,
+    });
+    // J-4: transform-scrolled proxy without custom scrollHeight uses proxy.getBoundingClientRect().height (2000 - 400 = 1600)
+    assert.equal(g.scrollTrigger.maxScroll(vWrap), 1600, "J-4: transform scrollerProxy maxScroll uses proxy rect height");
+
+    let enters = 0;
+    const stC5 = g.scrollTrigger.create({
+        scroller: vWrap,
+        start: 200,
+        end: 700,
+        onEnter: () => enters++,
+    });
+    stC5.scroll(450);
+    assert.equal(enters, 1, "entered once at 450");
+    stC5.refresh();
+    assert.equal(enters, 1, "C-5: refresh() at same custom scrollPos must NOT re-fire onEnter");
+    stC5.kill();
+
+    // J-5: st.scroll(val) setter works on containerAnimation triggers!
+    const track = { x: 0 };
+    const caTw = g.to(track, { x: -1000, duration: 1.0, ease: "none", paused: true });
+    const stCA = g.scrollTrigger.create({
+        containerAnimation: caTw,
+        containerTravel: 1000,
+        start: 200,
+        end: 600,
+    });
+    stCA.scroll(400);
+    assert.ok(Math.abs(caTw.progress() - 0.4) < 1e-6, `J-5: containerAnimation progress updated to 0.4 (${caTw.progress()})`);
+    assert.ok(Math.abs(stCA.progress - 0.5) < 1e-4, `J-5: containerAnimation trigger progress == 0.5 (${stCA.progress})`);
+
+    // J-1, J-2, J-4(null), J-6, J-7 with mocked window & document
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    const addedWinEvents = [];
+    const bodyChildren = [];
+    const wrapChildren = [];
+    const mockBody = {
+        scrollHeight: 3000,
+        appendChild(el) { el.parentNode = mockBody; bodyChildren.push(el); },
+        removeChild(el) { const i = bodyChildren.indexOf(el); if (i >= 0) bodyChildren.splice(i, 1); },
+    };
+    const mockDocEl = { scrollHeight: 3000, clientHeight: 800 };
+    const makeEl = () => ({ style: {}, className: "", textContent: "", parentNode: null });
+    globalThis.window = {
+        innerWidth: 1200,
+        innerHeight: 800,
+        scrollY: 0,
+        scrollX: 0,
+        addEventListener(ev) { addedWinEvents.push(ev); },
+        removeEventListener() {},
+    };
+    globalThis.document = {
+        body: mockBody,
+        documentElement: mockDocEl,
+        createElement: makeEl,
+        querySelector(sel) {
+            if (sel === "body") return mockBody;
+            if (sel === "html") return mockDocEl;
+            return null;
+        },
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    try {
+        // J-4: maxScroll(null) returns window maxScroll (3000 - 800 = 2200)
+        assert.equal(g.scrollTrigger.maxScroll(null), 2200, "J-4: maxScroll(null) returns window maxScroll");
+
+        // J-2: scrollerProxy("body", ...) & scrollerProxy("html", ...) resolve to window proxy!
+        let winY = 0;
+        const bodyProxy = g.scrollTrigger.scrollerProxy("body", {
+            scrollTop(v) { if (arguments.length) winY = v; return winY; },
+        });
+        assert.ok(bodyProxy !== null, "J-2: scrollerProxy('body', ...) succeeds");
+        assert.equal(g.scrollTrigger.scrollerProxy("html"), bodyProxy, "J-2: 'html' resolves to same window proxy");
+
+        // J-7: registering window proxy did NOT clobber containerAnimation trigger!
+        assert.ok(Math.abs(stCA.progress - 0.5) < 1e-4, "J-7: containerAnimation trigger unaffected by window proxy");
+
+        // J-1: fixedMarkers mounts scrollerStart/scrollerEnd to document.body & keeps top fixed (not adding scrollPos!)
+        const scEl = {
+            appendChild(el) { el.parentNode = scEl; wrapChildren.push(el); },
+            removeChild(el) { const i = wrapChildren.indexOf(el); if (i >= 0) wrapChildren.splice(i, 1); },
+        };
+        let scY = 0;
+        g.scrollTrigger.scrollerProxy(scEl, {
+            scrollTop(v) { if (arguments.length) scY = v; return scY; },
+            getBoundingClientRect: () => ({ top: 25, left: 0, width: 600, height: 400 }),
+            fixedMarkers: true,
+        });
+        const stMk = g.scrollTrigger.create({ scroller: scEl, start: 100, end: 500, markers: true });
+        stMk.scroll(350);
+        assert.equal(stMk.markers.scrollerStart.parentNode, mockBody, "J-1: fixedMarkers mounts scrollerStart to document.body");
+        assert.equal(stMk.markers.scrollerStart.style.top, "25px", "J-1: fixedMarkers keeps fixed top at originOffset (25px), NOT scrollPos+25");
+        stMk.kill();
+
+        // J-6: config({ autoRefreshEvents: "none" }) attaches ZERO window resize listeners
+        const gNoRef = createGsapSync({ maxTargets: 16, maxTweens: 16, maxTimelines: 4 });
+        addedWinEvents.length = 0;
+        gNoRef.scrollTrigger.config({ autoRefreshEvents: "none" });
+        gNoRef.scrollTrigger.create({ start: 100, end: 300 });
+        assert.equal(addedWinEvents.includes("resize"), false, "J-6: autoRefreshEvents:'none' skips window resize listener");
+        gNoRef.scrollTrigger.killAll();
+
+        // J-3: gsap.reset() clears _proxies and restores default ScrollTrigger.config()
+        g.scrollTrigger.config({ limitCallbacks: true, ignoreMobileResize: true });
+        g.reset();
+        assert.equal(g.scrollTrigger.scrollerProxy("body"), null, "J-3: gsap.reset() clears registered proxies");
+        assert.equal(g.scrollTrigger.scrollerProxy(vWrap), null, "J-3: gsap.reset() clears element proxies");
+        assert.equal(g.scrollTrigger.config().limitCallbacks, false, "J-3: gsap.reset() restores default limitCallbacks");
+        assert.equal(g.scrollTrigger.config().ignoreMobileResize, false, "J-3: gsap.reset() restores default ignoreMobileResize");
+    } finally {
+        if (prevWin === undefined) delete globalThis.window;
+        else globalThis.window = prevWin;
+        if (prevDoc === undefined) delete globalThis.document;
+        else globalThis.document = prevDoc;
+    }
+});
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

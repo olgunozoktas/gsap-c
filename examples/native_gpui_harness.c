@@ -2335,6 +2335,163 @@ static void test_adversarial_contracts(void) {
         CHECK(trx.alloc_calls == allocs_x0, "X: 0 steady-state heap allocations");
         gsap_host_destroy(xh);
     }
+
+    /* Section Y (v3.10): Native Host Timeline State Snapshot, Label Removal/Clear & shift_children */
+    {
+        alloc_tracker_t tryy = {0};
+        gsap_host_config_t ycfg = gsap_host_default_config();
+        ycfg.max_bindings = 16;
+        ycfg.max_anims = 32;
+        ycfg.max_timelines = 16;
+        ycfg.alloc_fn = tracked_alloc; ycfg.free_fn = tracked_free; ycfg.alloc_ctx = &tryy;
+        gsap_host_t *yh = NULL;
+        CHECK(gsap_host_create(&ycfg, &yh) == GSAP_STATUS_OK, "Y: create host");
+        uint64_t allocs_y0 = tryy.alloc_calls;
+
+        gsap_binding_t yb = 0;
+        CHECK(gsap_host_bind(yh, (gsap_view_ref_t){301, 1, 0}, NULL, &yb) == GSAP_STATUS_OK, "Y: bind yb");
+
+        gsap_host_tl_desc_t ytld = gsap_host_tl_default_desc();
+        ytld.paused = 1u;
+        gsap_host_tl_t ytl = 0, ysub = 0;
+        CHECK(gsap_host_tl_create(yh, &ytld, &ytl) == GSAP_STATUS_OK, "Y: create ytl");
+        CHECK(gsap_host_tl_create(yh, &ytld, &ysub) == GSAP_STATUS_OK, "Y: create ysub");
+
+        gsap_anim_desc_t yad;
+        memset(&yad, 0, sizeof(yad));
+        yad.struct_size = (uint32_t)sizeof(yad);
+        yad.prop_count = 1;
+        yad.prop_ids[0] = GSAP_PROP_X;
+        yad.has_from = 1;
+        yad.from_vals[0] = 0.0;
+        yad.to_vals[0] = 100.0;
+        yad.duration_ns = 100ULL * NS_PER_MS;
+        yad.ease_id = GSAP_EASE_NONE;
+
+        CHECK(gsap_host_tl_add(yh, ytl, yb, &yad, 0ULL, NULL) == GSAP_STATUS_OK, "Y: add tween at 0ms");
+        CHECK(gsap_host_tl_add(yh, ysub, yb, &yad, 0ULL, NULL) == GSAP_STATUS_OK, "Y: add sub tween");
+        CHECK(gsap_host_tl_add_tl(yh, ytl, ysub, 100ULL * NS_PER_MS) == GSAP_STATUS_OK, "Y: nest ysub at 100ms");
+        CHECK(gsap_host_tl_add_label(yh, ytl, "intro", 50ULL * NS_PER_MS) == GSAP_STATUS_OK, "Y: label intro=50ms");
+        CHECK(gsap_host_tl_add_label(yh, ytl, "mid", 100ULL * NS_PER_MS) == GSAP_STATUS_OK, "Y: label mid=100ms");
+        CHECK(gsap_host_tl_add_label(yh, ytl, "end", 200ULL * NS_PER_MS) == GSAP_STATUS_OK, "Y: label end=200ms");
+        CHECK(gsap_host_tl_set_repeat(yh, ytl, 1, 1u, 0ULL) == GSAP_STATUS_OK, "Y: repeat=1 yoyo=1");
+
+        /* 1. Single-call snapshot state validation & ABI guard */
+        gsap_host_tl_state_t st;
+        memset(&st, 0, sizeof(st));
+        st.struct_size = 4u;
+        CHECK(gsap_host_tl_get_state(yh, ytl, &st) == GSAP_STATUS_ABI_MISMATCH, "Y: get_state rejects mismatched struct_size");
+        st.struct_size = 0u;
+        CHECK(gsap_host_tl_get_state(yh, ytl, &st) == GSAP_STATUS_OK, "Y: get_state succeeds");
+        CHECK(st.struct_size == sizeof(st), "Y: struct_size populated");
+        CHECK(st.duration_ns == 200ULL * NS_PER_MS, "Y: duration == 200ms");
+        CHECK(st.total_duration_ns == 400ULL * NS_PER_MS, "Y: total_duration == 400ms");
+        CHECK(st.repeat == 1 && st.yoyo == 1u && st.paused == 1u && st.is_nested == 0u, "Y: flags match");
+        CHECK(st.label_count == 3u && st.iteration == 1u, "Y: label_count=3 iteration=1");
+
+        gsap_host_tl_state_t subst;
+        memset(&subst, 0, sizeof(subst));
+        CHECK(gsap_host_tl_get_state(yh, ysub, &subst) == GSAP_STATUS_OK && subst.is_nested == 1u, "Y: nested child is_nested==1");
+
+        /* 2. shift_children(+50ms, adjust_labels=1, ignore_before=100ms):
+              tween@0ms stays at 0ms, ysub@100ms -> 150ms, intro@50ms stays 50ms, mid@100ms -> 150ms, end@200ms -> 250ms, dur -> 250ms */
+        CHECK(gsap_host_tl_shift_children(yh, ytl, (int64_t)(50ULL * NS_PER_MS), 1u, 100ULL * NS_PER_MS) == GSAP_STATUS_OK,
+              "Y: shift_children +50ms after 100ms");
+        uint64_t lt = 0u;
+        CHECK(gsap_host_tl_get_label(yh, ytl, "intro", &lt) == GSAP_STATUS_OK && lt == 50ULL * NS_PER_MS, "Y: intro unchanged at 50ms");
+        CHECK(gsap_host_tl_get_label(yh, ytl, "mid", &lt) == GSAP_STATUS_OK && lt == 150ULL * NS_PER_MS, "Y: mid shifted to 150ms");
+        CHECK(gsap_host_tl_get_label(yh, ytl, "end", &lt) == GSAP_STATUS_OK && lt == 250ULL * NS_PER_MS, "Y: end shifted to 250ms");
+        CHECK(gsap_host_tl_get_state(yh, ytl, &st) == GSAP_STATUS_OK && st.duration_ns == 250ULL * NS_PER_MS,
+              "Y: duration grew to 250ms");
+
+        /* 3. Negative shift clamped to 0 without underflow, adjust_labels=0 keeps labels intact */
+        CHECK(gsap_host_tl_shift_children(yh, ytl, -(int64_t)(100ULL * NS_PER_MS), 0u, 0ULL) == GSAP_STATUS_OK,
+              "Y: negative shift -100ms (adjust_labels=0)");
+        CHECK(gsap_host_tl_get_label(yh, ytl, "mid", &lt) == GSAP_STATUS_OK && lt == 150ULL * NS_PER_MS, "Y: mid unchanged when adjust_labels=0");
+        CHECK(gsap_host_tl_get_state(yh, ytl, &st) == GSAP_STATUS_OK && st.duration_ns == 150ULL * NS_PER_MS,
+              "Y: duration shrunk to 150ms");
+        CHECK(gsap_host_tl_shift_children(yh, ytl, INT64_MIN, 1u, 0ULL) == GSAP_STATUS_INVALID_ARG,
+              "Y: INT64_MIN rejected");
+
+        /* 4. remove_label & clear_labels */
+        CHECK(gsap_host_tl_remove_label(yh, ytl, "missing") == GSAP_STATUS_INVALID_ARG, "Y: missing remove_label returns INVALID_ARG");
+        CHECK(gsap_host_tl_remove_label(yh, ytl, "mid") == GSAP_STATUS_OK, "Y: remove_label('mid')");
+        CHECK(gsap_host_tl_label_count(yh, ytl) == 2u, "Y: label_count == 2");
+        CHECK(gsap_host_tl_get_label(yh, ytl, "mid", &lt) == GSAP_STATUS_INVALID_ARG, "Y: removed label no longer found");
+        CHECK(gsap_host_tl_clear_labels(yh, ytl) == GSAP_STATUS_OK && gsap_host_tl_label_count(yh, ytl) == 0u,
+              "Y: clear_labels empties labels");
+
+        /* 5. Stale handle checks */
+        CHECK(gsap_host_tl_destroy(yh, ytl) == GSAP_STATUS_OK, "Y: destroy ytl");
+        CHECK(gsap_host_tl_get_state(yh, ytl, &st) == GSAP_STATUS_STALE_HANDLE, "Y: stale get_state");
+        CHECK(gsap_host_tl_remove_label(yh, ytl, "intro") == GSAP_STATUS_STALE_HANDLE, "Y: stale remove_label");
+        CHECK(gsap_host_tl_clear_labels(yh, ytl) == GSAP_STATUS_STALE_HANDLE, "Y: stale clear_labels");
+        CHECK(gsap_host_tl_shift_children(yh, ytl, 10, 1u, 0ULL) == GSAP_STATUS_STALE_HANDLE, "Y: stale shift_children");
+
+        /* Audit #15 C-1, C-2, C-3, C-4 regressions */
+        /* C-2: shifting an unstarted paused timeline must NOT overwrite an active unrelated tween on yb */
+        gsap_anim_t active_a = 0;
+        gsap_anim_desc_t act_d = yad;
+        act_d.to_vals[0] = 500.0;
+        act_d.duration_ns = 1000ULL * NS_PER_MS;
+        CHECK(gsap_host_animate(yh, yb, &act_d, &active_a) == GSAP_STATUS_OK, "Y15 C-2: start active_a");
+        gsap_host_tl_t unstarted = 0;
+        ytld.paused = 1u;
+        CHECK(gsap_host_tl_create(yh, &ytld, &unstarted) == GSAP_STATUS_OK, "Y15 C-2: create paused unstarted tl");
+        CHECK(gsap_host_tl_add(yh, unstarted, yb, &yad, 0ULL, NULL) == GSAP_STATUS_OK, "Y15 C-2: add tween at 0ms");
+        CHECK(gsap_host_tl_shift_children(yh, unstarted, (int64_t)(50ULL * NS_PER_MS), 1u, 0ULL) == GSAP_STATUS_OK,
+              "Y15 C-2: shift unstarted paused tl");
+        double p_act = -1.0;
+        CHECK(gsap_host_get_anim_progress(yh, active_a, &p_act) == GSAP_STATUS_OK, "Y15 C-2: active_a still alive (not overwritten!)");
+        CHECK(gsap_host_tl_destroy(yh, unstarted) == GSAP_STATUS_OK, "Y15 C-2: destroy unstarted");
+        CHECK(gsap_host_cancel(yh, active_a) == GSAP_STATUS_OK, "Y15 C-2: cancel active_a");
+
+        /* C-1 & C-4: nested child completion reports completed==1; growing completed root reactivates it;
+           shrinking repeating yoyo root resyncs local_time & iteration cleanly! */
+        gsap_host_tl_t r15 = 0, c15 = 0;
+        ytld.paused = 0u;
+        CHECK(gsap_host_tl_create(yh, &ytld, &r15) == GSAP_STATUS_OK, "Y15 C-4: create r15");
+        CHECK(gsap_host_tl_create(yh, &ytld, &c15) == GSAP_STATUS_OK, "Y15 C-4: create c15");
+        CHECK(gsap_host_tl_add(yh, c15, yb, &yad, 0ULL, NULL) == GSAP_STATUS_OK, "Y15 C-4: add 100ms tween to c15");
+        CHECK(gsap_host_tl_add_tl(yh, r15, c15, 0ULL) == GSAP_STATUS_OK, "Y15 C-4: nest c15 in r15");
+        CHECK(gsap_host_advance(yh, 200ULL * NS_PER_MS) == GSAP_STATUS_OK, "Y15 C-4: advance past 100ms");
+        CHECK(gsap_host_tl_get_state(yh, c15, &subst) == GSAP_STATUS_OK && subst.completed == 1u,
+              "Y15 C-4: nested completed child reports completed == 1");
+        CHECK(gsap_host_tl_get_state(yh, r15, &st) == GSAP_STATUS_OK && st.completed == 1u,
+              "Y15 C-1: root completed before shift");
+        CHECK(gsap_host_tl_shift_children(yh, r15, (int64_t)(50ULL * NS_PER_MS), 1u, 0ULL) == GSAP_STATUS_OK,
+              "Y15 C-1: grow completed root by +50ms");
+        CHECK(gsap_host_tl_get_state(yh, r15, &st) == GSAP_STATUS_OK && st.completed == 0u && st.duration_ns == 150ULL * NS_PER_MS,
+              "Y15 C-1: grown root reactivated (completed==0, dur==150ms)");
+
+        /* C-1 yoyo shrink resync + C-3 max_time overflow check */
+        CHECK(gsap_host_tl_pause(yh, r15) == GSAP_STATUS_OK, "Y15 C-1: pause r15");
+        CHECK(gsap_host_tl_set_repeat(yh, r15, 1, 1u, 0ULL) == GSAP_STATUS_OK, "Y15 C-1: repeat=1 yoyo=1 (300ms)");
+        CHECK(gsap_host_tl_seek_total_progress(yh, r15, 0.9) == GSAP_STATUS_OK, "Y15 C-1: seek to 0.9 (raw=270ms, yoyo iter 1)");
+        CHECK(gsap_host_tl_shift_children(yh, r15, -(int64_t)(50ULL * NS_PER_MS), 1u, 0ULL) == GSAP_STATUS_OK,
+              "Y15 C-1: shrink dur 150->100ms (total 300->200ms)");
+        CHECK(gsap_host_tl_get_state(yh, r15, &st) == GSAP_STATUS_OK && st.time_ns == 0u && st.iteration == 2u,
+              "Y15 C-1: shrunk odd yoyo clamped to end (local_time==0, iter==2)");
+        CHECK(gsap_host_tl_add_label(yh, r15, "far", 15000000000000000000ULL) == GSAP_STATUS_OK, "Y15 C-3: add far label");
+        CHECK(gsap_host_tl_shift_children(yh, r15, 5000000000000000000LL, 1u, 0ULL) == GSAP_STATUS_INVALID_ARG,
+              "Y15 C-3: shift overflowing GSAP_HOST_MAX_TIME_NS rejected");
+        CHECK(gsap_host_tl_destroy(yh, r15) == GSAP_STATUS_OK, "Y15: destroy r15");
+
+        /* C-3: SHORTEN_10X scales delta_ns and ignore_before_ns by 10x */
+        gsap_host_set_reduced_motion(yh, GSAP_REDUCED_MOTION_SHORTEN_10X);
+        gsap_host_tl_t rm15 = 0;
+        ytld.paused = 1u;
+        CHECK(gsap_host_tl_create(yh, &ytld, &rm15) == GSAP_STATUS_OK, "Y15 C-3: create rm15");
+        CHECK(gsap_host_tl_add_label(yh, rm15, "l500", 500ULL * NS_PER_MS) == GSAP_STATUS_OK, "Y15 C-3: add label 500ms -> 50ms");
+        CHECK(gsap_host_tl_shift_children(yh, rm15, (int64_t)(200ULL * NS_PER_MS), 1u, 500ULL * NS_PER_MS) == GSAP_STATUS_OK,
+              "Y15 C-3: shift +200ms after 500ms under SHORTEN_10X");
+        CHECK(gsap_host_tl_get_label(yh, rm15, "l500", &lt) == GSAP_STATUS_OK && lt == 70ULL * NS_PER_MS,
+              "Y15 C-3: SHORTEN_10X shifted label 50ms -> 70ms");
+        CHECK(gsap_host_tl_destroy(yh, rm15) == GSAP_STATUS_OK, "Y15 C-3: destroy rm15");
+
+        CHECK(tryy.alloc_calls == allocs_y0, "Y: 0 steady-state heap allocations");
+        gsap_host_destroy(yh);
+    }
 }
 
 /* ============================================================================

@@ -480,7 +480,7 @@ GSAP_EXPORT uint32_t wasm_scrolltrigger_update_one(uint32_t id, double scroll_po
 }
 GSAP_EXPORT double wasm_scrolltrigger_progress(uint32_t id) {
     const gsap_scrolltrigger_t *st = g_engine ? gsap_scrolltrigger_resolve(&g_engine->scrolls, id) : NULL;
-    return st ? st->smooth_progress : 0.0;
+    return st ? (st->scrub >= 0.0 ? st->smooth_progress : st->progress) : 0.0;
 }
 GSAP_EXPORT uint32_t wasm_scrolltrigger_zone(uint32_t id) {
     const gsap_scrolltrigger_t *st = g_engine ? gsap_scrolltrigger_resolve(&g_engine->scrolls, id) : NULL;

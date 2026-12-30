@@ -372,6 +372,42 @@ gsap_status_t gsap_host_tl_get_label_at(
     size_t name_cap,
     uint64_t *out_time_ns
 );
+gsap_status_t gsap_host_tl_remove_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name);
+gsap_status_t gsap_host_tl_clear_labels(gsap_host_t *host, gsap_host_tl_t tl);
+gsap_status_t gsap_host_tl_shift_children(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    int64_t delta_ns,
+    uint32_t adjust_labels,
+    uint64_t ignore_before_ns
+);
+
+typedef struct {
+    uint32_t struct_size;
+    uint64_t time_ns;
+    uint64_t duration_ns;
+    uint64_t total_duration_ns;
+    double   progress;
+    double   total_progress;
+    double   time_scale;
+    uint32_t iteration;
+    int32_t  repeat;
+    uint32_t label_count;
+    uint8_t  paused;
+    uint8_t  reversed;
+    uint8_t  yoyo;
+    uint8_t  scrubbing;
+    uint8_t  completed;
+    uint8_t  is_nested;
+    uint8_t  delayed;
+    uint8_t  _pad;
+} gsap_host_tl_state_t;
+
+gsap_status_t gsap_host_tl_get_state(
+    const gsap_host_t *host,
+    gsap_host_tl_t tl,
+    gsap_host_tl_state_t *out_state
+);
 
 /* Native Host Multi-Step Keyframe Sequences (Zero Steady-State Allocations; auto-reclaims when out_tl == NULL) */
 #define GSAP_HOST_MAX_KEYFRAMES 32u

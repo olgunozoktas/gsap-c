@@ -21,6 +21,7 @@ const TOGGLE_MAP = Object.assign(Object.create(null), {
 });
 
 const DEFAULT_OVERLAP_GROUP = Symbol("preventOverlaps");
+const WINDOW_PROXY_KEY = Symbol("windowProxy");
 
 function parseToggleActions(str) {
     if (!str) return [1, 0, 0, 0]; // default "play none none none"
@@ -181,8 +182,36 @@ function resolveRichSnapProgress(snapCfg, progress, direction, handle, anim) {
     return clamp01(progress);
 }
 
-function getScrollerMetrics(scroller, horizontal) {
-    if (scroller && scroller !== (typeof window !== "undefined" ? window : null)) {
+function getScrollerMetrics(scroller, horizontal, proxy = null) {
+    const win = typeof window !== "undefined" ? window : null;
+    if (proxy) {
+        const rect = proxy.getBoundingClientRect
+            ? proxy.getBoundingClientRect()
+            : (scroller && typeof scroller.getBoundingClientRect === "function"
+                ? scroller.getBoundingClientRect()
+                : { top: 0, left: 0, width: (scroller && scroller.clientWidth) || (win && win.innerWidth) || 800, height: (scroller && scroller.clientHeight) || (win && win.innerHeight) || 800 });
+        let rawPos = 0;
+        if (horizontal) {
+            if (proxy.scrollLeft) rawPos = +proxy.scrollLeft();
+            else if (scroller && scroller !== win) rawPos = scroller.scrollLeft || 0;
+            else rawPos = win ? (win.scrollX || 0) : 0;
+        } else {
+            if (proxy.scrollTop) rawPos = +proxy.scrollTop();
+            else if (scroller && scroller !== win) rawPos = scroller.scrollTop || 0;
+            else rawPos = win ? (win.scrollY || 0) : 0;
+        }
+        const scrollPos = Number.isFinite(rawPos) ? rawPos : 0;
+        const rWidth = rect && Number.isFinite(rect.width) && rect.width > 0 ? rect.width : 0;
+        const rHeight = rect && Number.isFinite(rect.height) && rect.height > 0 ? rect.height : 0;
+        const vpSize = horizontal
+            ? (rWidth || (scroller && scroller.clientWidth) || (win && win.innerWidth) || 800)
+            : (rHeight || (scroller && scroller.clientHeight) || (win && win.innerHeight) || 800);
+        const originOffset = horizontal
+            ? (rect && Number.isFinite(rect.left) ? rect.left : 0)
+            : (rect && Number.isFinite(rect.top) ? rect.top : 0);
+        return { scrollPos, vpSize, originOffset };
+    }
+    if (scroller && scroller !== win) {
         const rect = typeof scroller.getBoundingClientRect === "function"
             ? scroller.getBoundingClientRect()
             : { top: 0, left: 0, width: scroller.clientWidth || 800, height: scroller.clientHeight || 800 };
@@ -192,7 +221,6 @@ function getScrollerMetrics(scroller, horizontal) {
             originOffset: horizontal ? rect.left : rect.top,
         };
     }
-    const win = typeof window !== "undefined" ? window : null;
     return {
         scrollPos: win ? (horizontal ? (win.scrollX || 0) : (win.scrollY || 0)) : 0,
         vpSize: win ? (horizontal ? (win.innerWidth || 1200) : (win.innerHeight || 800)) : 800,
@@ -232,12 +260,120 @@ export class ScrollTriggerManager {
         this._gsap = gsap;
         this._entries = new Map();
         this._scrollerListeners = new Map();
+        this._proxies = new Map();
+        this._config = {
+            limitCallbacks: false,
+            ignoreMobileResize: false,
+            autoRefreshEvents: "visibilitychange,DOMContentLoaded,load,resize",
+            syncInterval: 40,
+        };
+        this._lastWinW = typeof window !== "undefined" ? (window.innerWidth || 0) : 0;
+        this._lastWinH = typeof window !== "undefined" ? (window.innerHeight || 0) : 0;
         this._listeningScroll = false;
-        this._listeningResize = false;
+        this._hasDomLayoutEntries = false;
+        this._autoRefreshBound = new Map();
+        this._syncTimer = null;
+        this._lastScrollEventMs = -Infinity;
         this._resizeObserver = null;
         this._lastTs = 0;
-        this._onScroll = () => this.update();
-        this._onResize = () => this.refresh();
+        this._onScroll = () => {
+            const interval = this._config.syncInterval;
+            const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+            if (!(interval > 0) || (now - this._lastScrollEventMs) >= interval) {
+                if (this._syncTimer !== null) {
+                    clearTimeout(this._syncTimer);
+                    this._syncTimer = null;
+                }
+                this._lastScrollEventMs = now;
+                this.update();
+            } else if (this._syncTimer === null && typeof setTimeout === "function") {
+                const delay = Math.max(1, Math.ceil(interval - (now - this._lastScrollEventMs)));
+                this._syncTimer = setTimeout(() => {
+                    this._syncTimer = null;
+                    this._lastScrollEventMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+                    this.update();
+                }, delay);
+            }
+        };
+        this._onResize = () => {
+            if (this._config.ignoreMobileResize && typeof window !== "undefined") {
+                const nw = window.innerWidth || 0;
+                const nh = window.innerHeight || 0;
+                if (nw === this._lastWinW && this._lastWinH > 0 && Math.abs(nh - this._lastWinH) <= this._lastWinH * 0.25) {
+                    return;
+                }
+                this._lastWinW = nw;
+                this._lastWinH = nh;
+            } else if (typeof window !== "undefined") {
+                this._lastWinW = window.innerWidth || 0;
+                this._lastWinH = window.innerHeight || 0;
+            }
+            this.refresh();
+        };
+        this._onLoadRefresh = () => this.refresh();
+        this._onVisibilityRefresh = () => {
+            if (typeof document === "undefined" || document.visibilityState === "visible") {
+                this.refresh();
+            }
+        };
+    }
+
+    _detachAutoRefreshListeners() {
+        for (const rec of this._autoRefreshBound.values()) {
+            if (rec.target && typeof rec.target.removeEventListener === "function") {
+                rec.target.removeEventListener(rec.event, rec.fn);
+            }
+        }
+        this._autoRefreshBound.clear();
+    }
+
+    _syncAutoRefreshListeners() {
+        this._detachAutoRefreshListeners();
+        if (!this._hasDomLayoutEntries) return;
+        const raw = String(this._config.autoRefreshEvents || "").trim();
+        if (!raw || raw.toLowerCase() === "none") return;
+        const win = typeof window !== "undefined" ? window : null;
+        const doc = typeof document !== "undefined" ? document : null;
+        const tokens = raw.split(/[\s,]+/).filter(Boolean);
+        for (let i = 0; i < tokens.length; i++) {
+            const tok = tokens[i].toLowerCase();
+            if (tok === "none") continue;
+            if (tok === "resize" && win && typeof win.addEventListener === "function" && !this._autoRefreshBound.has("resize")) {
+                win.addEventListener("resize", this._onResize, { passive: true });
+                this._autoRefreshBound.set("resize", { target: win, event: "resize", fn: this._onResize });
+            } else if (tok === "load" && win && typeof win.addEventListener === "function" && !this._autoRefreshBound.has("load")) {
+                win.addEventListener("load", this._onLoadRefresh, { passive: true });
+                this._autoRefreshBound.set("load", { target: win, event: "load", fn: this._onLoadRefresh });
+            } else if (tok === "domcontentloaded" && doc && typeof doc.addEventListener === "function" && !this._autoRefreshBound.has("domcontentloaded")) {
+                doc.addEventListener("DOMContentLoaded", this._onLoadRefresh, { passive: true });
+                this._autoRefreshBound.set("domcontentloaded", { target: doc, event: "DOMContentLoaded", fn: this._onLoadRefresh });
+            } else if (tok === "visibilitychange" && doc && typeof doc.addEventListener === "function" && !this._autoRefreshBound.has("visibilitychange")) {
+                doc.addEventListener("visibilitychange", this._onVisibilityRefresh, { passive: true });
+                this._autoRefreshBound.set("visibilitychange", { target: doc, event: "visibilitychange", fn: this._onVisibilityRefresh });
+            }
+        }
+    }
+
+    _normalizeScrollerKey(scroller) {
+        const win = typeof window !== "undefined" ? window : null;
+        const doc = typeof document !== "undefined" ? document : null;
+        if (!scroller || scroller === win || scroller === doc ||
+            (doc && (scroller === doc.documentElement || scroller === doc.body))) {
+            return WINDOW_PROXY_KEY;
+        }
+        const el = typeof scroller === "string" ? resolveEl(scroller) : scroller;
+        if (!el) return null;
+        if (el === win || el === doc || (doc && (el === doc.documentElement || el === doc.body))) {
+            return WINDOW_PROXY_KEY;
+        }
+        return el;
+    }
+
+    _getProxy(scrollerEl) {
+        if (!this._proxies || this._proxies.size === 0) return null;
+        const key = this._normalizeScrollerKey(scrollerEl);
+        if (!key) return null;
+        return this._proxies.get(key) || null;
     }
 
     _ensurePinSpacer(entry) {
@@ -360,7 +496,7 @@ export class ScrollTriggerManager {
             return;
         }
 
-        const { scrollPos, vpSize, originOffset } = getScrollerMetrics(entry.scrollerEl, horiz);
+        const { scrollPos, vpSize, originOffset } = getScrollerMetrics(entry.scrollerEl, horiz, this._getProxy(entry.scrollerEl));
 
         let startDet = {
             px: typeof cfg.start === "number" && Number.isFinite(cfg.start) ? cfg.start : 0,
@@ -421,8 +557,13 @@ export class ScrollTriggerManager {
         const host = entry.scrollerEl || document.body;
         if (!host || typeof host.appendChild !== "function") return;
 
-        const isCustomScroller = !!entry.scrollerEl;
+        const proxy = this._getProxy(entry.scrollerEl);
+        const isFixedMarkers = Boolean(proxy && proxy.fixedMarkers);
+        const isCustomScroller = !!entry.scrollerEl && !isFixedMarkers;
         const horiz = entry.horizontal;
+        const fixedHost = (typeof document !== "undefined" && document.body && typeof document.body.appendChild === "function")
+            ? document.body
+            : host;
 
         const makeEl = (text, color, isScrollerMarker, cls) => {
             const el = document.createElement("div");
@@ -448,7 +589,8 @@ export class ScrollTriggerManager {
                 st.right = `${isScrollerMarker ? 8 + indent : 112 + indent}px`;
                 st.borderTop = `2px solid ${color}`;
             }
-            host.appendChild(el);
+            const mountTarget = (isScrollerMarker && isFixedMarkers) ? fixedHost : host;
+            mountTarget.appendChild(el);
             return el;
         };
 
@@ -458,7 +600,7 @@ export class ScrollTriggerManager {
             scrollerStart: makeEl(`scroller-start${labelSuffix}`, startColor, true, "scroller-start"),
             scrollerEnd: makeEl(`scroller-end${labelSuffix}`, endColor, true, "scroller-end"),
         };
-        const { scrollPos } = getScrollerMetrics(entry.scrollerEl, horiz);
+        const { scrollPos } = getScrollerMetrics(entry.scrollerEl, horiz, proxy);
         this._positionMarkers(entry, scrollPos);
     }
 
@@ -466,22 +608,31 @@ export class ScrollTriggerManager {
         if (!entry.markers) return;
         const { start, end, scrollerStart, scrollerEnd } = entry.markers;
         const horiz = entry.horizontal;
-        const isCustom = !!entry.scrollerEl;
+        const proxy = this._getProxy(entry.scrollerEl);
+        const isFixedMarkers = Boolean(proxy && proxy.fixedMarkers);
+        const isCustom = !!entry.scrollerEl && !isFixedMarkers;
         const startDoc = Number.isFinite(entry.startDocPos) ? entry.startDocPos : entry.startPx;
         const endDoc = Number.isFinite(entry.endDocPos) ? entry.endDocPos : entry.endPx;
         const startVp = Number.isFinite(entry.startVpOffset) ? entry.startVpOffset : 0;
         const endVp = Number.isFinite(entry.endVpOffset) ? entry.endVpOffset : 0;
+        let fixedOrigin = 0;
+        if (isFixedMarkers && proxy && proxy.getBoundingClientRect) {
+            const r = proxy.getBoundingClientRect();
+            const o = horiz ? r.left : r.top;
+            if (Number.isFinite(o)) fixedOrigin = o;
+        }
+        const vpBase = isCustom ? scrollPos : fixedOrigin;
 
         if (horiz) {
             start.style.left = `${Math.round(startDoc)}px`;
             end.style.left = `${Math.round(endDoc)}px`;
-            scrollerStart.style.left = `${Math.round((isCustom ? scrollPos : 0) + startVp)}px`;
-            scrollerEnd.style.left = `${Math.round((isCustom ? scrollPos : 0) + endVp)}px`;
+            scrollerStart.style.left = `${Math.round(vpBase + startVp)}px`;
+            scrollerEnd.style.left = `${Math.round(vpBase + endVp)}px`;
         } else {
             start.style.top = `${Math.round(startDoc)}px`;
             end.style.top = `${Math.round(endDoc)}px`;
-            scrollerStart.style.top = `${Math.round((isCustom ? scrollPos : 0) + startVp)}px`;
-            scrollerEnd.style.top = `${Math.round((isCustom ? scrollPos : 0) + endVp)}px`;
+            scrollerStart.style.top = `${Math.round(vpBase + startVp)}px`;
+            scrollerEnd.style.top = `${Math.round(vpBase + endVp)}px`;
         }
     }
 
@@ -535,12 +686,15 @@ export class ScrollTriggerManager {
             entry._snapping = true;
             const proxy = { pos: entry.lastScrollPos };
             const applyScroll = (val) => {
-                if (entry.scrollerEl) {
-                    if (entry.horizontal) entry.scrollerEl.scrollLeft = val;
-                    else entry.scrollerEl.scrollTop = val;
-                } else if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
-                    if (entry.horizontal) window.scrollTo(val, window.scrollY || 0);
-                    else window.scrollTo(window.scrollX || 0, val);
+                const pxy = this._getProxy(entry.scrollerEl);
+                if (entry.horizontal) {
+                    if (pxy && pxy.scrollLeft) { pxy.scrollLeft(val); this.update(); return; }
+                    if (entry.scrollerEl) { entry.scrollerEl.scrollLeft = val; return; }
+                    if (typeof window !== "undefined" && typeof window.scrollTo === "function") window.scrollTo(val, window.scrollY || 0);
+                } else {
+                    if (pxy && pxy.scrollTop) { pxy.scrollTop(val); this.update(); return; }
+                    if (entry.scrollerEl) { entry.scrollerEl.scrollTop = val; return; }
+                    if (typeof window !== "undefined" && typeof window.scrollTo === "function") window.scrollTo(window.scrollX || 0, val);
                 }
             };
             entry._snapTween = this._gsap.to(proxy, {
@@ -619,8 +773,9 @@ export class ScrollTriggerManager {
         const horizontal = !!config.horizontal;
         const containerAnimation = config.containerAnimation || null;
         const containerEl = resolveEl(config.container);
-        const pinType = config.pinType || (scrollerEl ? "transform" : "fixed");
-        const isCustomAxis = !!(containerAnimation || scrollerEl || horizontal);
+        const proxy = this._getProxy(scrollerEl);
+        const pinType = config.pinType || (proxy && proxy.pinType) || (scrollerEl ? "transform" : "fixed");
+        const isCustomAxis = !!(containerAnimation || scrollerEl || horizontal || proxy);
 
         let scrub = -1;
         if (config.scrub === true) scrub = 0;
@@ -716,6 +871,35 @@ export class ScrollTriggerManager {
             get spacer() { return entry.pinSpacer; },
             get markers() { return entry.markers; },
             getVelocity() { return entry.velocity; },
+            scroll(value) {
+                const pxy = self._getProxy(entry.scrollerEl);
+                if (value === undefined) {
+                    if (entry.containerAnimation && typeof entry.containerAnimation.progress === "function") {
+                        return entry.containerAnimation.progress() * entry.containerTravel;
+                    }
+                    return getScrollerMetrics(entry.scrollerEl, entry.horizontal, pxy).scrollPos;
+                }
+                const num = +value;
+                if (!Number.isFinite(num)) return handle.scroll();
+                const clamped = Math.max(0, num);
+                if (entry.containerAnimation && typeof entry.containerAnimation.progress === "function") {
+                    const travel = Math.max(1e-6, entry.containerTravel || 1000);
+                    entry.containerAnimation.progress(clamp01(clamped / travel));
+                    self.updateContainerAnimations(0, [entry]);
+                    return clamped;
+                }
+                if (entry.horizontal) {
+                    if (pxy && pxy.scrollLeft) pxy.scrollLeft(clamped);
+                    else if (entry.scrollerEl && typeof entry.scrollerEl.scrollLeft === "number") entry.scrollerEl.scrollLeft = clamped;
+                    else if (typeof window !== "undefined" && typeof window.scrollTo === "function") window.scrollTo(clamped, window.scrollY || 0);
+                } else {
+                    if (pxy && pxy.scrollTop) pxy.scrollTop(clamped);
+                    else if (entry.scrollerEl && typeof entry.scrollerEl.scrollTop === "number") entry.scrollerEl.scrollTop = clamped;
+                    else if (typeof window !== "undefined" && typeof window.scrollTo === "function") window.scrollTo(window.scrollX || 0, clamped);
+                }
+                self.update();
+                return clamped;
+            },
             resolveSnap(prog) {
                 const p = prog !== undefined ? prog : w.wasm_scrolltrigger_progress(id);
                 const dir = w.wasm_scrolltrigger_direction(id) || 1;
@@ -751,9 +935,9 @@ export class ScrollTriggerManager {
                 this._listeningScroll = true;
                 window.addEventListener("scroll", this._onScroll, { passive: true });
             }
-            if (usesDomLayout && !this._listeningResize) {
-                this._listeningResize = true;
-                window.addEventListener("resize", this._onResize, { passive: true });
+            if (usesDomLayout && !this._hasDomLayoutEntries) {
+                this._hasDomLayoutEntries = true;
+                this._syncAutoRefreshListeners();
             }
         }
         if (entry && entry.scrollerEl && typeof entry.scrollerEl.addEventListener === "function") {
@@ -807,7 +991,7 @@ export class ScrollTriggerManager {
             }
             this._gsap._w.wasm_scrolltrigger_set_bounds(entry.id, entry.startPx, entry.endPx);
             if (entry.markers) {
-                const { scrollPos } = getScrollerMetrics(entry.scrollerEl, entry.horizontal);
+                const { scrollPos } = getScrollerMetrics(entry.scrollerEl, entry.horizontal, this._getProxy(entry.scrollerEl));
                 this._positionMarkers(entry, scrollPos);
             }
             if (entry.config.invalidateOnRefresh && entry.config.animation) {
@@ -882,6 +1066,16 @@ export class ScrollTriggerManager {
         }
 
         const emask = w.wasm_scrolltrigger_event_mask(id);
+        let cbMask = emask;
+        if (this._config.limitCallbacks && cbMask) {
+            // Suppress callbacks when jumping completely over a trigger without stopping inside it,
+            // or during initial out-of-view sync (prevPos === null && zone !== 1).
+            if ((prevPos === null && zone !== 1) ||
+                ((cbMask & 1) && (cbMask & 2)) ||
+                ((cbMask & 4) && (cbMask & 8))) {
+                cbMask = 0;
+            }
+        }
         const cfg = entry.config;
 
         if (cfg.animation) {
@@ -950,7 +1144,7 @@ export class ScrollTriggerManager {
                 }
             }
         }
-        return { entry, emask };
+        return { entry, emask, cbMask };
     }
 
     _enforcePreventOverlaps(results) {
@@ -995,13 +1189,13 @@ export class ScrollTriggerManager {
 
     _fireEntryCallbacks(results) {
         for (let i = 0; i < results.length; i++) {
-            const { entry, emask } = results[i];
+            const { entry, cbMask } = results[i];
             const cfg = entry.config;
             const handle = entry.handle;
-            if (emask & 1 && cfg.onEnter) cfg.onEnter(handle);
-            if (emask & 2 && cfg.onLeave) cfg.onLeave(handle);
-            if (emask & 4 && cfg.onEnterBack) cfg.onEnterBack(handle);
-            if (emask & 8 && cfg.onLeaveBack) cfg.onLeaveBack(handle);
+            if (cbMask & 1 && cfg.onEnter) cfg.onEnter(handle);
+            if (cbMask & 2 && cfg.onLeave) cfg.onLeave(handle);
+            if (cbMask & 4 && cfg.onEnterBack) cfg.onEnterBack(handle);
+            if (cbMask & 8 && cfg.onLeaveBack) cfg.onLeaveBack(handle);
             if (cfg.onUpdate) cfg.onUpdate(handle);
         }
     }
@@ -1025,7 +1219,7 @@ export class ScrollTriggerManager {
         let fired = w.wasm_scroll_update_all(y, stepDt);
         this._gsap._syncDirty(true, true, true);
 
-        // Pass 1: Standard window-vertical triggers + custom scroller/horizontal triggers
+        // Pass 1: Standard window-vertical triggers + custom scroller/horizontal/proxied triggers
         const containerEntries = [];
         const pass1Results = [];
         for (const entry of this._entries.values()) {
@@ -1033,9 +1227,10 @@ export class ScrollTriggerManager {
                 containerEntries.push(entry);
                 continue;
             }
-            if (entry.isCustomAxis) {
-                const { scrollPos } = getScrollerMetrics(entry.scrollerEl, entry.horizontal);
-                const pos = (scrollY !== undefined && !entry.scrollerEl) ? scrollY : scrollPos;
+            const proxy = this._getProxy(entry.scrollerEl);
+            if (entry.isCustomAxis || proxy) {
+                const { scrollPos } = getScrollerMetrics(entry.scrollerEl, entry.horizontal, proxy);
+                const pos = (scrollY !== undefined && !entry.scrollerEl && !proxy) ? scrollY : scrollPos;
                 if (typeof w.wasm_scrolltrigger_update_one === "function") {
                     fired += w.wasm_scrolltrigger_update_one(entry.id, pos, stepDt);
                     this._gsap._syncDirty(true, true, true);
@@ -1500,6 +1695,121 @@ export class ScrollTriggerManager {
         return this;
     }
 
+    /**
+     * GSAP ScrollTrigger.scrollerProxy(scroller, vars)
+     * Hijacks scrollTop/scrollLeft/getBoundingClientRect/pinType/fixedMarkers for virtual/smooth scrollers.
+     */
+    scrollerProxy(scroller, vars) {
+        const key = this._normalizeScrollerKey(scroller);
+        if (!key) return null;
+        if (vars === undefined) {
+            return this._proxies.get(key) || null;
+        }
+        const w = this._gsap._w;
+        if (vars === null || vars === false) {
+            this._proxies.delete(key);
+            for (const entry of this._entries.values()) {
+                if (entry.containerAnimation) continue;
+                if (this._normalizeScrollerKey(entry.scrollerEl) === key) {
+                    const nextCustom = !!(entry.scrollerEl || entry.horizontal);
+                    if (nextCustom !== entry.isCustomAxis) {
+                        entry.isCustomAxis = nextCustom;
+                        if (typeof w.wasm_scrolltrigger_set_custom_axis === "function") {
+                            w.wasm_scrolltrigger_set_custom_axis(entry.id, nextCustom ? 1 : 0);
+                        }
+                    }
+                    entry.pinType = entry.config.pinType || (entry.scrollerEl ? "transform" : "fixed");
+                }
+            }
+            return null;
+        }
+        if (typeof vars !== "object") return null;
+        const proxy = {
+            scrollTop: typeof vars.scrollTop === "function" ? vars.scrollTop : null,
+            scrollLeft: typeof vars.scrollLeft === "function" ? vars.scrollLeft : null,
+            getBoundingClientRect: typeof vars.getBoundingClientRect === "function" ? vars.getBoundingClientRect : null,
+            pinType: (vars.pinType === "fixed" || vars.pinType === "transform") ? vars.pinType : null,
+            fixedMarkers: Boolean(vars.fixedMarkers),
+            scrollHeight: typeof vars.scrollHeight === "function"
+                ? vars.scrollHeight
+                : (vars.scrollHeight !== undefined && Number.isFinite(+vars.scrollHeight) ? +vars.scrollHeight : null),
+            scrollWidth: typeof vars.scrollWidth === "function"
+                ? vars.scrollWidth
+                : (vars.scrollWidth !== undefined && Number.isFinite(+vars.scrollWidth) ? +vars.scrollWidth : null),
+        };
+        this._proxies.set(key, proxy);
+        for (const entry of this._entries.values()) {
+            if (entry.containerAnimation) continue;
+            if (this._normalizeScrollerKey(entry.scrollerEl) === key) {
+                if (!entry.isCustomAxis) {
+                    entry.isCustomAxis = true;
+                    if (typeof w.wasm_scrolltrigger_set_custom_axis === "function") {
+                        w.wasm_scrolltrigger_set_custom_axis(entry.id, 1);
+                    }
+                }
+                entry.pinType = entry.config.pinType || proxy.pinType || (entry.scrollerEl ? "transform" : "fixed");
+            }
+        }
+        return proxy;
+    }
+
+    /**
+     * GSAP ScrollTrigger.config(vars)
+     * Configures limitCallbacks, ignoreMobileResize, autoRefreshEvents, and syncInterval.
+     */
+    config(vars) {
+        if (vars && typeof vars === "object") {
+            let rebindAuto = false;
+            if (vars.limitCallbacks !== undefined) this._config.limitCallbacks = Boolean(vars.limitCallbacks);
+            if (vars.ignoreMobileResize !== undefined) this._config.ignoreMobileResize = Boolean(vars.ignoreMobileResize);
+            if (typeof vars.autoRefreshEvents === "string") {
+                this._config.autoRefreshEvents = vars.autoRefreshEvents;
+                rebindAuto = true;
+            }
+            if (vars.syncInterval !== undefined && Number.isFinite(+vars.syncInterval) && +vars.syncInterval >= 0) {
+                this._config.syncInterval = +vars.syncInterval;
+            }
+            if (rebindAuto && this._hasDomLayoutEntries) {
+                this._syncAutoRefreshListeners();
+            }
+        }
+        return { ...this._config };
+    }
+
+    /**
+     * GSAP ScrollTrigger.maxScroll(element, horizontal?)
+     * Returns the maximum scroll distance (in pixels) for the window, element, or registered scrollerProxy.
+     */
+    maxScroll(element, horizontal = false) {
+        const horiz = Boolean(horizontal);
+        const win = typeof window !== "undefined" ? window : null;
+        const doc = typeof document !== "undefined" ? document : null;
+        const el = (element === undefined || element === null) ? null : resolveEl(element);
+        if (element !== undefined && element !== null && !el) return 0;
+        const proxy = this._getProxy(el);
+        const { vpSize } = getScrollerMetrics(el, horiz, proxy);
+        if (proxy) {
+            const extProp = horiz ? proxy.scrollWidth : proxy.scrollHeight;
+            if (extProp !== null) {
+                const ext = typeof extProp === "function" ? +extProp() : +extProp;
+                if (Number.isFinite(ext)) return Math.max(0, ext - vpSize);
+            }
+        }
+        if (el && el !== win && el !== doc && (!doc || (el !== doc.documentElement && el !== doc.body))) {
+            const total = horiz ? (el.scrollWidth || 0) : (el.scrollHeight || 0);
+            const client = (proxy && proxy.getBoundingClientRect)
+                ? vpSize
+                : (horiz ? (el.clientWidth || vpSize || 0) : (el.clientHeight || vpSize || 0));
+            return Math.max(0, total - client);
+        }
+        const docEl = doc ? doc.documentElement : null;
+        const body = doc ? doc.body : null;
+        const total = horiz
+            ? Math.max((docEl && docEl.scrollWidth) || 0, (body && body.scrollWidth) || 0)
+            : Math.max((docEl && docEl.scrollHeight) || 0, (body && body.scrollHeight) || 0);
+        return Math.max(0, total - vpSize);
+    }
+
     clearScrollMemory() {
         for (const entry of this._entries.values()) {
             entry.lastScrollPos = null;
@@ -1512,6 +1822,10 @@ export class ScrollTriggerManager {
     }
 
     killAll() {
+        if (this._syncTimer !== null) {
+            clearTimeout(this._syncTimer);
+            this._syncTimer = null;
+        }
         if (this._savedStyles) {
             this._savedStyles.clear();
         }
@@ -1534,13 +1848,27 @@ export class ScrollTriggerManager {
         this._scrollerListeners.clear();
         if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
             if (this._listeningScroll) window.removeEventListener("scroll", this._onScroll);
-            if (this._listeningResize) window.removeEventListener("resize", this._onResize);
         }
         this._listeningScroll = false;
-        this._listeningResize = false;
+        this._hasDomLayoutEntries = false;
+        this._detachAutoRefreshListeners();
         if (this._resizeObserver) {
             this._resizeObserver.disconnect();
             this._resizeObserver = null;
         }
+    }
+
+    reset() {
+        this.killAll();
+        if (this._proxies) this._proxies.clear();
+        this._config = {
+            limitCallbacks: false,
+            ignoreMobileResize: false,
+            autoRefreshEvents: "visibilitychange,DOMContentLoaded,load,resize",
+            syncInterval: 40,
+        };
+        this._lastWinW = typeof window !== "undefined" ? (window.innerWidth || 0) : 0;
+        this._lastWinH = typeof window !== "undefined" ? (window.innerHeight || 0) : 0;
+        this._lastScrollEventMs = -Infinity;
     }
 }

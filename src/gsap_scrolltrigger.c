@@ -138,7 +138,7 @@ void gsap_scrolltrigger_set_bounds(
     }
     st->start_px = start_px;
     st->end_px = end_px;
-    refresh_trigger_geometry(st, reg->last_scroll_y);
+    refresh_trigger_geometry(st, st->custom_axis ? st->last_custom_pos : reg->last_scroll_y);
 }
 
 void gsap_scrolltrigger_kill(gsap_scroll_registry_t *reg, uint32_t trigger_id) {
@@ -186,8 +186,11 @@ void gsap_scrolltrigger_set_custom_axis(
 ) {
     gsap_scrolltrigger_t *st = resolve_mut(reg, trigger_id);
     if (!st) return;
-    st->custom_axis = enabled ? 1u : 0u;
-    st->last_custom_pos = 0.0;
+    uint8_t next = enabled ? 1u : 0u;
+    if (next && !st->custom_axis) {
+        st->last_custom_pos = 0.0;
+    }
+    st->custom_axis = next;
 }
 
 static uint32_t update_one_trigger(

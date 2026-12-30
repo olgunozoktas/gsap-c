@@ -2341,6 +2341,133 @@ gsap_status_t gsap_host_tl_get_label_at(
     return truncated ? GSAP_STATUS_CAPACITY_EXCEEDED : GSAP_STATUS_OK;
 }
 
+gsap_status_t gsap_host_tl_remove_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name) {
+    if (!host || tl == GSAP_INVALID_HANDLE || !host_label_name_valid(name)) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+    return gsap_timeline_remove_label(host->engine, tl, name) ? GSAP_STATUS_OK : GSAP_STATUS_INVALID_ARG;
+}
+
+gsap_status_t gsap_host_tl_clear_labels(gsap_host_t *host, gsap_host_tl_t tl) {
+    if (!host || tl == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+    gsap_timeline_clear_labels(host->engine, tl);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_tl_shift_children(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    int64_t delta_ns,
+    uint32_t adjust_labels,
+    uint64_t ignore_before_ns
+) {
+    if (!host || tl == GSAP_INVALID_HANDLE) return GSAP_STATUS_INVALID_ARG;
+    if (delta_ns == INT64_MIN || ignore_before_ns > GSAP_HOST_MAX_TIME_NS) return GSAP_STATUS_INVALID_ARG;
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+
+    int64_t eff_delta_ns = delta_ns;
+    uint64_t eff_ignore_ns = ignore_before_ns;
+    if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY) {
+        eff_delta_ns = 0;
+        eff_ignore_ns = (ignore_before_ns > 0u) ? 1u : 0u;
+    } else if (host->cfg.reduced_motion == GSAP_REDUCED_MOTION_SHORTEN_10X) {
+        eff_delta_ns = delta_ns / 10;
+        eff_ignore_ns = ignore_before_ns / 10u;
+    }
+
+    uint32_t slot = gsap_v_handle_slot(tl);
+    double delta_s = (double)eff_delta_ns * 1e-9;
+    double ignore_s = (double)eff_ignore_ns * 1e-9;
+    const double max_sec = (double)GSAP_HOST_MAX_TIME_NS * 1e-9;
+
+    /* Pre-validate that positive shift will not push any child/label past GSAP_HOST_MAX_TIME_NS */
+    if (delta_s > 0.0) {
+        const gsap_engine_t *e = host->engine;
+        const gsap_timeline_t *etl = &e->timelines[slot];
+        uint16_t my_gen = etl->gen;
+        uint32_t cur = etl->first_tween;
+        uint32_t guard = 0u;
+        while (cur != GSAP_NO_SLOT && cur < e->max_tweens && guard < e->max_tweens) {
+            const gsap_tween_t *tw = &e->tweens[cur];
+            if (tw->state != GSAP_STATE_FREE && tw->start_time >= ignore_s) {
+                double ns = tw->start_time + delta_s;
+                double end_s = ns + tw->duration;
+                if (!gsap_is_finite(ns) || !gsap_is_finite(end_s) || ns > max_sec || end_s > max_sec) {
+                    return GSAP_STATUS_INVALID_ARG;
+                }
+            }
+            cur = tw->tl_next;
+            guard++;
+        }
+        for (uint32_t c = 1u; c < e->timeline_count; c++) {
+            if (c != slot && e->timelines[c].state != GSAP_STATE_FREE &&
+                e->timelines[c].parent_slot == slot && e->timelines[c].parent_gen == my_gen) {
+                if (e->timelines[c].start_time >= ignore_s) {
+                    double ns = e->timelines[c].start_time + delta_s;
+                    double cdur = e->timelines[c].duration;
+                    if (!gsap_is_finite(ns) || ns > max_sec || !gsap_is_finite(ns + cdur) || (ns + cdur) > max_sec) {
+                        return GSAP_STATUS_INVALID_ARG;
+                    }
+                }
+            }
+        }
+        if (adjust_labels) {
+            for (uint32_t i = 0u; i < etl->label_count; i++) {
+                if (etl->labels[i].time >= ignore_s) {
+                    double ns = etl->labels[i].time + delta_s;
+                    if (!gsap_is_finite(ns) || ns > max_sec) {
+                        return GSAP_STATUS_INVALID_ARG;
+                    }
+                }
+            }
+        }
+    }
+
+    cancel_tl_scrub(host, slot);
+    if (!gsap_timeline_shift_children(host->engine, tl, delta_s, adjust_labels ? 1u : 0u, ignore_s)) {
+        return GSAP_STATUS_INVALID_ARG;
+    }
+    harvest_engine_dirty(host);
+    harvest_engine_events(host);
+    maybe_notify_wake(host);
+    return GSAP_STATUS_OK;
+}
+
+gsap_status_t gsap_host_tl_get_state(
+    const gsap_host_t *host,
+    gsap_host_tl_t tl,
+    gsap_host_tl_state_t *out_state
+) {
+    if (!host || tl == GSAP_INVALID_HANDLE || !out_state) return GSAP_STATUS_INVALID_ARG;
+    if (out_state->struct_size != 0u && out_state->struct_size != (uint32_t)sizeof(gsap_host_tl_state_t)) {
+        return GSAP_STATUS_ABI_MISMATCH;
+    }
+    if (!host_tl_is_live(host, tl)) return GSAP_STATUS_STALE_HANDLE;
+    uint32_t slot = gsap_v_handle_slot(tl);
+    const gsap_timeline_t *etl = &host->engine->timelines[slot];
+
+    memset(out_state, 0, sizeof(*out_state));
+    out_state->struct_size = (uint32_t)sizeof(gsap_host_tl_state_t);
+    out_state->time_ns = host_sec_to_ns(etl->local_time);
+    out_state->duration_ns = host_sec_to_ns(etl->duration);
+    (void)gsap_host_tl_get_total_duration(host, tl, &out_state->total_duration_ns);
+    out_state->progress = gsap_timeline_get_progress(host->engine, tl);
+    (void)gsap_host_tl_get_total_progress(host, tl, &out_state->total_progress);
+    out_state->time_scale = etl->time_scale;
+    out_state->iteration = gsap_host_tl_get_iteration(host, tl);
+    out_state->repeat = etl->repeat;
+    out_state->label_count = etl->label_count;
+    out_state->paused = (etl->state == GSAP_STATE_PAUSED) ? 1u : 0u;
+    out_state->reversed = (etl->flags & GSAP_TW_FLAG_REVERSED) ? 1u : 0u;
+    out_state->yoyo = (etl->flags & GSAP_TW_FLAG_YOYO) ? 1u : 0u;
+    out_state->scrubbing = host->tl_meta[slot].scrub_active ? 1u : 0u;
+    out_state->completed = (etl->state == GSAP_STATE_COMPLETED ||
+                            (etl->parent_slot != 0u && (etl->flags & GSAP_TW_FLAG_COMPLETED_EV))) ? 1u : 0u;
+    out_state->is_nested = (etl->parent_slot != 0u) ? 1u : 0u;
+    out_state->delayed = host->tl_meta[slot].delayed ? 1u : 0u;
+    return GSAP_STATUS_OK;
+}
+
 gsap_keyframe_seq_desc_t gsap_keyframe_seq_default_desc(void) {
     gsap_keyframe_seq_desc_t d;
     memset(&d, 0, sizeof(d));

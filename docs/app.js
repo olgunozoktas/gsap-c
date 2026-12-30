@@ -2658,6 +2658,112 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 40: SCROLLERPROXY, CONFIG(LIMITCALLBACKS) & MAXSCROLL (v3.10)
+  // --------------------------------------------------------------------------
+  {
+    const orb40 = document.getElementById("d40-orb");
+    const stat40 = document.getElementById("d40-stat");
+    const readout40 = document.getElementById("d40-readout");
+    const scrub40 = document.getElementById("d40-scrub");
+    const b0 = document.getElementById("d40-jump-0");
+    const bMid = document.getElementById("d40-jump-mid");
+    const bOver = document.getElementById("d40-jump-over");
+    const bToggle = document.getElementById("d40-toggle-limit");
+
+    if (orb40 && stat40 && readout40 && scrub40) {
+      createFullGsap(wasmMod, { maxTargets: 16, maxTweens: 16, maxTimelines: 4 }).then((d40Gsap) => {
+        const virtWrap40 = {
+          clientWidth: 800,
+          clientHeight: 400,
+          addEventListener() {},
+          removeEventListener() {},
+        };
+        let virtY40 = 0;
+        let cbHits40 = 0;
+        let limitOn40 = false;
+
+        d40Gsap.scrollTrigger.scrollerProxy(virtWrap40, {
+          scrollTop(val) {
+            if (arguments.length) virtY40 = val;
+            return virtY40;
+          },
+          getBoundingClientRect: () => ({ top: 0, left: 0, width: 800, height: 400 }),
+          scrollHeight: () => 1600,
+          pinType: "transform",
+        });
+
+        const maxY40 = d40Gsap.scrollTrigger.maxScroll(virtWrap40);
+        const orbState40 = { p: 0 };
+        const render40 = (note) => {
+          const pct = Math.round(orbState40.p * 100);
+          const trackW = orb40.parentElement ? Math.max(120, orb40.parentElement.clientWidth - 64) : 260;
+          orb40.style.transform = `translate3d(${(orbState40.p * trackW).toFixed(1)}px, 0, 0) rotate(${Math.round(orbState40.p * 360)}deg)`;
+          scrub40.value = String(Math.round(virtY40));
+          readout40.textContent =
+            `scroll=${Math.round(virtY40)}/${maxY40}px · progress=${pct}% · limitCallbacks=${limitOn40} · cbHits=${cbHits40}`;
+          if (note) stat40.textContent = note;
+        };
+
+        const tw40 = d40Gsap.to(orbState40, { p: 1, duration: 1.0, ease: "none", onUpdate: () => render40() });
+        const st40 = d40Gsap.scrollTrigger.create({
+          scroller: virtWrap40,
+          start: 200,
+          end: 700,
+          scrub: true,
+          animation: tw40,
+          onEnter: () => { cbHits40++; },
+          onLeave: () => { cbHits40++; },
+          onEnterBack: () => { cbHits40++; },
+          onLeaveBack: () => { cbHits40++; },
+        });
+        st40.scroll(0);
+        render40("Proxy ready (maxScroll = 1200px, active window 200..700px)");
+
+        if (b0) {
+          b0.addEventListener("click", () => {
+            st40.scroll(0);
+            render40("st.scroll(0) synced virtual scrollerProxy to 0px");
+          });
+        }
+        if (bMid) {
+          bMid.addEventListener("click", () => {
+            st40.scroll(450);
+            render40("st.scroll(450) scrubbed proxied trigger to 50%");
+          });
+        }
+        if (bOver) {
+          bOver.addEventListener("click", () => {
+            const before = cbHits40;
+            st40.scroll(0);
+            cbHits40 = before;
+            st40.scroll(1100);
+            const delta = cbHits40 - before;
+            render40(
+              limitOn40
+                ? `Jumped 0 -> 1100px with limitCallbacks=true (delta cbHits=${delta}, skipped!)`
+                : `Jumped 0 -> 1100px with limitCallbacks=false (delta cbHits=${delta})`
+            );
+          });
+        }
+        if (bToggle) {
+          bToggle.addEventListener("click", () => {
+            limitOn40 = !limitOn40;
+            d40Gsap.scrollTrigger.config({ limitCallbacks: limitOn40 });
+            bToggle.textContent = `limitCallbacks: ${limitOn40 ? "ON" : "OFF"}`;
+            render40(`ScrollTrigger.config({ limitCallbacks: ${limitOn40} }) applied`);
+          });
+        }
+        scrub40.addEventListener("input", () => {
+          st40.scroll(Number(scrub40.value));
+          render40();
+        });
+      }).catch(() => {
+        stat40.textContent = "Demo 40 initialization failed";
+      });
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();
