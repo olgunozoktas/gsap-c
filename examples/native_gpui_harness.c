@@ -1698,6 +1698,191 @@ static void test_adversarial_contracts(void) {
         CHECK(st5_after.active_anims == st5_before.active_anims, "C-5: zero leaked anims on track exhaustion");
         gsap_host_destroy(h5);
     }
+
+    /* U. v3.6 Native Host Smooth Eased Timeline Scrubbing (tween_to, tween_to_label, tween_from_to, cancel_scrub) */
+    {
+        alloc_tracker_t str = {0};
+        gsap_host_config_t scfg = gsap_host_default_config();
+        scfg.max_bindings = 8;
+        scfg.max_anims = 32;
+        scfg.max_timelines = 4;
+        scfg.alloc_fn = tracked_alloc; scfg.free_fn = tracked_free; scfg.alloc_ctx = &str;
+        gsap_host_t *sh = NULL;
+        CHECK(gsap_host_create(&scfg, &sh) == GSAP_STATUS_OK, "host-scrub: create");
+        str.alloc_calls = 0;
+
+        gsap_view_ref_t sv = { 950, 1, 0 };
+        gsap_binding_t sb = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(sh, sv, NULL, &sb) == GSAP_STATUS_OK, "host-scrub: bind");
+        gsap_host_set_prop(sh, sb, GSAP_PROP_X, 0.0);
+
+        gsap_host_tl_desc_t tld = gsap_host_tl_default_desc();
+        tld.paused = 1;
+        gsap_host_tl_t stl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(sh, &tld, &stl) == GSAP_STATUS_OK, "host-scrub: tl_create");
+
+        gsap_anim_desc_t ad = {0};
+        ad.struct_size = sizeof(ad);
+        ad.prop_count = 1;
+        ad.prop_ids[0] = GSAP_PROP_X;
+        ad.to_vals[0] = 200.0;
+        ad.duration_ns = 1000ULL * NS_PER_MS;
+        ad.ease_id = GSAP_EASE_NONE;
+        CHECK(gsap_host_tl_add(sh, stl, sb, &ad, 0, NULL) == GSAP_STATUS_OK, "host-scrub: tl_add");
+        CHECK(gsap_host_tl_add_label(sh, stl, "mid", 500ULL * NS_PER_MS) == GSAP_STATUS_OK, "host-scrub: add_label mid");
+        CHECK(gsap_host_tl_add_label(sh, stl, "end", 1000ULL * NS_PER_MS) == GSAP_STATUS_OK, "host-scrub: add_label end");
+
+        /* 1. Forward smooth eased scrub to label "mid" (500ms) over 200ms with power2.out */
+        gsap_host_tl_scrub_desc_t sd = gsap_host_tl_scrub_default_desc();
+        sd.duration_ns = 200ULL * NS_PER_MS;
+        sd.ease_id = GSAP_EASE_POWER2_OUT;
+        sd.cb_flags = GSAP_CB_START | GSAP_CB_COMPLETE;
+        sd.user_tag = 777;
+        CHECK(gsap_host_tl_tween_to_label(sh, stl, "mid", &sd) == GSAP_STATUS_OK, "host-scrub: tween_to_label mid");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IMMEDIATE, "host-scrub: wake IMMEDIATE while scrubbing");
+
+        uint64_t t = 0;
+        double sx = 0.0;
+        for (int f = 0; f < 2; f++) { t += 50ULL * NS_PER_MS; gsap_host_advance(sh, t); } /* 100ms => p=0.5, power2.out(0.5)=0.875 => tl=437.5ms => x=87.5 */
+        gsap_host_get_prop(sh, sb, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 87.5, 0.5, "host-scrub: power2.out midpoint x=87.5");
+
+        for (int f = 0; f < 2; f++) { t += 50ULL * NS_PER_MS; gsap_host_advance(sh, t); } /* 200ms => completes at mid (500ms) => x=100 */
+        gsap_host_get_prop(sh, sb, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 100.0, 0.2, "host-scrub: arrived cleanly at mid x=100");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "host-scrub: wake IDLE after scrub complete");
+
+        tl_ev_collector_t sev = {0};
+        gsap_host_drain_events(sh, on_tl_ev_collect, &sev);
+        CHECK(sev.tl_start == 1 && sev.tl_complete == 1, "host-scrub: START and COMPLETE events delivered");
+
+        /* 2. Backward scrub via tween_from_to(end -> 200ms) with linear ease */
+        sd.ease_id = GSAP_EASE_NONE;
+        sd.duration_ns = 400ULL * NS_PER_MS;
+        sd.cb_flags = 0;
+        CHECK(gsap_host_tl_tween_from_to(sh, stl, 1000ULL * NS_PER_MS, 200ULL * NS_PER_MS, &sd) == GSAP_STATUS_OK,
+              "host-scrub: tween_from_to backward");
+        gsap_host_get_prop(sh, sb, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 200.0, 0.2, "host-scrub: tween_from_to immediately positioned at from=1000ms (x=200)");
+        for (int f = 0; f < 4; f++) { t += 50ULL * NS_PER_MS; gsap_host_advance(sh, t); } /* 200ms => halfway 1000->200 = 600ms => x=120 */
+        gsap_host_get_prop(sh, sb, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 120.0, 0.5, "host-scrub: backward scrub midpoint x=120");
+
+        /* 3. Cancel scrub mid-flight holds position & returns wake to IDLE */
+        CHECK(gsap_host_tl_cancel_scrub(sh, stl) == GSAP_STATUS_OK, "host-scrub: cancel_scrub");
+        CHECK(gsap_host_next_wake(sh).kind == GSAP_WAKE_IDLE, "host-scrub: wake IDLE after cancel_scrub");
+        for (int f = 0; f < 4; f++) { t += 50ULL * NS_PER_MS; gsap_host_advance(sh, t); }
+        gsap_host_get_prop(sh, sb, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 120.0, 0.5, "host-scrub: cancelled scrub holds x=120");
+
+        /* 4. Validation: ABI mismatch, NaN ease param, unknown label, stale handle */
+        gsap_host_tl_scrub_desc_t bad_sd = gsap_host_tl_scrub_default_desc();
+        bad_sd.struct_size = 4;
+        CHECK(gsap_host_tl_tween_to(sh, stl, 0, &bad_sd) == GSAP_STATUS_ABI_MISMATCH, "host-scrub: ABI mismatch rejected");
+        bad_sd = gsap_host_tl_scrub_default_desc();
+        bad_sd.ease_p1 = NAN;
+        CHECK(gsap_host_tl_tween_to(sh, stl, 0, &bad_sd) == GSAP_STATUS_INVALID_ARG, "host-scrub: NaN p1 rejected");
+        CHECK(gsap_host_tl_tween_to_label(sh, stl, "missing", NULL) == GSAP_STATUS_INVALID_ARG, "host-scrub: missing label rejected");
+
+        CHECK(gsap_host_tl_destroy(sh, stl) == GSAP_STATUS_OK, "host-scrub: destroy");
+        CHECK(gsap_host_tl_tween_to(sh, stl, 0, NULL) == GSAP_STATUS_STALE_HANDLE, "host-scrub: stale handle rejected");
+        CHECK(str.alloc_calls == 0, "host-scrub: ZERO steady-state heap allocations");
+        gsap_host_destroy(sh);
+
+        /* 5. Reduced motion COMPLETE_IMMEDIATELY jumps directly to target_time_ns */
+        gsap_host_config_t srm = gsap_host_default_config();
+        srm.reduced_motion = GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY;
+        gsap_host_t *srmh = NULL;
+        CHECK(gsap_host_create(&srm, &srmh) == GSAP_STATUS_OK, "host-scrub-rm: create");
+        gsap_binding_t srmb = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(srmh, sv, NULL, &srmb) == GSAP_STATUS_OK, "host-scrub-rm: bind");
+        gsap_host_tl_t srmtl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(srmh, &tld, &srmtl) == GSAP_STATUS_OK, "host-scrub-rm: tl_create");
+        CHECK(gsap_host_tl_add(srmh, srmtl, srmb, &ad, 0, NULL) == GSAP_STATUS_OK, "host-scrub-rm: tl_add");
+        CHECK(gsap_host_tl_tween_to(srmh, srmtl, 500ULL * NS_PER_MS, &sd) == GSAP_STATUS_OK, "host-scrub-rm: instant tween_to");
+        gsap_host_get_prop(srmh, srmb, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 200.0, 0.2, "host-scrub-rm: COMPLETE_IMMEDIATELY reached x=200 (1ns timeline)");
+        CHECK(gsap_host_next_wake(srmh).kind == GSAP_WAKE_IDLE, "host-scrub-rm: wake IDLE");
+
+        /* C-5: COMPLETE_IMMEDIATELY tween_from_to does NOT spuriously render from_time_ns */
+        gsap_change_span_t sp_before = {0};
+        gsap_host_read_changes(srmh, &sp_before);
+        uint64_t gen_before = sp_before.change_gen;
+        gsap_host_acknowledge(srmh, gen_before);
+        CHECK(gsap_host_tl_tween_from_to(srmh, srmtl, 1000ULL * NS_PER_MS, 0ULL, &sd) == GSAP_STATUS_OK,
+              "C-5: COMPLETE_IMMEDIATELY tween_from_to");
+        gsap_change_span_t sp_after = {0};
+        gsap_host_read_changes(srmh, &sp_after);
+        CHECK(sp_after.change_gen <= gen_before + 1ULL, "C-5: single change_gen bump (no spurious from render)");
+        uint64_t c5_t = 999ULL;
+        CHECK(gsap_host_tl_get_time(srmh, srmtl, &c5_t) == GSAP_STATUS_OK && c5_t == 0ULL,
+              "C-5: jumped cleanly to to=0 (tl_time==0)");
+        gsap_host_destroy(srmh);
+
+        /* C-1, C-2, C-4: child event harvesting during scrub, invalid ease_id/spring guard, SLOW_YOYO endpoint */
+        gsap_host_config_t acfg = gsap_host_default_config();
+        gsap_host_t *ah = NULL;
+        CHECK(gsap_host_create(&acfg, &ah) == GSAP_STATUS_OK, "A11: create");
+        gsap_binding_t ab = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(ah, sv, NULL, &ab) == GSAP_STATUS_OK, "A11: bind");
+        gsap_host_tl_t atl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(ah, &tld, &atl) == GSAP_STATUS_OK, "A11: tl_create");
+        gsap_anim_desc_t aad = ad;
+        aad.cb_flags = GSAP_CB_START | GSAP_CB_COMPLETE;
+        CHECK(gsap_host_tl_add(ah, atl, ab, &aad, 0, NULL) == GSAP_STATUS_OK, "A11: tl_add with child cb_flags");
+
+        /* C-2: reject unknown ease_id, unregistered custom ease, and negative spring params */
+        gsap_host_tl_scrub_desc_t c2d = gsap_host_tl_scrub_default_desc();
+        c2d.ease_id = 42u;
+        CHECK(gsap_host_tl_tween_to(ah, atl, 500ULL * NS_PER_MS, &c2d) == GSAP_STATUS_INVALID_ARG, "C-2: invalid ease_id 42 rejected");
+        c2d.ease_id = GSAP_EASE_CUSTOM_BASE + 5u;
+        CHECK(gsap_host_tl_tween_to(ah, atl, 500ULL * NS_PER_MS, &c2d) == GSAP_STATUS_INVALID_ARG, "C-2: unregistered custom ease rejected");
+        c2d.ease_id = GSAP_EASE_SPRING; c2d.ease_p1 = -10.0; c2d.ease_p2 = 20.0;
+        CHECK(gsap_host_tl_tween_to(ah, atl, 500ULL * NS_PER_MS, &c2d) == GSAP_STATUS_INVALID_ARG, "C-2: negative spring stiffness rejected");
+
+        /* C-1: child START & COMPLETE events harvested during smooth scrub */
+        gsap_host_tl_scrub_desc_t c1d = gsap_host_tl_scrub_default_desc();
+        c1d.duration_ns = 100ULL * NS_PER_MS;
+        c1d.ease_id = GSAP_EASE_NONE;
+        CHECK(gsap_host_tl_tween_to(ah, atl, 1000ULL * NS_PER_MS, &c1d) == GSAP_STATUS_OK, "C-1: start scrub");
+        uint64_t at = 0;
+        for (int f = 0; f < 2; f++) { at += 50ULL * NS_PER_MS; gsap_host_advance(ah, at); }
+        tl_ev_collector_t aev = {0};
+        gsap_host_drain_events(ah, on_tl_ev_collect, &aev);
+        CHECK(aev.child_complete >= 1, "C-1: child COMPLETE event harvested during smooth scrub");
+
+        /* C-4: SLOW_YOYO scrub returns smoothly to start (x=0) on completion instead of teleporting to end */
+        CHECK(gsap_host_tl_seek(ah, atl, 0ULL) == GSAP_STATUS_OK, "C-4: seek 0");
+        gsap_host_tl_scrub_desc_t c4d = gsap_host_tl_scrub_default_desc();
+        c4d.duration_ns = 100ULL * NS_PER_MS;
+        c4d.ease_id = GSAP_EASE_SLOW_YOYO;
+        c4d.ease_p1 = 0.7; c4d.ease_p2 = 0.7;
+        CHECK(gsap_host_tl_tween_to(ah, atl, 1000ULL * NS_PER_MS, &c4d) == GSAP_STATUS_OK, "C-4: start SLOW_YOYO scrub");
+        at += 50ULL * NS_PER_MS; gsap_host_advance(ah, at); /* midpoint p=0.5 => SLOW_YOYO=1.0 => x=200 */
+        gsap_host_get_prop(ah, ab, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 200.0, 0.5, "C-4: SLOW_YOYO midpoint reached x=200");
+        at += 50ULL * NS_PER_MS; gsap_host_advance(ah, at); /* completion p=1.0 => SLOW_YOYO=0.0 => x=0 */
+        gsap_host_get_prop(ah, ab, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 0.0, 0.5, "C-4: SLOW_YOYO completion returned cleanly to x=0 (no teleport)");
+        gsap_host_destroy(ah);
+
+        /* C-3: SHORTEN_10X auto-duration scrub does NOT double-shorten (1000ms -> 100ms tl; mid=50ms -> 25ms is 50%) */
+        gsap_host_config_t c3cfg = gsap_host_default_config();
+        c3cfg.reduced_motion = GSAP_REDUCED_MOTION_SHORTEN_10X;
+        gsap_host_t *c3h = NULL;
+        CHECK(gsap_host_create(&c3cfg, &c3h) == GSAP_STATUS_OK, "C-3: create SHORTEN_10X");
+        gsap_binding_t c3b = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_bind(c3h, sv, NULL, &c3b) == GSAP_STATUS_OK, "C-3: bind");
+        gsap_host_tl_t c3tl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(c3h, &tld, &c3tl) == GSAP_STATUS_OK, "C-3: tl_create");
+        CHECK(gsap_host_tl_add(c3h, c3tl, c3b, &ad, 0, NULL) == GSAP_STATUS_OK, "C-3: tl_add (100ms)");
+        CHECK(gsap_host_tl_add_label(c3h, c3tl, "mid", 500ULL * NS_PER_MS) == GSAP_STATUS_OK, "C-3: add_label mid (50ms)");
+        CHECK(gsap_host_tl_tween_to_label(c3h, c3tl, "mid", NULL) == GSAP_STATUS_OK, "C-3: auto-duration scrub to mid");
+        gsap_host_advance(c3h, 25ULL * NS_PER_MS); /* 25ms of 50ms = halfway => tl=25ms => x=50 (NOT already 100!) */
+        gsap_host_get_prop(c3h, c3b, GSAP_PROP_X, &sx);
+        CHECK_NEAR(sx, 50.0, 1.0, "C-3: SHORTEN_10X auto-duration scrub is 50ms (50% at 25ms => x=50, not double-shortened)");
+        gsap_host_destroy(c3h);
+    }
 }
 
 /* ============================================================================

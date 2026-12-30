@@ -299,6 +299,41 @@ gsap_status_t gsap_host_tl_get_label(const gsap_host_t *host, gsap_host_tl_t tl,
 gsap_status_t gsap_host_tl_seek_label(gsap_host_t *host, gsap_host_tl_t tl, const char *name);
 gsap_status_t gsap_host_tl_destroy(gsap_host_t *host, gsap_host_tl_t tl);
 
+/* Native Host Smooth Eased Timeline Scrubbing (Zero Steady-State Allocations; forward & backward) */
+typedef struct {
+    uint32_t struct_size;
+    uint32_t ease_id;        /* GSAP_EASE_* (incl. GSAP_EASE_SPRING) */
+    uint64_t duration_ns;    /* 0 => auto-compute |target - current| / timeScale (or spring settle time) */
+    double   ease_p1;
+    double   ease_p2;
+    uint32_t cb_flags;       /* GSAP_CB_START | GSAP_CB_UPDATE | GSAP_CB_COMPLETE */
+    uint32_t _pad;
+    uint64_t user_tag;
+} gsap_host_tl_scrub_desc_t;
+
+gsap_host_tl_scrub_desc_t gsap_host_tl_scrub_default_desc(void);
+
+gsap_status_t gsap_host_tl_tween_to(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    uint64_t target_time_ns,
+    const gsap_host_tl_scrub_desc_t *desc /* nullable => linear auto-duration */
+);
+gsap_status_t gsap_host_tl_tween_to_label(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    const char *name,
+    const gsap_host_tl_scrub_desc_t *desc /* nullable */
+);
+gsap_status_t gsap_host_tl_tween_from_to(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    uint64_t from_time_ns,
+    uint64_t to_time_ns,
+    const gsap_host_tl_scrub_desc_t *desc /* nullable */
+);
+gsap_status_t gsap_host_tl_cancel_scrub(gsap_host_t *host, gsap_host_tl_t tl);
+
 /* Native Host Multi-Step Keyframe Sequences (Zero Steady-State Allocations; auto-reclaims when out_tl == NULL) */
 #define GSAP_HOST_MAX_KEYFRAMES 32u
 

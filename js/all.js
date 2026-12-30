@@ -23,6 +23,9 @@ import {
     CustomBounce,
     CustomWiggle,
     ExpoScaleEase,
+    SlowMo,
+    SteppedEase,
+    RoughEase,
     PixiPlugin,
     EaselPlugin,
     CSSRulePlugin,
@@ -94,6 +97,9 @@ function attachFullPlugins(gsap) {
     gsap.customBounce = new CustomBounce(gsap);
     gsap.customWiggle = new CustomWiggle(gsap);
     gsap.expoScale = new ExpoScaleEase(gsap);
+    gsap.slowMo = new SlowMo(gsap);
+    gsap.steppedEase = new SteppedEase(gsap);
+    gsap.roughEase = new RoughEase(gsap);
     gsap.pixi = new PixiPlugin(gsap);
     gsap.easel = new EaselPlugin(gsap);
 
@@ -856,6 +862,9 @@ export {
     CustomBounce,
     CustomWiggle,
     ExpoScaleEase,
+    SlowMo,
+    SteppedEase,
+    RoughEase,
     PixiPlugin,
     EaselPlugin,
     CSSRulePlugin,

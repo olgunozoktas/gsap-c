@@ -2313,6 +2313,7 @@ export class GsapWasm {
         const canBulkRoute = (
             !_forceNoBulk && tlHandle === 0 && modeFlags === 0 && duration > 0 && list.length >= 1 &&
             !vars.paused && !vars.reversed && !vars.immediateRender &&
+            typeof vars.stagger !== "function" &&
             !cbFlags && !vars.snap && !vars.physics2D && !vars.motionPath && !vars.morphSVG &&
             !vars.drawSVG && !vars.text && !vars.scrambleText && !vars.inertia && !vars.scrollTo && !vars.code &&
             !vars.scrollTrigger && repeatDelay === 0
@@ -2484,9 +2485,22 @@ export class GsapWasm {
             }
         }
 
-        // Compute full WASM stagger delays for multi-target tweens
+        // Compute full WASM or function stagger delays (incl. gsap.utils.distribute()!)
         let staggerDelays = null;
-        if (list.length > 1 && vars.stagger) {
+        if (typeof vars.stagger === "function" && list.length > 0) {
+            staggerDelays = new Float64Array(list.length);
+            let minOff = 0;
+            for (let i = 0; i < list.length; i++) {
+                const rawOff = +vars.stagger(i, list[i], list);
+                const off = Number.isFinite(rawOff) ? rawOff : 0;
+                staggerDelays[i] = off;
+                if (off < minOff) minOff = off;
+            }
+            if (minOff < 0) {
+                const shift = -minOff;
+                for (let i = 0; i < list.length; i++) staggerDelays[i] += shift;
+            }
+        } else if (list.length > 1 && vars.stagger) {
             const st = parseStaggerConfig(vars.stagger, this._customEases, this);
             if (st.stEach !== 0 || st.stAmount !== 0) {
                 const ptr = this._w.wasm_stagger_compute(

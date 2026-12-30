@@ -54,7 +54,7 @@ export interface TweenVars {
     reversed?: boolean;
     immediateRender?: boolean;
     overwrite?: OverwriteMode;
-    stagger?: number | StaggerConfig;
+    stagger?: number | StaggerConfig | ((index: number, target?: unknown, list?: unknown[]) => number);
     snap?: number;
     keyframes?: TweenVars[] | Record<string, unknown>;
     physics2D?: {
@@ -507,8 +507,53 @@ export interface GsapEngine {
         checkPrefix(prop: string): string;
         toArray<T = unknown>(targets: unknown, scope?: unknown): T[];
         selector(scope?: unknown): (query: string) => Element[];
-        distribute(cfg?: Record<string, unknown>): (index: number, target?: unknown, list?: unknown[]) => number;
+        distribute(cfg?: {
+            base?: number;
+            amount?: number;
+            each?: number;
+            from?: "start" | "center" | "end" | "edges" | "random" | number | [number, number];
+            grid?: "auto" | [number, number];
+            axis?: "x" | "y";
+            ease?: EaseSpec;
+        }): (index: number, target?: unknown, list?: unknown[]) => number;
     };
+    expoScale: ExpoScaleEase;
+    slowMo: SlowMo;
+    steppedEase: SteppedEase;
+    roughEase: RoughEase;
+}
+
+export interface RoughEaseConfig {
+    template?: EaseSpec;
+    strength?: number;
+    points?: number;
+    taper?: "none" | "in" | "out" | "both";
+    randomize?: boolean;
+    clamp?: boolean;
+}
+
+export declare class ExpoScaleEase {
+    constructor(gsap: GsapEngine);
+    config(startScale?: number, endScale?: number, ease?: EaseSpec | null): (progress: number) => number;
+    static config(startScale?: number, endScale?: number, ease?: EaseSpec | null): (progress: number) => number;
+}
+
+export declare class SlowMo {
+    constructor(gsap: GsapEngine);
+    config(linearRatio?: number, power?: number, yoyoMode?: boolean): (progress: number) => number;
+    static config(linearRatio?: number, power?: number, yoyoMode?: boolean): (progress: number) => number;
+}
+
+export declare class SteppedEase {
+    constructor(gsap: GsapEngine);
+    config(steps?: number, immediateStart?: boolean): (progress: number) => number;
+    static config(steps?: number, immediateStart?: boolean): (progress: number) => number;
+}
+
+export declare class RoughEase {
+    constructor(gsap: GsapEngine);
+    config(vars?: RoughEaseConfig): (progress: number) => number;
+    static config(vars?: RoughEaseConfig): (progress: number) => number;
 }
 
 export type GsapFullInstance = GsapEngine;

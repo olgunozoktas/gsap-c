@@ -11,6 +11,10 @@ export function isSafeKey(k) {
     return typeof k === "string" && !UNSAFE_KEYS.has(k);
 }
 
+const EASE_STEPS = 31;
+const EASE_SLOW = 32;
+const EASE_ROUGH = 33;
+const EASE_SLOW_YOYO = 34;
 const EASE_EXPO_SCALE = 35;
 const EASE_CUSTOM_BOUNCE = 36;
 const EASE_CUSTOM_WIGGLE = 37;
@@ -272,44 +276,158 @@ export function createUtils(gsap) {
     };
 
     const distribute = (cfg = {}) => {
+        const c = (cfg && typeof cfg === "object") ? cfg : {};
         const cache = new Map();
+        const autoGridCache = new WeakMap();
+        const easeFn = c.ease ? (typeof c.ease === "function" ? c.ease : gsap.parseEase(c.ease)) : null;
         return (index, target, list) => {
-            const n = list ? list.length : 1;
-            const base = Number.isFinite(+cfg.base) ? +cfg.base : 0;
+            const n = list && typeof list.length === "number" ? list.length : 1;
+            const base = Number.isFinite(+c.base) ? +c.base : 0;
             if (n <= 1) return base;
-            let delays = cache.get(n);
-            if (!delays) {
-                gsap._ensureViews();
-                const each = Number.isFinite(+cfg.each) ? +cfg.each : 0;
-                const amount = Number.isFinite(+cfg.amount) ? +cfg.amount : 0;
-                const fromMap = Object.assign(Object.create(null), { start: 0, end: 1, center: 2, edges: 3, random: 4 });
-                let fromMode = 0, fromIdx = 0;
-                if (typeof cfg.from === "number" && Number.isFinite(cfg.from)) {
-                    fromMode = 5;
-                    fromIdx = Math.max(0, Math.floor(cfg.from));
-                } else if (typeof cfg.from === "string" && Object.hasOwn(fromMap, cfg.from)) {
-                    fromMode = fromMap[cfg.from];
-                }
-                const gRows = Array.isArray(cfg.grid) ? (cfg.grid[0] | 0) : 0;
-                const gCols = Array.isArray(cfg.grid) ? (cfg.grid[1] | 0) : 0;
-                const axis = cfg.axis === "x" ? 1 : (cfg.axis === "y" ? 2 : 0);
-                const ptr = w.wasm_stagger_compute(n, each, amount || (each === 0 ? 1 : 0), fromMode, fromIdx, gRows, gCols, axis, 0, 0, 0);
-                if (ptr) {
-                    const raw = new Float64Array(gsap._memory.buffer, ptr, n);
-                    delays = new Float64Array(n);
-                    const total = (amount !== 0 || each !== 0) ? 1 : 1;
-                    for (let i = 0; i < n; i++) {
-                        let v = raw[i];
-                        if (cfg.ease) {
-                            const maxV = Math.max(...raw) || 1;
-                            v = gsap.evalEase(cfg.ease, v / maxV) * maxV;
+
+            const isAutoGrid = c.grid === "auto";
+            let gRows = Array.isArray(c.grid) ? Math.max(0, c.grid[0] | 0) : 0;
+            let gCols = Array.isArray(c.grid) ? Math.max(0, c.grid[1] | 0) : 0;
+            if (isAutoGrid && list && typeof list === "object" && n > 1) {
+                let cachedGrid = autoGridCache.get(list);
+                if (!cachedGrid || cachedGrid.n !== n) {
+                    let cols = 0;
+                    const first = list[0];
+                    const top0 = first && typeof first.getBoundingClientRect === "function"
+                        ? first.getBoundingClientRect().top
+                        : (first && typeof first.offsetTop === "number" ? first.offsetTop : NaN);
+                    if (Number.isFinite(top0)) {
+                        for (let i = 0; i < n; i++) {
+                            const it = list[i];
+                            const ti = it && typeof it.getBoundingClientRect === "function"
+                                ? it.getBoundingClientRect().top
+                                : (it && typeof it.offsetTop === "number" ? it.offsetTop : NaN);
+                            if (!Number.isFinite(ti) || Math.abs(ti - top0) > 1) break;
+                            cols++;
                         }
-                        delays[i] = base + v * total;
+                    }
+                    const detCols = (cols > 0 && cols < n) ? cols : 0;
+                    const detRows = detCols > 0 ? Math.ceil(n / detCols) : 0;
+                    cachedGrid = { n, rows: detRows, cols: detCols };
+                    autoGridCache.set(list, cachedGrid);
+                }
+                gRows = cachedGrid.rows;
+                gCols = cachedGrid.cols;
+            }
+            const cacheKey = isAutoGrid ? `${n}:${gRows}x${gCols}` : n;
+            let delays = cache.get(cacheKey);
+            if (!delays) {
+                const hasEach = c.each !== undefined && Number.isFinite(+c.each) && +c.each !== 0;
+                const hasAmount = c.amount !== undefined && Number.isFinite(+c.amount) && +c.amount !== 0;
+                const rawEach = hasEach ? +c.each : 0;
+                const rawAmount = hasAmount ? +c.amount : 0;
+                const useNeg = (hasAmount ? rawAmount < 0 : (hasEach ? rawEach < 0 : false));
+                const absEach = Math.abs(rawEach);
+                const absAmount = Math.abs(rawAmount);
+                const axis = c.axis === "x" ? 1 : (c.axis === "y" ? 2 : 0);
+                const isGrid = (gRows > 0 && gCols > 0);
+                const cols = isGrid ? gCols : n;
+                const rows = isGrid ? gRows : 1;
+                const computeEachSpan = () => {
+                    if (!isGrid) return absEach * (n - 1);
+                    if (axis === 1) return absEach * cols;
+                    if (axis === 2) return absEach * (n / cols);
+                    return absEach * Math.max(cols, n / cols);
+                };
+
+                const dists = new Float64Array(n);
+                let minD = Infinity;
+                let maxD = -Infinity;
+                if (Array.isArray(c.from) && c.from.length >= 2) {
+                    const fx = Number.isFinite(+c.from[0]) ? +c.from[0] : 0;
+                    const fy = Number.isFinite(+c.from[1]) ? +c.from[1] : 0;
+                    const ox = fx * Math.max(0, cols - 1);
+                    const oy = fy * Math.max(0, rows - 1);
+                    for (let i = 0; i < n; i++) {
+                        const col = i % cols;
+                        const row = (i / cols) | 0;
+                        const dx = col - ox;
+                        const dy = row - oy;
+                        const d = axis === 1 ? Math.abs(dx) : (axis === 2 ? Math.abs(dy) : Math.hypot(dx, dy));
+                        dists[i] = d;
+                        if (d < minD) minD = d;
+                        if (d > maxD) maxD = d;
+                    }
+                    delays = new Float64Array(n);
+                    const range = maxD - minD;
+                    const span = absAmount > 0 ? absAmount : (absEach > 0 ? computeEachSpan() : 1);
+                    for (let i = 0; i < n; i++) {
+                        const ratio = range > 1e-12 ? (dists[i] - minD) / range : 0;
+                        const eased = easeFn ? easeFn(ratio) : ratio;
+                        delays[i] = base + (useNeg ? -eased : eased) * span;
                     }
                 } else {
+                    gsap._ensureViews();
+                    const fromMap = Object.assign(Object.create(null), { start: 0, end: 1, center: 2, edges: 3, random: 4 });
+                    let fromMode = 0, fromIdx = 0;
+                    if (typeof c.from === "number" && Number.isFinite(c.from)) {
+                        fromMode = 5;
+                        fromIdx = Math.max(0, Math.floor(c.from));
+                    } else if (typeof c.from === "string" && Object.hasOwn(fromMap, c.from)) {
+                        fromMode = fromMap[c.from];
+                    }
+                    const ptr = w.wasm_stagger_compute(
+                        n, absEach, absAmount || (absEach === 0 ? 1 : 0),
+                        fromMode, fromIdx, gRows, gCols, axis, 0, 0, 0
+                    );
                     delays = new Float64Array(n);
+                    if (ptr) {
+                        const raw = new Float64Array(gsap._memory.buffer, ptr, n);
+                        let rawMax = 0;
+                        for (let i = 0; i < n; i++) {
+                            if (raw[i] > rawMax) rawMax = raw[i];
+                        }
+                        const invMax = rawMax > 0 ? 1 / rawMax : 0;
+                        for (let i = 0; i < n; i++) {
+                            let v = raw[i];
+                            if (easeFn && rawMax > 0) {
+                                v = easeFn(v * invMax) * rawMax;
+                            }
+                            delays[i] = base + (useNeg ? -v : v);
+                        }
+                    } else {
+                        // Exact O(N) fallback when n > engine._maxTargets (matches WASM/GSAP edges & each scaling!)
+                        let ox = 0, oy = 0;
+                        if (fromMode === 1) { ox = cols - 1; oy = rows - 1; }
+                        else if (fromMode === 2 || fromMode === 3) { ox = (cols - 1) * 0.5; oy = (rows - 1) * 0.5; }
+                        else if (fromMode === 5) {
+                            const clamped = Math.min(n - 1, Math.max(0, fromIdx));
+                            ox = clamped % cols;
+                            oy = (clamped / cols) | 0;
+                        }
+                        let seed = (n * 2654435761) >>> 0;
+                        for (let i = 0; i < n; i++) {
+                            let d;
+                            if (fromMode === 4) {
+                                seed = (seed * 1664525 + 1013904223) >>> 0;
+                                d = seed / 4294967296;
+                            } else {
+                                const col = i % cols;
+                                const row = (i / cols) | 0;
+                                const dx = col - ox;
+                                const dy = row - oy;
+                                d = axis === 1 ? Math.abs(dx) : (axis === 2 ? Math.abs(dy) : Math.hypot(dx, dy));
+                            }
+                            dists[i] = d;
+                            if (d < minD) minD = d;
+                            if (d > maxD) maxD = d;
+                        }
+                        const range = maxD - minD;
+                        const span = absAmount > 0 ? absAmount : (absEach > 0 ? computeEachSpan() : 1);
+                        for (let i = 0; i < n; i++) {
+                            let ratio = range > 1e-12 ? (dists[i] - minD) / range : 0;
+                            if (fromMode === 3) ratio = 1 - ratio;
+                            const eased = easeFn ? easeFn(ratio) : ratio;
+                            delays[i] = base + (useNeg ? -eased : eased) * span;
+                        }
+                    }
                 }
-                cache.set(n, delays);
+                cache.set(cacheKey, delays);
             }
             return delays[Math.min(n - 1, Math.max(0, index | 0))];
         };
@@ -1671,16 +1789,167 @@ export class CustomWiggle {
 }
 
 export class ExpoScaleEase {
-    constructor(gsap) { this._gsap = gsap; }
-    config(startScale, endScale) {
+    constructor(gsap) {
+        if (!gsap || !gsap._w) throw new TypeError("ExpoScaleEase requires a valid GSAP-C instance");
+        this._gsap = gsap;
+    }
+    config(startScale = 1, endScale = 2, ease = null) {
+        const s = Number.isFinite(+startScale) && +startScale > 0 ? +startScale : 1;
+        const e = Number.isFinite(+endScale) && +endScale > 0 ? +endScale : 2;
         const w = this._gsap._w;
-        const fn = (p) => w.wasm_ease_expo_scale(startScale, endScale, p);
-        fn._gsapEaseId = EASE_EXPO_SCALE;
-        fn._gsapP1 = startScale;
-        fn._gsapP2 = endScale;
-        return fn;
+        if (!ease) {
+            const fn = (p) => w.wasm_ease_expo_scale(s, e, p);
+            fn._gsapEaseId = EASE_EXPO_SCALE;
+            fn._gsapP1 = s;
+            fn._gsapP2 = e;
+            return fn;
+        }
+        const sub = typeof ease === "function" ? ease : this._gsap.parseEase(ease);
+        return (p) => w.wasm_ease_expo_scale(s, e, sub(p));
+    }
+    static config(startScale = 1, endScale = 2, ease = null) {
+        if (!ExpoScaleEase._defaultInstance) {
+            throw new Error("ExpoScaleEase: no default GSAP-C instance registered; use gsap.expoScale.config()");
+        }
+        return ExpoScaleEase._defaultInstance.config(startScale, endScale, ease);
     }
 }
+ExpoScaleEase._defaultInstance = null;
+
+export class SlowMo {
+    constructor(gsap) {
+        if (!gsap || !gsap._w) throw new TypeError("SlowMo requires a valid GSAP-C instance");
+        this._gsap = gsap;
+    }
+    config(linearRatio = 0.7, power = 0.7, yoyoMode = false) {
+        const lr = Number.isFinite(+linearRatio) ? Math.max(0, Math.min(1, +linearRatio)) : 0.7;
+        const pw = lr >= 1 ? 0 : (Number.isFinite(+power) ? Math.max(0, +power) : 0.7);
+        const yoyo = !!yoyoMode;
+        const w = this._gsap._w;
+        const easeId = yoyo ? EASE_SLOW_YOYO : EASE_SLOW;
+        const fn = (p) => w.wasm_ease_eval(easeId, p, lr, pw);
+        fn._gsapEaseId = easeId;
+        fn._gsapP1 = lr;
+        fn._gsapP2 = pw;
+        return fn;
+    }
+    static config(linearRatio = 0.7, power = 0.7, yoyoMode = false) {
+        if (!SlowMo._defaultInstance) {
+            throw new Error("SlowMo: no default GSAP-C instance registered; use gsap.slowMo.config()");
+        }
+        return SlowMo._defaultInstance.config(linearRatio, power, yoyoMode);
+    }
+}
+SlowMo._defaultInstance = null;
+
+export class SteppedEase {
+    constructor(gsap) {
+        if (!gsap || !gsap._w) throw new TypeError("SteppedEase requires a valid GSAP-C instance");
+        this._gsap = gsap;
+    }
+    config(steps = 1, immediateStart = false) {
+        const n = Number.isFinite(+steps) && +steps >= 1 ? Math.floor(+steps) : 1;
+        const imm = immediateStart ? 1 : 0;
+        const w = this._gsap._w;
+        const fn = (p) => w.wasm_ease_eval(EASE_STEPS, p, n, imm);
+        fn._gsapEaseId = EASE_STEPS;
+        fn._gsapP1 = n;
+        fn._gsapP2 = imm;
+        return fn;
+    }
+    static config(steps = 1, immediateStart = false) {
+        if (!SteppedEase._defaultInstance) {
+            throw new Error("SteppedEase: no default GSAP-C instance registered; use gsap.steppedEase.config()");
+        }
+        return SteppedEase._defaultInstance.config(steps, immediateStart);
+    }
+}
+SteppedEase._defaultInstance = null;
+
+export class RoughEase {
+    constructor(gsap) {
+        if (!gsap || !gsap._w) throw new TypeError("RoughEase requires a valid GSAP-C instance");
+        this._gsap = gsap;
+    }
+    config(vars = {}) {
+        const cfg = (vars && typeof vars === "object") ? vars : {};
+        const strength = Number.isFinite(+cfg.strength) && +cfg.strength >= 0 ? +cfg.strength : 1;
+        const rawPts = Number.isFinite(+cfg.points) && +cfg.points >= 1 ? Math.floor(+cfg.points) : 20;
+        const points = Math.max(2, Math.min(2000, rawPts));
+        const taper = typeof cfg.taper === "string" ? cfg.taper : "none";
+        const clamp = !!cfg.clamp;
+        const hasTemplate = cfg.template !== undefined && cfg.template !== null && cfg.template !== "none" && cfg.template !== "linear";
+        const randomize = cfg.randomize !== undefined ? !!cfg.randomize : true;
+        const w = this._gsap._w;
+
+        // Zero-strength without template is pure linear ease (avoid C p1>0 default override!)
+        if (strength === 0 && !hasTemplate) {
+            const fn = (p) => (!Number.isFinite(p) || p <= 0 ? 0 : (p >= 1 ? 1 : p));
+            fn._gsapEaseId = 0;
+            fn._gsapP1 = 0;
+            fn._gsapP2 = 0;
+            return fn;
+        }
+
+        // Native zero-overhead WASM kernel path when default template/taper/clamp are used
+        if (!hasTemplate && taper === "none" && !clamp && randomize) {
+            const fn = (p) => w.wasm_ease_eval(EASE_ROUGH, p, strength, points);
+            fn._gsapEaseId = EASE_ROUGH;
+            fn._gsapP1 = strength;
+            fn._gsapP2 = points;
+            return fn;
+        }
+
+        // Full RoughEase curve composition (template + taper + clamp + optional deterministic alternating jitter)
+        const tmplFn = hasTemplate
+            ? (typeof cfg.template === "function" ? cfg.template : this._gsap.parseEase(cfg.template))
+            : (p) => p;
+        const xs = new Float64Array(points + 1);
+        const ys = new Float64Array(points + 1);
+        let seed = ((points * 2654435761) ^ Math.round(strength * 1000)) >>> 0;
+        const nextRand = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return seed / 4294967296;
+        };
+        xs[0] = 0; ys[0] = 0;
+        xs[points] = 1; ys[points] = 1;
+        const amp = strength * 0.4;
+        for (let i = 1; i < points; i++) {
+            const baseX = i / points;
+            const jitterX = randomize ? (nextRand() - 0.5) * (0.6 / points) : 0;
+            const x = Math.max(xs[i - 1] + 1e-6, Math.min(1 - (points - i) * 1e-6, baseX + jitterX));
+            let env = 1;
+            if (taper === "in") env = x;
+            else if (taper === "out") env = 1 - x;
+            else if (taper === "both") env = x < 0.5 ? x * 2 : (1 - x) * 2;
+            const delta = randomize ? (nextRand() - 0.5) * 2 * amp * env : ((i & 1) ? amp * env : -amp * env);
+            let y = tmplFn(x) + delta;
+            if (clamp) y = Math.max(0, Math.min(1, y));
+            xs[i] = x;
+            ys[i] = y;
+        }
+        return (p) => {
+            if (!Number.isFinite(p) || p <= 0) return 0;
+            if (p >= 1) return 1;
+            let lo = 0, hi = points;
+            while (lo + 1 < hi) {
+                const mid = (lo + hi) >> 1;
+                if (xs[mid] <= p) lo = mid;
+                else hi = mid;
+            }
+            const span = xs[hi] - xs[lo];
+            const t = span > 1e-12 ? (p - xs[lo]) / span : 0;
+            return ys[lo] + (ys[hi] - ys[lo]) * t;
+        };
+    }
+    static config(vars = {}) {
+        if (!RoughEase._defaultInstance) {
+            throw new Error("RoughEase: no default GSAP-C instance registered; use gsap.roughEase.config()");
+        }
+        return RoughEase._defaultInstance.config(vars);
+    }
+}
+RoughEase._defaultInstance = null;
 
 export class PixiPlugin {
     constructor(gsap) { this._gsap = gsap; }

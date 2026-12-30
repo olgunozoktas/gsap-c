@@ -34,6 +34,9 @@ import {
     CustomBounce,
     CustomWiggle,
     ExpoScaleEase,
+    SlowMo,
+    SteppedEase,
+    RoughEase,
     PixiPlugin,
     EaselPlugin,
     CSSRulePlugin,
@@ -54,6 +57,10 @@ export function createGsapSync(config = {}) {
 export const gsap = createGsapSync();
 export const ScrollTrigger = gsap.scrollTrigger;
 CustomEase._defaultInstance = gsap.customEase;
+ExpoScaleEase._defaultInstance = gsap.expoScale;
+SlowMo._defaultInstance = gsap.slowMo;
+SteppedEase._defaultInstance = gsap.steppedEase;
+RoughEase._defaultInstance = gsap.roughEase;
 export default gsap;
 
 export {
@@ -89,6 +96,9 @@ export {
     CustomBounce,
     CustomWiggle,
     ExpoScaleEase,
+    SlowMo,
+    SteppedEase,
+    RoughEase,
     PixiPlugin,
     EaselPlugin,
     CSSRulePlugin,

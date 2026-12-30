@@ -245,7 +245,7 @@ static inline double ease_elastic_out(double p, double amp, double period) {
 
 static inline double ease_slow_eval(double p, double p1, double p2, int yoyo_mode) {
     double ratio = (gsap_is_finite(p1) && p1 > 0.0 && p1 <= 1.0) ? p1 : 0.7;
-    double power = (gsap_is_finite(p2) && p2 >= 0.0) ? p2 : 0.7;
+    double power = (ratio >= 1.0) ? 0.0 : ((gsap_is_finite(p2) && p2 >= 0.0) ? p2 : 0.7);
     if (power == 0.0 && !yoyo_mode) return p;
     double p1_edge = (1.0 - ratio) * 0.5;
     double p3_edge = 1.0 - p1_edge;
@@ -292,6 +292,13 @@ double gsap_ease_eval(
     }
     if (ease_id == GSAP_EASE_CUSTOM_BOUNCE_SQUASH) {
         return gsap_ease_custom_bounce_squash(p1, p2, p);
+    }
+    if (ease_id == GSAP_EASE_STEPS && gsap_is_finite(p2) && p2 > 0.5) {
+        double steps = (gsap_is_finite(p1) && p1 >= 1.0) ? p1 : 1.0;
+        double cp = gsap_clamp01(p);
+        double max_p = 1.0 - 1e-8;
+        if (cp > max_p) cp = max_p;
+        return (gsap_floor(steps * cp) + 1.0) / steps;
     }
 
     if (p <= 0.0) return 0.0;

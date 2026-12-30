@@ -2126,6 +2126,72 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // DEMO 36: EasePack (SlowMo / SteppedEase / RoughEase) & O(N) 2D distribute() (v3.6)
+  // --------------------------------------------------------------------------
+  {
+    const puck36 = document.getElementById("d36-puck");
+    const grid36 = document.getElementById("d36-grid");
+    const stat36 = document.getElementById("d36-stat");
+    const readout36 = document.getElementById("d36-readout");
+    const bSlow = document.getElementById("d36-slowmo");
+    const bStep = document.getElementById("d36-stepped");
+    const bRough = document.getElementById("d36-rough");
+    const bWaveC = document.getElementById("d36-wave-center");
+    const bWaveR = document.getElementById("d36-wave-corner");
+    if (puck36 && grid36 && stat36 && readout36) {
+      const cells36 = [];
+      for (let i = 0; i < 18; i++) {
+        const cell = document.createElement("div");
+        cell.style.width = "34px";
+        cell.style.height = "22px";
+        cell.style.borderRadius = "6px";
+        cell.style.background = "linear-gradient(135deg,#0e7c47,#10b981)";
+        cell.style.opacity = "0.88";
+        grid36.appendChild(cell);
+        cells36.push(cell);
+      }
+
+      let d36Mode = "ready";
+      const slowFn = gsap.slowMo.config(0.7, 0.7, false);
+      const stepFn = gsap.steppedEase.config(8);
+      const roughFn = gsap.roughEase.config({ strength: 1.2, points: 24, taper: "both", clamp: true, randomize: false });
+
+      const sync36 = (note) => {
+        const px = Number(gsap.getProperty(puck36, "x") || 0).toFixed(1);
+        readout36.textContent = `mode=${d36Mode} · puck.x=${px}px · SlowMo(0.5)=${slowFn(0.5).toFixed(2)} · Stepped(0.5)=${stepFn(0.5).toFixed(3)}`;
+        if (note) stat36.textContent = note;
+      };
+
+      const runEase36 = (label, easeFn) => {
+        gsap.killTweensOf(puck36);
+        gsap.set(puck36, { x: 0 });
+        d36Mode = label;
+        gsap.to(puck36, { x: 240, duration: 1.15, ease: easeFn, onUpdate: () => sync36() });
+        sync36(`Running WASM ${label}`);
+      };
+
+      const runWave36 = (label, fromPair, amountVal) => {
+        gsap.killTweensOf(cells36);
+        gsap.set(cells36, { scale: 1, y: 0 });
+        d36Mode = label;
+        const dist = gsap.utils.distribute({ amount: amountVal, from: fromPair, grid: [3, 6], ease: "power2.out" });
+        const d0 = dist(0, cells36[0], cells36);
+        const dMid = dist(8, cells36[8], cells36);
+        gsap.to(cells36, { scale: 1.28, y: -5, duration: 0.28, stagger: dist, yoyo: true, repeat: 1, ease: "power2.out" });
+        readout36.textContent = `mode=${label} · dist(0)=${d0.toFixed(2)}s · dist(8)=${dMid.toFixed(2)}s · grid=[3,6]`;
+        stat36.textContent = `2D distribute(${label}) ripple triggered!`;
+      };
+
+      if (bSlow) bSlow.addEventListener("click", () => runEase36("SlowMo(0.7,0.7)", slowFn));
+      if (bStep) bStep.addEventListener("click", () => runEase36("SteppedEase(8)", stepFn));
+      if (bRough) bRough.addEventListener("click", () => runEase36("RoughEase(taper:both)", roughFn));
+      if (bWaveC) bWaveC.addEventListener("click", () => runWave36("from:[0.5,0.5]", [0.5, 0.5], 0.55));
+      if (bWaveR) bWaveR.addEventListener("click", () => runWave36("from:[1,0] neg", [1, 0], -0.6));
+      sync36();
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();

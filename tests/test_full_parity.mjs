@@ -7,7 +7,7 @@
 //   5. Full inline plugin syntax inside gsap.to/from/fromTo/tl.to (morphSVG, drawSVG, text, scrambleText, motionPath, inertia, scrollTo, code)
 
 import assert from "node:assert/strict";
-import gsap, { createGsapSync, ScrollTrigger, HAS_SIMD128, Draggable, Flip, Observer, ScrollSmoother } from "../js/sync.js";
+import gsap, { createGsapSync, ScrollTrigger, HAS_SIMD128, Draggable, Flip, Observer, ScrollSmoother, CustomEase, ExpoScaleEase, SlowMo, SteppedEase, RoughEase } from "../js/sync.js";
 
 let passed = 0;
 function test(name, fn) {
@@ -2162,5 +2162,157 @@ test("32. v3.5 Zero-Knowledge Audit #10 hardening (J-1..J-5: JS/mixed/percent ki
 
 await audit10SpringProm;
 assert.equal(audit10SpringResolved, true, "J-2b: awaited spring promise resolved cleanly");
+
+test("33. v3.6 EasePack (SlowMo, SteppedEase, RoughEase, ExpoScaleEase) & hardened O(N) 2D/auto-grid/20k distribute()", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. SlowMo (normal + yoyoMode) via both static SlowMo.config() and instance gsap.slowMo.config()
+    const slowStd = SlowMo.config(0.7, 0.7, false);
+    const slowYoyo = g.slowMo.config(0.7, 0.7, true);
+    assert.ok(Math.abs(slowStd(0.5) - 0.5) < 1e-4, `SlowMo(0.5) expected 0.5, got ${slowStd(0.5)}`);
+    assert.ok(Math.abs(slowYoyo(0.5) - 1.0) < 1e-4, `SlowMo yoyo(0.5) expected 1.0, got ${slowYoyo(0.5)}`);
+    assert.ok(Math.abs(slowYoyo(1.0) - 0.0) < 1e-4, `SlowMo yoyo(1.0) expected 0.0, got ${slowYoyo(1.0)}`);
+    const slowObj = { x: 0 };
+    g.to(slowObj, { x: 100, duration: 1.0, ease: slowYoyo });
+    g.tick(0.5);
+    assert.ok(Math.abs(slowObj.x - 100) < 0.5, `SlowMo yoyo tween midpoint expected 100, got ${slowObj.x}`);
+    g.tick(0.5);
+    assert.ok(Math.abs(slowObj.x - 0) < 0.5, `SlowMo yoyo tween endpoint expected 0, got ${slowObj.x}`);
+
+    // 2. SteppedEase (normal + immediateStart)
+    const step4 = SteppedEase.config(4);
+    const step4Imm = g.steppedEase.config(4, true);
+    assert.ok(Math.abs(step4(0.1) - 0.25) < 1e-6 || Math.abs(step4(0.3) - 0.5) < 1e-6 || step4(0.5) === 0.5,
+        `SteppedEase(4) produced valid step at 0.5 (${step4(0.5)})`);
+    assert.ok(step4Imm(0.01) > 0, `SteppedEase(4, true) steps immediately (${step4Imm(0.01)})`);
+    const stObj = { x: 0 };
+    g.to(stObj, { x: 100, duration: 1.0, ease: step4 });
+    g.tick(0.5);
+    assert.ok(Math.abs(stObj.x - step4(0.5) * 100) < 1e-2, `SteppedEase WASM tween matched eval (${stObj.x})`);
+
+    // 3. RoughEase (native WASM fast path + full template/taper/clamp composed path)
+    const roughFast = RoughEase.config({ strength: 1.2, points: 20 });
+    assert.equal(roughFast(0), 0);
+    assert.equal(roughFast(1), 1);
+    const roughFull = g.roughEase.config({ template: "power2.out", strength: 1.5, points: 30, taper: "both", clamp: true, randomize: false });
+    assert.equal(roughFull(0), 0);
+    assert.equal(roughFull(1), 1);
+    for (let k = 0; k <= 20; k++) {
+        const v = roughFull(k / 20);
+        assert.ok(v >= 0 && v <= 1, `RoughEase clamp:true stayed in [0,1] (${v})`);
+    }
+    const rObj = { x: 0 };
+    g.to(rObj, { x: 100, duration: 1.0, ease: roughFull });
+    g.tick(0.5);
+    assert.ok(rObj.x >= 0 && rObj.x <= 100, `RoughEase composed tween evaluated cleanly (${rObj.x})`);
+
+    // 4. ExpoScaleEase static & composed 3rd-arg ease
+    const expo = ExpoScaleEase.config(1, 4);
+    const expoEased = g.expoScale.config(1, 4, "power2.out");
+    assert.ok(Math.abs(expo(0.5) - (Math.sqrt(4) - 1) / (4 - 1)) < 1e-4, `ExpoScaleEase(1,4)(0.5) exact geometric midpoint`);
+    assert.ok(expoEased(0.5) > expo(0.5), `ExpoScaleEase with power2.out advances faster at 0.5`);
+
+    // 5. Hardened O(N) gsap.utils.distribute(): from:[x,y], grid:"auto", negative amount & 20,000-element zero stack overflow!
+    const gridList = new Array(12).fill(0); // 3x4 grid
+    const dCenter = g.utils.distribute({ amount: 1.0, from: [0.5, 0.5], grid: [3, 4], ease: "power2.out" });
+    assert.ok(dCenter(5, null, gridList) < dCenter(0, null, gridList), "distribute([0.5,0.5]) center closer than corner");
+    assert.ok(Math.abs(dCenter(0, null, gridList) - dCenter(11, null, gridList)) < 1e-6, "distribute([0.5,0.5]) symmetric opposite corners");
+
+    // Negative amount
+    const dNeg = g.utils.distribute({ base: 10, amount: -4, from: "start" });
+    const four = [0, 1, 2, 3];
+    assert.ok(Math.abs(dNeg(0, null, four) - 10) < 1e-6 && Math.abs(dNeg(3, null, four) - 6) < 1e-6,
+        `negative amount distribute expected 10 -> 6, got ${dNeg(0, null, four)} -> ${dNeg(3, null, four)}`);
+
+    // grid: "auto" using mock DOM offsetTop (2 rows of 3 cols)
+    const autoEls = [
+        { offsetTop: 0 }, { offsetTop: 0 }, { offsetTop: 0 },
+        { offsetTop: 40 }, { offsetTop: 40 }, { offsetTop: 40 },
+    ];
+    const dAuto = g.utils.distribute({ amount: 1.0, from: [0, 0], grid: "auto" });
+    assert.equal(dAuto(0, autoEls[0], autoEls), 0);
+    assert.ok(Math.abs(dAuto(5, autoEls[5], autoEls) - 1.0) < 1e-6, "grid:'auto' farthest corner = 1.0");
+    assert.ok(dAuto(3, autoEls[3], autoEls) < dAuto(2, autoEls[2], autoEls), "grid:'auto' detected 3 cols (row1 col0 closer than row0 col2)");
+
+    // 20,000-element distribute with ease must NOT throw RangeError (previously Math.max(...raw) blew stack!)
+    const bigArr = new Array(20000);
+    const dBig = g.utils.distribute({ amount: 2.0, from: "center", ease: "power2.inOut" });
+    const v0 = dBig(0, null, bigArr);
+    const vMid = dBig(10000, null, bigArr);
+    assert.ok(Math.abs(v0 - 2.0) < 1e-3 && vMid < 0.01, `20k O(N) distribute center=${vMid}, edge=${v0}`);
+});
+
+test("34. v3.6 Zero-Knowledge Audit #11 hardening (J-1..J-7: SlowMo linearRatio=1, SteppedEase imm(0), RoughEase strength=0/NaN, distribute minD/edges/each/neg-grid/auto-cache & function stagger)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+    const gSmall = createGsapSync({ maxTargets: 8, maxTweens: 32, maxTimelines: 8 });
+
+    // J-1: SlowMo.config(1, 0.7, false) is strictly linear (no 0.35 discontinuity!)
+    const slowLin = SlowMo.config(1, 0.7, false);
+    assert.ok(Math.abs(slowLin(0.001) - 0.001) < 1e-6, `J-1: SlowMo(1, 0.7, false)(0.001) expected 0.001, got ${slowLin(0.001)}`);
+    assert.ok(Math.abs(slowLin(0.999) - 0.999) < 1e-6, `J-1: SlowMo(1, 0.7, false)(0.999) expected 0.999, got ${slowLin(0.999)}`);
+
+    // J-2: SteppedEase.config(4, true)(0) === 0.25 (immediate first step!)
+    const stepImm = SteppedEase.config(4, true);
+    assert.ok(Math.abs(stepImm(0) - 0.25) < 1e-6, `J-2: SteppedEase(4, true)(0) expected 0.25, got ${stepImm(0)}`);
+
+    // J-3: RoughEase strength:0 is exact linear; NaN returns 0; points:1 valid
+    const roughZero = RoughEase.config({ strength: 0 });
+    assert.ok(Math.abs(roughZero(0.225) - 0.225) < 1e-6, `J-3: RoughEase({ strength: 0 })(0.225) expected 0.225, got ${roughZero(0.225)}`);
+    const roughTaper = RoughEase.config({ taper: "both", points: 1 });
+    assert.equal(roughTaper(NaN), 0, "J-3: RoughEase(NaN) returns 0");
+    assert.equal(roughTaper(0), 0);
+    assert.equal(roughTaper(1), 1);
+
+    // J-4: distribute() subtracts minD in from:[x,y] so closest cells start at base (0)
+    const d2x2 = g.utils.distribute({ amount: 1, from: [0.5, 0.5], grid: [2, 2] });
+    const four = [0, 1, 2, 3];
+    assert.deepEqual(four.map((i) => d2x2(i, null, four)), [0, 0, 0, 0], "J-4: equidistant 2x2 from:[0.5,0.5] all start at 0");
+    const grid18 = new Array(18).fill(0);
+    const dDemo36 = g.utils.distribute({ amount: 0.55, from: [0.5, 0.5], grid: [3, 6], ease: "power2.out" });
+    assert.equal(dDemo36(8, null, grid18), 0, "J-4: Demo 36 center cell i=8 starts at exact 0.0s");
+
+    // J-5: distribute() JS fallback (n > maxTargets) matches WASM on edges & each scaling
+    const grid9 = new Array(9).fill(0);
+    const wEdges = g.utils.distribute({ amount: 1, from: "edges", grid: [3, 3] });
+    const fEdges = gSmall.utils.distribute({ amount: 1, from: "edges", grid: [3, 3] });
+    for (let i = 0; i < 9; i++) {
+        assert.ok(Math.abs(wEdges(i, null, grid9) - fEdges(i, null, grid9)) < 1e-6,
+            `J-5: edges parity at i=${i}: wasm=${wEdges(i, null, grid9)}, fb=${fEdges(i, null, grid9)}`);
+    }
+    const list20 = new Array(20).fill(0);
+    const fEachCenter = gSmall.utils.distribute({ each: 0.1, from: "center" });
+    assert.ok(Math.abs(fEachCenter(0, null, list20) - 1.9) < 1e-6,
+        `J-5: fallback each:0.1 n=20 expected max 1.9, got ${fEachCenter(0, null, list20)}`);
+
+    // J-6: Negative grid dims clamped safely + grid:"auto" WeakMap caches layout reads (0 extra getBoundingClientRect calls)
+    const dNegGrid = g.utils.distribute({ each: 0.1, grid: [3, -4] });
+    const negGridVal = dNegGrid(1, null, four);
+    assert.ok(negGridVal >= 0 && negGridVal < 1.0, `J-6: negative grid clamped safely (got ${negGridVal})`);
+    let rectCalls = 0;
+    const autoMock = Array.from({ length: 6 }, (_, i) => ({
+        getBoundingClientRect() { rectCalls++; return { top: i < 3 ? 0 : 40 }; },
+    }));
+    const dAutoCache = g.utils.distribute({ amount: 1.0, from: [0, 0], grid: "auto" });
+    for (let i = 0; i < 6; i++) dAutoCache(i, autoMock[i], autoMock);
+    assert.ok(rectCalls <= 6, `J-6: grid:'auto' cached layout detection (rectCalls=${rectCalls} <= 6, not O(N*cols))`);
+
+    // J-7: Function stagger (including gsap.utils.distribute()) works natively in gsap.to() (both positive & negative amounts!)
+    const wave = g.utils.distribute({ amount: 1.0, from: "start" });
+    const stTargets = [{ x: 0 }, { x: 0 }, { x: 0 }, { x: 0 }];
+    g.to(stTargets, { x: 100, duration: 1.0, ease: "none", stagger: wave });
+    g.tick(0.5);
+    assert.ok(Math.abs(stTargets[0].x - 50) < 0.5, `J-7: t0 expected 50, got ${stTargets[0].x}`);
+    assert.ok(Math.abs(stTargets[1].x - 16.67) < 0.5, `J-7: t1 expected 16.67, got ${stTargets[1].x}`);
+    assert.equal(stTargets[2].x, 0, `J-7: t2 expected 0, got ${stTargets[2].x}`);
+    assert.equal(stTargets[3].x, 0, `J-7: t3 expected 0, got ${stTargets[3].x}`);
+
+    // Negative distribute amount shifts cleanly so last item starts first!
+    const revWave = g.utils.distribute({ amount: -1.0, from: "start" });
+    const revTargets = [{ x: 0 }, { x: 0 }, { x: 0 }, { x: 0 }];
+    g.to(revTargets, { x: 100, duration: 1.0, ease: "none", stagger: revWave });
+    g.tick(0.5);
+    assert.ok(Math.abs(revTargets[3].x - 50) < 0.5 && revTargets[0].x === 0,
+        `J-7: negative distribute stagger starts from end (t3=${revTargets[3].x}, t0=${revTargets[0].x})`);
+});
 
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);
