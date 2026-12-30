@@ -332,7 +332,28 @@ gsap_status_t gsap_host_tl_tween_from_to(
     uint64_t to_time_ns,
     const gsap_host_tl_scrub_desc_t *desc /* nullable */
 );
+gsap_status_t gsap_host_tl_tween_from_to_label(
+    gsap_host_t *host,
+    gsap_host_tl_t tl,
+    const char *from_label,
+    const char *to_label,
+    const gsap_host_tl_scrub_desc_t *desc /* nullable */
+);
 gsap_status_t gsap_host_tl_cancel_scrub(gsap_host_t *host, gsap_host_tl_t tl);
+bool          gsap_host_tl_is_scrubbing(const gsap_host_t *host, gsap_host_tl_t tl);
+double        gsap_host_tl_get_scrub_progress(const gsap_host_t *host, gsap_host_tl_t tl);
+#define GSAP_HOST_LABEL_NAME_MAX 32u
+
+uint32_t      gsap_host_tl_label_count(const gsap_host_t *host, gsap_host_tl_t tl);
+/* Returns GSAP_STATUS_CAPACITY_EXCEEDED (with NUL-terminated prefix) if name_cap is too small. */
+gsap_status_t gsap_host_tl_get_label_at(
+    const gsap_host_t *host,
+    gsap_host_tl_t tl,
+    uint32_t index,
+    char *out_name,
+    size_t name_cap,
+    uint64_t *out_time_ns
+);
 
 /* Native Host Multi-Step Keyframe Sequences (Zero Steady-State Allocations; auto-reclaims when out_tl == NULL) */
 #define GSAP_HOST_MAX_KEYFRAMES 32u

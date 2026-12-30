@@ -2192,6 +2192,150 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
   }
 
   // --------------------------------------------------------------------------
+  // 37. ScrollTrigger.observe(), delayedCall() Transport & ShadowRoot selector() (v3.7)
+  // --------------------------------------------------------------------------
+  let d37Dc = null;
+  let d37BarFill = null;
+  let d37Readout = null;
+  let d37Fn = null;
+  let d37Fires = 0;
+  let d37Gestures = 0;
+  let d37ShadowCount = 0;
+  {
+    const pad37 = document.getElementById("d37-pad");
+    const card37 = document.getElementById("d37-card");
+    const shadowHost37 = document.getElementById("d37-shadow-host");
+    const stat37 = document.getElementById("d37-stat");
+    d37BarFill = document.getElementById("d37-bar-fill");
+    d37Readout = document.getElementById("d37-readout");
+    const bStart = document.getElementById("d37-dc-start");
+    const bToggle = document.getElementById("d37-dc-toggle");
+    const bKillFn = document.getElementById("d37-dc-kill");
+    const bShadow = document.getElementById("d37-shadow-pulse");
+    const bSimWheel = document.getElementById("d37-sim-gesture");
+
+    if (pad37 && card37 && shadowHost37 && stat37 && d37Readout) {
+      // Build isolated ShadowRoot purely via DOM APIs (zero innerHTML!)
+      const shadowRoot = shadowHost37.shadowRoot || shadowHost37.attachShadow({ mode: "open" });
+      if (shadowRoot.childNodes.length === 0) {
+        const row = document.createElement("div");
+        row.style.display = "flex";
+        row.style.gap = "8px";
+        row.style.alignItems = "center";
+        for (let i = 0; i < 6; i++) {
+          const dot = document.createElement("div");
+          dot.className = "shadow-dot";
+          dot.textContent = String(i + 1);
+          dot.style.width = "30px";
+          dot.style.height = "30px";
+          dot.style.borderRadius = "8px";
+          dot.style.display = "flex";
+          dot.style.alignItems = "center";
+          dot.style.justifyContent = "center";
+          dot.style.fontFamily = "monospace";
+          dot.style.fontSize = "11px";
+          dot.style.fontWeight = "700";
+          dot.style.color = "#fff";
+          dot.style.background = "linear-gradient(135deg,#0891b2,#0e7c47)";
+          row.appendChild(dot);
+        }
+        shadowRoot.appendChild(row);
+      }
+      const qShadow = gsap.utils.selector(shadowRoot);
+
+      const sync37 = (note) => {
+        const pending = d37Fn ? gsap.isTweening(d37Fn) : false;
+        const isPaused = Boolean(d37Dc && !d37Dc._killed && d37Dc.paused() && d37Dc.progress() < 1);
+        const p = d37Dc && !d37Dc._killed ? Math.max(0, Math.min(1, d37Dc.progress())) : 0;
+        if (d37BarFill) d37BarFill.style.width = `${(p * 100).toFixed(1)}%`;
+        d37Readout.textContent =
+          `gestures=${d37Gestures} · delayedCall(isTweening=${pending}${isPaused ? ", paused=true" : ""}, p=${p.toFixed(2)}, fires=${d37Fires}) · shadowDots=${d37ShadowCount}`;
+        if (note) stat37.textContent = note;
+      };
+
+      const pulseCard = (dir, dy) => {
+        d37Gestures++;
+        gsap.killTweensOf(card37);
+        gsap.fromTo(
+          card37,
+          { y: dir * 10, rotation: dir * 4, scale: 1.04 },
+          { y: 0, rotation: 0, scale: 1, duration: 0.45, ease: "spring.snappy" }
+        );
+        sync37(`ScrollTrigger.observe(): ${dir > 0 ? "down" : "up"} (dy=${Math.round(dy)})`);
+      };
+
+      gsap.scrollTrigger.observe({
+        target: pad37,
+        type: "wheel,pointer,touch",
+        tolerance: 8,
+        preventDefault: true,
+        onDown: (self) => pulseCard(1, self.deltaY),
+        onUp: (self) => pulseCard(-1, self.deltaY),
+      });
+
+      d37Fn = (label) => {
+        d37Fires++;
+        gsap.fromTo(card37, { scale: 1.12 }, { scale: 1, duration: 0.4, ease: "elastic.out" });
+        sync37(`delayedCall fired ("${label}")!`);
+      };
+
+      if (bStart) {
+        bStart.addEventListener("click", () => {
+          gsap.killTweensOf(d37Fn);
+          d37Dc = gsap.delayedCall(1.5, d37Fn, ["countdown-done"]);
+          sync37("delayedCall(1.5s, fn) armed");
+        });
+      }
+      if (bToggle) {
+        bToggle.addEventListener("click", () => {
+          if (!d37Dc || d37Dc._killed || (!d37Dc.isActive() && !d37Dc.paused())) {
+            sync37("No pending delayedCall to pause/resume");
+            return;
+          }
+          if (d37Dc.paused()) {
+            d37Dc.resume();
+            sync37("delayedCall resumed");
+          } else {
+            d37Dc.pause();
+            sync37("delayedCall paused");
+          }
+        });
+      }
+      if (bKillFn) {
+        bKillFn.addEventListener("click", () => {
+          const wasPending = Boolean(
+            (d37Fn && gsap.isTweening(d37Fn)) ||
+            (d37Dc && !d37Dc._killed && d37Dc.paused() && d37Dc.progress() < 1)
+          );
+          if (!wasPending) {
+            sync37("No pending delayedCall to kill");
+            return;
+          }
+          gsap.killTweensOf(d37Fn);
+          sync37("gsap.killTweensOf(fn) canceled pending delayedCall");
+        });
+      }
+      if (bShadow) {
+        bShadow.addEventListener("click", () => {
+          const dots = qShadow(".shadow-dot");
+          d37ShadowCount = dots.length;
+          gsap.killTweensOf(dots);
+          gsap.set(dots, { y: 0, scale: 1 });
+          gsap.to(dots, { y: -8, scale: 1.18, duration: 0.28, stagger: 0.05, yoyo: true, repeat: 1, ease: "power2.out" });
+          sync37(`ShadowRoot selector() pulsed ${dots.length} isolated nodes`);
+        });
+      }
+      if (bSimWheel) {
+        bSimWheel.addEventListener("click", () => {
+          pad37.dispatchEvent(new WheelEvent("wheel", { deltaY: 48, cancelable: true }));
+        });
+      }
+      d37ShadowCount = qShadow(".shadow-dot").length;
+      sync37();
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // MASTER 60 FPS WASM LOOP
   // --------------------------------------------------------------------------
   let lastTs = performance.now();
@@ -2306,6 +2450,14 @@ BENCH_RUNS=20 node bench/bench_suite.mjs # Uniform + Heterogeneous benchmarks`,
       if (d30SetDotX) d30SetDotX(Math.max(0, Math.min(194, r30 * 160)));
       d30Readout.textContent =
         `currentLabel()="${d30Tl.currentLabel() || "none"}" · time()=${d30Tl.time().toFixed(2)}s · tw.ratio(back.out)=${r30.toFixed(3)} · tw.vars.ease="${d30RatioTw.vars.ease}"`;
+    }
+
+    // Demo 37 live delayedCall countdown bar
+    if (d37Dc && d37BarFill && d37Readout && d37Fn && gsap.isTweening(d37Fn)) {
+      const p37 = Math.max(0, Math.min(1, d37Dc.progress()));
+      d37BarFill.style.width = `${(p37 * 100).toFixed(1)}%`;
+      d37Readout.textContent =
+        `gestures=${d37Gestures} · delayedCall(isTweening=true, p=${p37.toFixed(2)}, fires=${d37Fires}) · shadowDots=${d37ShadowCount}`;
     }
 
     requestAnimationFrame(frame);

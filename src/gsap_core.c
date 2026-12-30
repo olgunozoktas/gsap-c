@@ -2147,6 +2147,10 @@ void gsap_timeline_play(gsap_engine_t *e, gsap_handle_t tl_h) {
     gsap_timeline_t *tl = resolve_timeline(e, tl_h, NULL);
     if (!tl) return;
     tl->flags &= ~GSAP_TW_FLAG_REVERSED;
+    if (tl->state == GSAP_STATE_COMPLETED && tl->duration > 0.0 && tl->local_time >= tl->duration &&
+        (tl->flags & GSAP_TW_FLAG_COMPLETED_EV)) {
+        return;
+    }
     if (tl->local_time < tl->duration) {
         tl->flags &= ~GSAP_TW_FLAG_COMPLETED_EV;
     }

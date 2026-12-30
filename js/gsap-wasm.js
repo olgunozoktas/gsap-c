@@ -544,6 +544,22 @@ class TweenHandle {
     }
     isActive() {
         if (this._killed || this._paused) return false;
+        if (this._parent) {
+            let p = this._parent;
+            while (p) {
+                if (p._killed || p._paused || !p.isActive()) return false;
+                p = p._parent;
+            }
+            const pt = this._parent.time();
+            const st = this._startTime || 0;
+            const et = this.endTime(true);
+            if (pt < st - 1e-9) return false;
+            if (et > st + 1e-9) {
+                if (pt >= et - 1e-9) return false;
+            } else {
+                if (pt >= st - 1e-9) return false;
+            }
+        }
         const w = this._gsap._w;
         if (this._bulkHandle) {
             if (typeof w.wasm_bulk_is_active === "function") {
@@ -720,6 +736,10 @@ class TweenHandle {
             ? (params && params.length > 0 ? () => callback(...params) : callback)
             : null;
         const w = this._gsap._w;
+        if (type === "onComplete" && this._delayedCallFn !== undefined) {
+            this._delayedCallFn = typeof callback === "function" ? callback : null;
+            this._targets = this._delayedCallFn ? [this._delayedCallFn] : [];
+        }
         const canArmNative = !!(this._h && typeof w.wasm_tween_set_cb_flags === "function");
         if (!canArmNative) {
             if (!this._dynCbs && wrapped) this._dynCbs = Object.create(null);
@@ -728,12 +748,8 @@ class TweenHandle {
                 else delete this._dynCbs[type];
                 if (Object.keys(this._dynCbs).length === 0) this._dynCbs = null;
             }
-            if (wrapped) {
-                if (type === "onComplete" && (this._killed || (!this._paused && !this.isActive()))) {
-                    wrapped();
-                } else {
-                    this._gsap._awaiters.add(this);
-                }
+            if (wrapped && !this._killed) {
+                this._gsap._awaiters.add(this);
             } else if (!this._dynCbs && !this._resolve) {
                 this._gsap._awaiters.delete(this);
             }
@@ -750,9 +766,6 @@ class TweenHandle {
                 else delete entry[type];
                 if (type === "onComplete") this._dynOnComplete = null;
                 this._syncNativeCbFlags(entry);
-                if (type === "onComplete" && wrapped && (this._killed || (!this._paused && !this.isActive()))) {
-                    wrapped();
-                }
             }
         }
         return this;
@@ -1133,9 +1146,14 @@ class TimelineHandle {
             0xFFFFFFFF, this._h, 0.0, 0.0, 0, 0, 0, 0, 0, 0, 0, CB_COMPLETE, (1 << 9)
         );
         if (h) {
-            this._gsap._callbacks.set(h, { onComplete: () => fn(...params), isTimelineCall: true });
+            const pArr = Array.isArray(params) ? params : (params !== undefined && params !== null ? [params] : []);
+            this._gsap._callbacks.set(h, {
+                onComplete: pArr.length > 0 ? () => fn(...pArr) : fn,
+                isTimelineCall: true,
+            });
             this._gsap._w.wasm_tween_commit(h, start, 1);
-            const ch = new TweenHandle(this._gsap, h);
+            const ch = new TweenHandle(this._gsap, h, null, 0, [fn], null, { duration: 0, onComplete: fn, onCompleteParams: pArr });
+            ch._delayedCallFn = fn;
             ch._startTime = start;
             ch._parent = this;
             this._children.push(ch);
@@ -2801,7 +2819,14 @@ export class GsapWasm {
 
     _trackRootAnim(anim) {
         if (this._rootAnims.length > 512) {
-            this._rootAnims.splice(0, 256);
+            const live = [];
+            for (let i = 0; i < this._rootAnims.length; i++) {
+                const a = this._rootAnims[i];
+                if (a && !a._killed && (a._paused || a.isActive())) {
+                    live.push(a);
+                }
+            }
+            this._rootAnims = live;
         }
         this._rootAnims.push(anim);
     }
@@ -3223,6 +3248,7 @@ export class GsapWasm {
                 return;
             }
             if (anim instanceof TweenHandle) {
+                if (anim._killed) return;
                 if (onlyActive && !anim.isActive()) return;
                 const ts = anim._targets;
                 if (ts) {
@@ -3339,12 +3365,25 @@ export class GsapWasm {
 
     delayedCall(delay, fn, params = []) {
         this._ensureViews();
-        const h = this._w.wasm_delayed_call(delay);
-        if (h && fn) {
-            this._callbacks.set(h, { onComplete: () => fn(...params), isTimelineCall: false });
+        const d = Number.isFinite(+delay) ? Math.max(0, +delay) : 0;
+        const pArr = Array.isArray(params) ? params : (params !== undefined && params !== null ? [params] : []);
+        const h = this._w.wasm_delayed_call(d);
+        const cbFn = typeof fn === "function" ? fn : null;
+        if (h && cbFn) {
+            this._callbacks.set(h, {
+                onComplete: pArr.length > 0 ? () => cbFn(...pArr) : cbFn,
+                isTimelineCall: false,
+            });
         }
-        const handle = new TweenHandle(this, h, null, 0, null, null, { duration: +delay || 0 });
+        const targets = cbFn ? [cbFn] : [];
+        const handle = new TweenHandle(this, h, null, 0, targets, null, {
+            duration: d,
+            onComplete: cbFn,
+            onCompleteParams: pArr,
+        });
+        handle._delayedCallFn = cbFn;
         if (this._activeContext) this._activeContext._track(handle, []);
+        this._trackRootAnim(handle);
         return handle;
     }
 
@@ -3422,7 +3461,12 @@ export class GsapWasm {
         }
 
         const targetSet = new Set(list);
+        let hasFnTarget = false;
         for (const t of list) {
+            if (typeof t === "function") {
+                hasFnTarget = true;
+                continue;
+            }
             if (mask !== 0) {
                 const tid = typeof t === "number" ? t : this._targetMap.get(t);
                 if (tid !== undefined) this._w.wasm_kill_tweens_of(tid, mask);
@@ -3519,6 +3563,24 @@ export class GsapWasm {
                     }
                 }
             }
+        }
+
+        if (hasFnTarget && allProps) {
+            const seen = new Set();
+            const killMatchingDelayed = (anim) => {
+                if (!anim || seen.has(anim)) return;
+                seen.add(anim);
+                if (anim instanceof TimelineHandle) {
+                    const kids = anim._children ? anim._children.slice() : [];
+                    for (let i = 0; i < kids.length; i++) killMatchingDelayed(kids[i]);
+                    return;
+                }
+                if (anim instanceof TweenHandle && anim._delayedCallFn && targetSet.has(anim._delayedCallFn)) {
+                    anim.kill();
+                }
+            };
+            const roots = this._rootAnims.slice();
+            for (let i = 0; i < roots.length; i++) killMatchingDelayed(roots[i]);
         }
 
         if (this._awaiters.size > 0) {
@@ -3842,7 +3904,6 @@ export class GsapWasm {
                         if (cb.onComplete) cb.onComplete();
                     } else if (type === 5) {
                         if (cb.onComplete) cb.onComplete();
-                        if (!isTl && !cb.isTimelineCall) this._callbacks.delete(h);
                     } else if (type === 6) {
                         if (cb.onReverseComplete) cb.onReverseComplete();
                     }

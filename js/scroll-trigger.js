@@ -1038,6 +1038,184 @@ export class ScrollTriggerManager {
         return arr.map((e) => e.handle);
     }
 
+    /**
+     * GSAP ScrollTrigger.observe(vars) — creates an Observer instance tracked by ScrollTrigger & active gsap.context().
+     */
+    observe(vars = {}) {
+        let obs = null;
+        if (typeof this._observerCreate === "function") {
+            obs = this._observerCreate(vars);
+        } else if (this._gsap && this._gsap.Observer && typeof this._gsap.Observer.create === "function") {
+            obs = this._gsap.Observer.create(vars);
+        } else {
+            throw new Error("ScrollTrigger.observe() requires Observer plugin attached");
+        }
+        if (obs) {
+            if (!this._observers) this._observers = new Set();
+            this._observers.add(obs);
+            const origKill = typeof obs.kill === "function" ? obs.kill.bind(obs) : null;
+            if (origKill) {
+                obs.kill = () => {
+                    if (this._observers) this._observers.delete(obs);
+                    return origKill();
+                };
+            }
+            if (this._gsap && this._gsap._activeContext && typeof this._gsap._activeContext._track === "function") {
+                this._gsap._activeContext._track(obs, []);
+            }
+        }
+        return obs;
+    }
+
+    /**
+     * GSAP ScrollTrigger.normalizeScroll(value)
+     * - normalizeScroll()           -> returns active normalizer controller (or null)
+     * - normalizeScroll(false)      -> disables & kills active normalizer, returns null
+     * - normalizeScroll(true | cfg) -> enables/updates smooth wheel & touch scroll normalizer
+     */
+    normalizeScroll(value) {
+        if (value === undefined) {
+            return this._normalizer || null;
+        }
+        if (!value) {
+            if (this._normalizer && typeof this._normalizer.kill === "function") {
+                this._normalizer.kill();
+            }
+            this._normalizer = null;
+            return null;
+        }
+        const cfg = (typeof value === "object" && value !== null) ? { ...value } : {};
+        if (this._normalizer && typeof this._normalizer.kill === "function") {
+            this._normalizer.kill();
+        }
+        const target = resolveEl(cfg.target) || (typeof window !== "undefined" ? window : null);
+        const allowNested = Boolean(cfg.allowNestedScroll);
+        const lockAxis = Boolean(cfg.lockAxis);
+        const momentum = Number.isFinite(+cfg.momentum) ? Math.max(0, +cfg.momentum) : 0.92;
+        const manager = this;
+        let enabled = false;
+        let dead = false;
+        let lastTouchX = 0;
+        let lastTouchY = 0;
+        let touchActive = false;
+
+        const isNestedScrollable = (el, dx, dy) => {
+            const docBody = typeof document !== "undefined" ? document.body : null;
+            const docEl = typeof document !== "undefined" ? document.documentElement : null;
+            if (!allowNested || !el || el === target || el === docBody || el === docEl) {
+                return false;
+            }
+            const checkHoriz = Math.abs(dx) > Math.abs(dy);
+            let cur = el;
+            while (cur && cur !== target && cur !== docBody && cur !== docEl) {
+                const cs = typeof getComputedStyle === "function"
+                    ? (() => { try { return getComputedStyle(cur); } catch { return null; } })()
+                    : null;
+                if (checkHoriz) {
+                    if (typeof cur.scrollWidth === "number" && typeof cur.clientWidth === "number" && cur.scrollWidth > cur.clientWidth + 1) {
+                        const ov = cs ? (cs.overflowX || cs.overflow || "") : "";
+                        if (ov === "auto" || ov === "scroll") return true;
+                    }
+                } else {
+                    if (typeof cur.scrollHeight === "number" && typeof cur.clientHeight === "number" && cur.scrollHeight > cur.clientHeight + 1) {
+                        const ov = cs ? (cs.overflowY || cs.overflow || "") : "";
+                        if (ov === "auto" || ov === "scroll") return true;
+                    }
+                }
+                cur = cur.parentNode;
+            }
+            return false;
+        };
+
+        const applyDelta = (rawDx, rawDy, e) => {
+            if (allowNested && isNestedScrollable(e.target, rawDx, rawDy)) return;
+            const useX = lockAxis && Math.abs(rawDx) > Math.abs(rawDy);
+            const deltaY = useX ? 0 : rawDy;
+            const deltaX = (lockAxis && !useX) ? 0 : rawDx;
+            if (typeof e.preventDefault === "function" && e.cancelable !== false) {
+                e.preventDefault();
+            }
+            if (target && typeof target.scrollBy === "function") {
+                target.scrollBy(deltaX, deltaY);
+            } else if (target && typeof target.scrollTop === "number") {
+                target.scrollTop = Math.max(0, target.scrollTop + deltaY);
+                if (typeof target.scrollLeft === "number") {
+                    target.scrollLeft = Math.max(0, target.scrollLeft + deltaX);
+                }
+            }
+            manager.update();
+        };
+
+        const onWheel = (e) => {
+            if (!enabled || dead) return;
+            let scale = 1;
+            if (e.deltaMode === 1) scale = 16;
+            else if (e.deltaMode === 2) scale = (typeof window !== "undefined" && window.innerHeight) ? window.innerHeight : 800;
+            const dx = (Number.isFinite(e.deltaX) ? e.deltaX : 0) * scale;
+            const dy = (Number.isFinite(e.deltaY) ? e.deltaY : 0) * scale;
+            applyDelta(dx, dy, e);
+        };
+
+        const onTouchStart = (e) => {
+            if (!enabled || dead || !e.touches || e.touches.length === 0) return;
+            touchActive = true;
+            lastTouchX = e.touches[0].clientX || 0;
+            lastTouchY = e.touches[0].clientY || 0;
+        };
+        const onTouchMove = (e) => {
+            if (!enabled || dead || !touchActive || !e.touches || e.touches.length === 0) return;
+            const cx = e.touches[0].clientX || 0;
+            const cy = e.touches[0].clientY || 0;
+            const dx = lastTouchX - cx;
+            const dy = lastTouchY - cy;
+            lastTouchX = cx;
+            lastTouchY = cy;
+            applyDelta(dx, dy, e);
+        };
+        const onTouchEnd = () => { touchActive = false; };
+
+        const controller = {
+            target,
+            config: { ...cfg, allowNestedScroll: allowNested, lockAxis, momentum },
+            get isEnabled() { return enabled && !dead; },
+            enable() {
+                if (dead || enabled) return controller;
+                enabled = true;
+                if (target && typeof target.addEventListener === "function") {
+                    target.addEventListener("wheel", onWheel, { passive: false });
+                    target.addEventListener("touchstart", onTouchStart, { passive: true });
+                    target.addEventListener("touchmove", onTouchMove, { passive: false });
+                    target.addEventListener("touchend", onTouchEnd, { passive: true });
+                    target.addEventListener("touchcancel", onTouchEnd, { passive: true });
+                }
+                return controller;
+            },
+            disable() {
+                if (!enabled) return controller;
+                enabled = false;
+                touchActive = false;
+                if (target && typeof target.removeEventListener === "function") {
+                    target.removeEventListener("wheel", onWheel);
+                    target.removeEventListener("touchstart", onTouchStart);
+                    target.removeEventListener("touchmove", onTouchMove);
+                    target.removeEventListener("touchend", onTouchEnd);
+                    target.removeEventListener("touchcancel", onTouchEnd);
+                }
+                return controller;
+            },
+            kill() {
+                controller.disable();
+                dead = true;
+                if (manager._normalizer === controller) {
+                    manager._normalizer = null;
+                }
+            },
+        };
+        controller.enable();
+        this._normalizer = controller;
+        return controller;
+    }
+
     clearScrollMemory() {
         for (const entry of this._entries.values()) {
             entry.lastScrollPos = null;
@@ -1050,6 +1228,16 @@ export class ScrollTriggerManager {
     }
 
     killAll() {
+        if (this._normalizer && typeof this._normalizer.kill === "function") {
+            this._normalizer.kill();
+            this._normalizer = null;
+        }
+        if (this._observers) {
+            for (const obs of Array.from(this._observers)) {
+                if (obs && typeof obs.kill === "function") obs.kill();
+            }
+            this._observers.clear();
+        }
         for (const entry of Array.from(this._entries.values())) {
             entry.handle.kill();
         }
@@ -1057,6 +1245,11 @@ export class ScrollTriggerManager {
             if (typeof el.removeEventListener === "function") el.removeEventListener("scroll", fn);
         }
         this._scrollerListeners.clear();
+        if (this._listening && typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+            window.removeEventListener("scroll", this._onScroll);
+            window.removeEventListener("resize", this._onResize);
+        }
+        this._listening = false;
         if (this._resizeObserver) {
             this._resizeObserver.disconnect();
             this._resizeObserver = null;

@@ -1883,6 +1883,124 @@ static void test_adversarial_contracts(void) {
         CHECK_NEAR(sx, 50.0, 1.0, "C-3: SHORTEN_10X auto-duration scrub is 50ms (50% at 25ms => x=50, not double-shortened)");
         gsap_host_destroy(c3h);
     }
+
+    /* Section V: Native Host Label Enumeration & tween_from_to_label + Scrub Introspection (v3.7) */
+    {
+        alloc_tracker_t trv = {0};
+        gsap_host_config_t vcfg = gsap_host_default_config();
+        vcfg.alloc_fn = tracked_alloc; vcfg.free_fn = tracked_free; vcfg.alloc_ctx = &trv;
+        gsap_host_t *vh = NULL;
+        CHECK(gsap_host_create(&vcfg, &vh) == GSAP_STATUS_OK, "V: create host");
+
+        gsap_binding_t vb = GSAP_INVALID_HANDLE;
+        gsap_view_ref_t vv = { 9701, 1, 0 };
+        CHECK(gsap_host_bind(vh, vv, NULL, &vb) == GSAP_STATUS_OK, "V: bind");
+
+        gsap_host_tl_desc_t tld = gsap_host_tl_default_desc();
+        tld.paused = 1u;
+        gsap_host_tl_t vtl = GSAP_INVALID_HANDLE;
+        CHECK(gsap_host_tl_create(vh, &tld, &vtl) == GSAP_STATUS_OK, "V: tl_create");
+
+        gsap_anim_desc_t ad;
+        memset(&ad, 0, sizeof(ad));
+        ad.struct_size = sizeof(ad);
+        ad.prop_count = 1; ad.prop_ids[0] = GSAP_PROP_X; ad.to_vals[0] = 400.0;
+        ad.duration_ns = 1000ULL * NS_PER_MS;
+        ad.ease_id = GSAP_EASE_NONE;
+        CHECK(gsap_host_tl_add(vh, vtl, vb, &ad, 0, NULL) == GSAP_STATUS_OK, "V: tl_add");
+
+        /* Label count & enumeration */
+        CHECK(gsap_host_tl_label_count(vh, vtl) == 0u, "V: initial label_count == 0");
+        CHECK(gsap_host_tl_add_label(vh, vtl, "intro", 200ULL * NS_PER_MS) == GSAP_STATUS_OK, "V: add intro");
+        CHECK(gsap_host_tl_add_label(vh, vtl, "middle_stage", 500ULL * NS_PER_MS) == GSAP_STATUS_OK, "V: add middle_stage");
+        CHECK(gsap_host_tl_add_label(vh, vtl, "finale", 900ULL * NS_PER_MS) == GSAP_STATUS_OK, "V: add finale");
+        CHECK(gsap_host_tl_label_count(vh, vtl) == 3u, "V: label_count == 3");
+
+        uint64_t allocs_v0 = trv.alloc_calls;
+        char lbuf[32];
+        uint64_t lns = 0u;
+        CHECK(gsap_host_tl_get_label_at(vh, vtl, 0u, lbuf, sizeof(lbuf), &lns) == GSAP_STATUS_OK, "V: get_label_at(0)");
+        CHECK(strcmp(lbuf, "intro") == 0 && lns == 200ULL * NS_PER_MS, "V: label 0 matches intro @ 200ms");
+        CHECK(gsap_host_tl_get_label_at(vh, vtl, 1u, lbuf, sizeof(lbuf), &lns) == GSAP_STATUS_OK, "V: get_label_at(1)");
+        CHECK(strcmp(lbuf, "middle_stage") == 0 && lns == 500ULL * NS_PER_MS, "V: label 1 matches middle_stage @ 500ms");
+        /* Bounded truncation test (Audit #12 C-3: explicit CAPACITY_EXCEEDED + NUL-terminated prefix) */
+        char small_buf[7];
+        CHECK(gsap_host_tl_get_label_at(vh, vtl, 1u, small_buf, sizeof(small_buf), NULL) == GSAP_STATUS_CAPACITY_EXCEEDED, "V: truncated name_cap=7 returns CAPACITY_EXCEEDED");
+        CHECK(strcmp(small_buf, "middle") == 0, "V: truncated name is safely NUL-terminated");
+        CHECK(GSAP_HOST_LABEL_NAME_MAX == 32u, "V: GSAP_HOST_LABEL_NAME_MAX exported");
+        /* Out-of-bounds & invalid arg guards */
+        CHECK(gsap_host_tl_get_label_at(vh, vtl, 3u, lbuf, sizeof(lbuf), &lns) == GSAP_STATUS_INVALID_ARG, "V: OOB label index rejected");
+        CHECK(gsap_host_tl_get_label_at(vh, vtl, 0u, lbuf, 0u, &lns) == GSAP_STATUS_INVALID_ARG, "V: name_cap=0 with non-NULL out_name rejected");
+        CHECK(gsap_host_tl_get_label_at(vh, vtl, 2u, NULL, 0u, &lns) == GSAP_STATUS_OK && lns == 900ULL * NS_PER_MS, "V: NULL out_name returns time");
+        /* Audit #12 C-2: nanosecond boundary near 18e18 rejected cleanly & max valid round-trips */
+        CHECK(gsap_host_tl_add_label(vh, vtl, "too_big", 17999999999999999500ULL) == GSAP_STATUS_INVALID_ARG, "C-2: near-18e18 ns rounding hazard rejected");
+
+        /* Scrub introspection before / during / after tween_from_to_label */
+        CHECK(!gsap_host_tl_is_scrubbing(vh, vtl), "V: is_scrubbing false initially");
+        CHECK_NEAR(gsap_host_tl_get_scrub_progress(vh, vtl), 0.0, 1e-9, "V: get_scrub_progress 0.0 initially");
+
+        gsap_host_tl_scrub_desc_t sd = gsap_host_tl_scrub_default_desc();
+        sd.duration_ns = 200ULL * NS_PER_MS;
+        sd.ease_id = GSAP_EASE_NONE;
+        /* Missing label rejected without starting scrub */
+        CHECK(gsap_host_tl_tween_from_to_label(vh, vtl, "intro", "missing", &sd) == GSAP_STATUS_INVALID_ARG, "V: missing to_label rejected");
+        CHECK(!gsap_host_tl_is_scrubbing(vh, vtl), "V: failed tween_from_to_label keeps is_scrubbing false");
+
+        /* Forward scrub: intro (200ms -> x=80) to finale (900ms -> x=360) over 200ms */
+        CHECK(gsap_host_tl_tween_from_to_label(vh, vtl, "intro", "finale", &sd) == GSAP_STATUS_OK, "V: tween_from_to_label intro->finale");
+        CHECK(gsap_host_tl_is_scrubbing(vh, vtl), "V: is_scrubbing true after start");
+        CHECK_NEAR(gsap_host_tl_get_scrub_progress(vh, vtl), 0.0, 1e-9, "V: scrub_progress 0.0 right after start");
+        double vx = -1.0;
+        gsap_host_get_prop(vh, vb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 80.0, 0.5, "V: immediately jumped to intro (x=80)");
+
+        uint64_t vt = 0ULL;
+        vt += 50ULL * NS_PER_MS; gsap_host_advance(vh, vt);
+        vt += 50ULL * NS_PER_MS; gsap_host_advance(vh, vt); /* 100ms / 200ms = 0.5 */
+        CHECK(gsap_host_tl_is_scrubbing(vh, vtl), "V: is_scrubbing true at midpoint");
+        CHECK_NEAR(gsap_host_tl_get_scrub_progress(vh, vtl), 0.5, 1e-6, "V: scrub_progress == 0.5 at midpoint");
+        gsap_host_get_prop(vh, vb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 220.0, 1.0, "V: midpoint x == 220 (tl=550ms)");
+
+        /* Finish scrub */
+        vt += 50ULL * NS_PER_MS; gsap_host_advance(vh, vt);
+        vt += 50ULL * NS_PER_MS; gsap_host_advance(vh, vt);
+        CHECK(!gsap_host_tl_is_scrubbing(vh, vtl), "V: is_scrubbing false after completion");
+        CHECK_NEAR(gsap_host_tl_get_scrub_progress(vh, vtl), 0.0, 1e-9, "V: scrub_progress 0.0 after completion");
+        gsap_host_get_prop(vh, vb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 360.0, 0.5, "V: completed at finale (x=360)");
+
+        /* Backward label-to-label scrub + cancel mid-flight */
+        CHECK(gsap_host_tl_tween_from_to_label(vh, vtl, "finale", "intro", &sd) == GSAP_STATUS_OK, "V: reverse finale->intro");
+        CHECK(gsap_host_tl_is_scrubbing(vh, vtl), "V: reverse is_scrubbing true");
+        vt += 50ULL * NS_PER_MS; gsap_host_advance(vh, vt); /* 25% */
+        CHECK_NEAR(gsap_host_tl_get_scrub_progress(vh, vtl), 0.25, 1e-6, "V: reverse scrub_progress == 0.25");
+        CHECK(gsap_host_tl_cancel_scrub(vh, vtl) == GSAP_STATUS_OK, "V: cancel_scrub");
+        CHECK(!gsap_host_tl_is_scrubbing(vh, vtl), "V: is_scrubbing false after cancel");
+        CHECK_NEAR(gsap_host_tl_get_scrub_progress(vh, vtl), 0.0, 1e-9, "V: scrub_progress 0.0 after cancel");
+
+        /* Audit #12 C-1: Runtime set_reduced_motion(COMPLETE_IMMEDIATELY) snap-completes live scrub! */
+        sd.cb_flags = GSAP_CB_START | GSAP_CB_COMPLETE;
+        sd.user_tag = 888;
+        CHECK(gsap_host_tl_tween_from_to_label(vh, vtl, "intro", "finale", &sd) == GSAP_STATUS_OK, "C-1: start live scrub");
+        CHECK(gsap_host_tl_is_scrubbing(vh, vtl), "C-1: live scrub active before policy switch");
+        gsap_host_set_reduced_motion(vh, GSAP_REDUCED_MOTION_COMPLETE_IMMEDIATELY);
+        CHECK(!gsap_host_tl_is_scrubbing(vh, vtl), "C-1: runtime COMPLETE_IMMEDIATELY snap-completed live scrub");
+        CHECK(gsap_host_next_wake(vh).kind == GSAP_WAKE_IDLE, "C-1: wake IDLE after runtime snap-complete");
+        gsap_host_get_prop(vh, vb, GSAP_PROP_X, &vx);
+        CHECK_NEAR(vx, 360.0, 0.5, "C-1: live scrub snapped cleanly to finale (x=360)");
+        gsap_host_set_reduced_motion(vh, GSAP_REDUCED_MOTION_NONE);
+
+        CHECK(trv.alloc_calls == allocs_v0, "V: 0 steady-state heap allocations for label enum & tween_from_to_label");
+
+        /* Stale handle guards after destroy */
+        CHECK(gsap_host_tl_destroy(vh, vtl) == GSAP_STATUS_OK, "V: tl_destroy");
+        CHECK(!gsap_host_tl_is_scrubbing(vh, vtl), "V: stale is_scrubbing == false");
+        CHECK(gsap_host_tl_label_count(vh, vtl) == 0u, "V: stale label_count == 0");
+        CHECK(gsap_host_tl_get_label_at(vh, vtl, 0u, lbuf, sizeof(lbuf), &lns) == GSAP_STATUS_STALE_HANDLE, "V: stale get_label_at");
+        CHECK(gsap_host_tl_tween_from_to_label(vh, vtl, "intro", "finale", &sd) == GSAP_STATUS_STALE_HANDLE, "V: stale tween_from_to_label");
+        gsap_host_destroy(vh);
+    }
 }
 
 /* ============================================================================

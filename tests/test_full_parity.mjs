@@ -2315,4 +2315,254 @@ test("34. v3.6 Zero-Knowledge Audit #11 hardening (J-1..J-7: SlowMo linearRatio=
         `J-7: negative distribute stagger starts from end (t3=${revTargets[3].x}, t0=${revTargets[0].x})`);
 });
 
+let v37DelayedPromise = null;
+let v37DelayedDone = false;
+test("35. v3.7 ScrollTrigger.observe(), normalizeScroll(), ShadowRoot/multi-scope selector() & delayedCall full parity", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // 1. ScrollTrigger.observe(vars) delegates to Observer
+    const listeners = Object.create(null);
+    const mockTarget = {
+        addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+        removeEventListener(type, fn) {
+            if (!listeners[type]) return;
+            listeners[type] = listeners[type].filter((f) => f !== fn);
+        },
+        scrollTop: 0,
+        scrollLeft: 0,
+        scrollBy(dx, dy) { this.scrollLeft += dx; this.scrollTop += dy; },
+    };
+    let obsDown = 0;
+    let lastDy = 0;
+    const obs = g.scrollTrigger.observe({
+        target: mockTarget,
+        type: "wheel",
+        onDown: (self) => { obsDown++; lastDy = self.deltaY; },
+    });
+    assert.ok(obs && obs.isEnabled, "ScrollTrigger.observe() created active Observer");
+    for (const fn of (listeners.wheel || [])) fn({ deltaX: 0, deltaY: 60, preventDefault() {} });
+    assert.equal(obsDown, 1, "ScrollTrigger.observe() fired onDown on wheel");
+    assert.equal(lastDy, 60, "ScrollTrigger.observe() reported deltaY=60");
+    obs.kill();
+    assert.equal(obs.isEnabled, false, "ScrollTrigger.observe().kill() disabled Observer");
+
+    // 2. ScrollTrigger.normalizeScroll(true | cfg | false)
+    assert.equal(g.scrollTrigger.normalizeScroll(), null, "normalizeScroll() null before activation");
+    const norm = g.scrollTrigger.normalizeScroll({ target: mockTarget, lockAxis: true, allowNestedScroll: true });
+    assert.ok(norm && norm.isEnabled, "normalizeScroll(cfg) returned enabled controller");
+    assert.equal(g.scrollTrigger.normalizeScroll(), norm, "normalizeScroll() getter returns active controller");
+    let prevented = false;
+    for (const fn of (listeners.wheel || [])) {
+        fn({ deltaX: 12, deltaY: 80, cancelable: true, preventDefault() { prevented = true; } });
+    }
+    assert.equal(prevented, true, "normalizeScroll prevented default wheel");
+    assert.equal(mockTarget.scrollTop, 80, "normalizeScroll scrolled Y by 80");
+    assert.equal(mockTarget.scrollLeft, 0, "normalizeScroll lockAxis locked X to 0 when |dy|>|dx|");
+    norm.disable();
+    assert.equal(norm.isEnabled, false, "normalizeScroll.disable() toggled off");
+    norm.enable();
+    assert.equal(norm.isEnabled, true, "normalizeScroll.enable() toggled back on");
+    assert.equal(g.scrollTrigger.normalizeScroll(false), null, "normalizeScroll(false) killed & cleared normalizer");
+    assert.equal(g.scrollTrigger.normalizeScroll(), null, "normalizeScroll() returns null after disable");
+
+    // 3. gsap.utils.selector(scope): ShadowRoot, multi-element array, null React ref safety
+    const elA = { id: "a" };
+    const elB = { id: "b" };
+    const elC = { id: "c" };
+    const shadowMock = {
+        nodeType: 11,
+        querySelectorAll: (q) => (q === ".tile" ? [elA, elB] : []),
+    };
+    const panel2Mock = {
+        nodeType: 1,
+        querySelectorAll: (q) => (q === ".tile" ? [elB, elC] : []),
+    };
+    const qShadow = g.utils.selector(shadowMock);
+    assert.deepEqual(qShadow(".tile"), [elA, elB], "selector(shadowRoot) queries ShadowRoot");
+
+    const nullRef = { current: null };
+    const qNullRef = g.utils.selector(nullRef);
+    assert.deepEqual(qNullRef(".tile"), [], "selector({ current: null }) returns [] (never leaks to document!)");
+    nullRef.current = shadowMock;
+    assert.deepEqual(qNullRef(".tile"), [elA, elB], "selector(ref) resolves dynamically once ref.current mounts");
+
+    const qMulti = g.utils.selector([shadowMock, panel2Mock]);
+    assert.deepEqual(qMulti(".tile"), [elA, elB, elC], "selector([scope1, scope2]) returns deduplicated union");
+
+    // 4. gsap.delayedCall() full parity: getTweensOf(fn), isTweening(fn), killTweensOf(fn), pause/resume, await!
+    let firedA = 0;
+    let firedArgs = null;
+    const fnA = (x, y) => { firedA++; firedArgs = [x, y]; };
+    const dcA = g.delayedCall(0.5, fnA, ["ok", 42]);
+    assert.equal(g.getTweensOf(fnA).length, 1, "getTweensOf(fn) finds active delayedCall");
+    assert.equal(g.isTweening(fnA), true, "isTweening(fn) is true while delayedCall pending");
+    dcA.pause();
+    g.tick(0.6);
+    assert.equal(firedA, 0, "paused delayedCall did not fire");
+    dcA.resume();
+    v37DelayedPromise = Promise.resolve(dcA).then(() => { v37DelayedDone = true; });
+    g.tick(0.3);
+    assert.equal(firedA, 0, "delayedCall still pending at 0.3s");
+    g.tick(0.3);
+    assert.equal(firedA, 1, "delayedCall fired after 0.6s");
+    assert.deepEqual(firedArgs, ["ok", 42], "delayedCall forwarded params accurately");
+
+    // killTweensOf(fn) kills BOTH root & timeline-nested delayedCalls!
+    let killedFired = 0;
+    const fnKill = () => { killedFired++; };
+    g.delayedCall(0.4, fnKill);
+    const tlNest = g.timeline();
+    tlNest.add(g.delayedCall(0.3, fnKill), 0);
+    assert.equal(g.getTweensOf(fnKill).length, 2, "getTweensOf(fn) finds both root & nested delayedCalls");
+    g.killTweensOf(fnKill);
+    g.tick(1.0);
+    assert.equal(killedFired, 0, "killTweensOf(fn) prevented both root & nested delayedCalls from firing");
+    assert.equal(g.isTweening(fnKill), false, "isTweening(fn) false after killTweensOf(fn)");
+});
+
+if (v37DelayedPromise) {
+    await v37DelayedPromise;
+    assert.equal(v37DelayedDone, true, "await gsap.delayedCall() resolved cleanly on completion");
+}
+
+let audit12NestPromise = null;
+let audit12NestResolved = false;
+test("36. v3.7 Zero-Knowledge Audit #12 hardening (J-1..J-11: SSR/custom-target normalizeScroll, Observer disable/ctx/reset, selector try/catch & dedup, delayedCall restart/eventCallback/nested-await/_rootAnims)", () => {
+    const g = createGsapSync({ maxTargets: 64, maxTweens: 128, maxTimelines: 32 });
+
+    // J-1 & J-2: SSR document-less custom scrollable target normalizeScroll + deltaMode + touch + normalized config
+    const customListeners = Object.create(null);
+    const customScroller = {
+        scrollHeight: 1000,
+        clientHeight: 300,
+        scrollTop: 0,
+        scrollLeft: 0,
+        addEventListener(t, f) { (customListeners[t] ||= []).push(f); },
+        removeEventListener(t, f) { if (customListeners[t]) customListeners[t] = customListeners[t].filter((x) => x !== f); },
+    };
+    const childEl = { parentNode: customScroller, scrollHeight: 40, clientHeight: 40 };
+    const norm = g.scrollTrigger.normalizeScroll({ target: customScroller, allowNestedScroll: true, momentum: -5 });
+    assert.equal(norm.config.momentum, 0, "J-2: controller.config exposes normalized momentum=0");
+    let prev = false;
+    for (const f of (customListeners.wheel || [])) {
+        f({ target: childEl, deltaX: 0, deltaY: 3, deltaMode: 1, cancelable: true, preventDefault() { prev = true; } });
+    }
+    assert.equal(prev, true, "J-1: custom scrollable target wheel prevented (did not treat target itself as nested!)");
+    assert.equal(customScroller.scrollTop, 48, "J-2: deltaMode=1 (lines) scaled 3 * 16 = 48px");
+    for (const f of (customListeners.touchstart || [])) f({ touches: [{ clientX: 0, clientY: 100 }] });
+    for (const f of (customListeners.touchmove || [])) f({ target: childEl, touches: [{ clientX: 0, clientY: 60 }], cancelable: true, preventDefault() {} });
+    assert.equal(customScroller.scrollTop, 88, "J-2: touchmove scrolled +40px cleanly");
+
+    // J-3 & J-4: Observer tracked by context & killAll & reset; disable() blocks pointerup onClick/onRelease & detaches listeners
+    let clicks = 0, releases = 0;
+    let obsBound = null;
+    const ctx = g.context(() => {
+        obsBound = g.scrollTrigger.observe({
+            target: customScroller,
+            type: "pointer,wheel",
+            onClick: () => { clicks++; },
+            onRelease: () => { releases++; },
+        });
+    });
+    for (const f of (customListeners.pointerdown || [])) f({ clientX: 10, clientY: 10 });
+    obsBound.disable();
+    assert.equal(obsBound.isEnabled, false, "J-4: Observer.isEnabled false after disable");
+    for (const f of (customListeners.pointerup || [])) f({ clientX: 10, clientY: 10 });
+    assert.equal(clicks, 0, "J-4: disabled Observer did not fire onClick on pointerup");
+    assert.equal(releases, 0, "J-4: disabled Observer did not fire onRelease on pointerup");
+    obsBound.enable();
+    ctx.revert();
+    assert.equal(obsBound.isEnabled, false, "J-3: ctx.revert() killed ScrollTrigger.observe() instance");
+    g.reset();
+    assert.equal(g.scrollTrigger.normalizeScroll(), null, "J-3: gsap.reset() killed normalizeScroll & cleaned listeners");
+    assert.equal((customListeners.wheel || []).length, 0, "J-3: zero leaked wheel listeners after reset");
+
+    // J-5 & J-6: selector invalid CSS safety, toArray null-skip & Set resolution, consistent single-root dedup
+    const el1 = { id: "1" }, el2 = { id: "2" };
+    const throwRoot = {
+        querySelectorAll(q) {
+            if (q === "[[bad") throw new SyntaxError("Invalid selector");
+            if (q === ".a") return [el1, el2];
+            if (q === ".b") return [el2];
+            return [];
+        },
+    };
+    const qSafe = g.utils.selector(throwRoot);
+    assert.deepEqual(qSafe("[[bad"), [], "J-5: invalid CSS selector returns [] without throwing");
+    assert.deepEqual(qSafe(""), [], "J-5: empty selector returns []");
+    assert.deepEqual(qSafe([".a", ".b"]), [el1, el2], "J-6: single-root selector deduplicates results");
+    assert.deepEqual(g.utils.toArray([el1, null, undefined, new Set([".b"])], throwRoot), [el1, el2], "J-6: toArray skips null/undefined & resolves Set strings");
+
+    // J-7: delayedCall survives restart() AND timeline restart()!
+    let dcHits = 0;
+    const fnRestart = () => { dcHits++; };
+    const dcR = g.delayedCall(0.2, fnRestart);
+    g.tick(0.25);
+    assert.equal(dcHits, 1, "J-7: delayedCall fired first time");
+    assert.equal(typeof dcR.eventCallback("onComplete"), "function", "J-7: eventCallback('onComplete') retained after first fire");
+    dcR.restart();
+    g.tick(0.25);
+    assert.equal(dcHits, 2, "J-7: delayedCall fired again after restart()");
+
+    let tlDcHits = 0;
+    const tlR = g.timeline();
+    tlR.add(g.delayedCall(0.15, () => { tlDcHits++; }), 0);
+    g.tick(0.2);
+    assert.equal(tlDcHits, 1, "J-7: timeline-nested delayedCall fired");
+    tlR.restart();
+    g.tick(0.2);
+    assert.equal(tlDcHits, 2, "J-7: timeline-nested delayedCall fired again on tl.restart()");
+
+    // J-9: eventCallback('onComplete', newFn) syncs _delayedCallFn & never fires synchronously on killed tween
+    let swappedOld = 0, swappedNew = 0, killedFire = 0;
+    const fnOld = () => { swappedOld++; };
+    const fnNew = () => { swappedNew++; };
+    const dcSwap = g.delayedCall(0.3, fnOld);
+    dcSwap.eventCallback("onComplete", fnNew);
+    assert.equal(g.isTweening(fnOld), false, "J-9: old fn no longer tracked after eventCallback swap");
+    assert.equal(g.isTweening(fnNew), true, "J-9: new fn tracked after eventCallback swap");
+    g.killTweensOf(fnNew);
+    assert.equal(g.getTweensOf(fnNew).length, 0, "J-10: killed delayedCall excluded from getTweensOf(fn)");
+    dcSwap.eventCallback("onComplete", () => { killedFire++; });
+    assert.equal(killedFire, 0, "J-9: eventCallback('onComplete') on killed tween does NOT fire synchronously");
+
+    // J-10: delayedCall inside timeline becomes inactive & resolves await dc when parent passes end; tl.call(fn) killable
+    let nestFired = 0;
+    const tlN = g.timeline();
+    const dcN = g.delayedCall(0.2, () => { nestFired++; });
+    tlN.add(dcN, 0);
+    tlN.to({ x: 0 }, { x: 10, duration: 0.5 }, 0);
+    audit12NestPromise = Promise.resolve(dcN).then(() => { audit12NestResolved = true; });
+    g.tick(0.6);
+    assert.equal(nestFired, 1, "J-10: nested delayedCall fired");
+    assert.equal(dcN.isActive(), false, "J-10: nested delayedCall isActive() === false after completion");
+
+    let tlCallKilled = 0;
+    const fnTlCall = () => { tlCallKilled++; };
+    const tlC = g.timeline();
+    tlC.call(fnTlCall, [], 0.2);
+    g.killTweensOf(fnTlCall);
+    g.tick(0.4);
+    assert.equal(tlCallKilled, 0, "J-10: killTweensOf(fn) killed tl.call(fn)");
+
+    // J-11: > 512 short tweens must NEVER evict a still-live long delayedCall from _rootAnims!
+    let longFired = 0;
+    const longFn = () => { longFired++; };
+    g.delayedCall(5.0, longFn);
+    const dummy = { x: 0 };
+    for (let i = 0; i < 600; i++) {
+        g.to(dummy, { x: i, duration: 0.01 });
+        g.tick(0.002);
+    }
+    assert.equal(g.isTweening(longFn), true, "J-11: long delayedCall survived 600 short tweens in _rootAnims");
+    g.killTweensOf(longFn);
+    g.tick(6.0);
+    assert.equal(longFired, 0, "J-11: killTweensOf(longFn) succeeded after 600 short tweens");
+});
+
+if (audit12NestPromise) {
+    await audit12NestPromise;
+    assert.equal(audit12NestResolved, true, "J-10: await timeline-nested delayedCall resolved cleanly");
+}
+
 console.log(`ALL ${passed} FULL-PARITY TESTS PASSED!`);

@@ -238,23 +238,38 @@ export function createUtils(gsap) {
         return `${fn(parseFloat(v))}${u}`;
     };
 
+    const safeQSA = (root, q) => {
+        if (typeof q !== "string" || !q.trim() || !root || typeof root.querySelectorAll !== "function") return [];
+        try {
+            return Array.from(root.querySelectorAll(q));
+        } catch {
+            return [];
+        }
+    };
+
     const toArray = (targets, scope) => {
         if (targets === null || targets === undefined) return [];
         if (typeof targets === "string") {
-            const root = (typeof scope === "string" && typeof document !== "undefined")
-                ? document.querySelector(scope)
-                : (scope || (typeof document !== "undefined" ? document : null));
-            if (root && typeof root.querySelectorAll === "function") {
-                return Array.from(root.querySelectorAll(targets));
+            let root = scope;
+            if (typeof window !== "undefined" && root === window) root = root.document;
+            if (typeof root === "string" && typeof document !== "undefined") {
+                try { root = document.querySelector(root); } catch { root = null; }
+            } else if (root === undefined || root === null) {
+                root = typeof document !== "undefined" ? document : null;
             }
-            return [];
+            return safeQSA(root, targets);
         }
-        if (Array.isArray(targets)) {
+        if (
+            Array.isArray(targets) ||
+            (typeof targets === "object" && !targets.nodeType &&
+             (typeof window === "undefined" || targets !== window) &&
+             typeof targets[Symbol.iterator] === "function")
+        ) {
             const out = [];
             for (const item of targets) {
-                if (Array.isArray(item) || (item && typeof item === "object" && typeof item[Symbol.iterator] === "function" && typeof item !== "string")) {
-                    out.push(...toArray(item, scope));
-                } else if (typeof item === "string") {
+                if (item === null || item === undefined) continue;
+                if (typeof item === "string" || Array.isArray(item) ||
+                    (typeof item === "object" && !item.nodeType && (typeof window === "undefined" || item !== window) && typeof item[Symbol.iterator] === "function")) {
                     out.push(...toArray(item, scope));
                 } else {
                     out.push(item);
@@ -262,17 +277,80 @@ export function createUtils(gsap) {
             }
             return out;
         }
-        if (typeof targets === "object" && typeof targets[Symbol.iterator] === "function") {
-            return Array.from(targets);
-        }
         return [targets];
     };
 
     const selector = (scope) => (q) => {
+        if (q === null || q === undefined) return [];
+        if (typeof q === "string" && !q.trim()) return [];
+        if (scope === undefined) {
+            const res = toArray(q, typeof document !== "undefined" ? document : null);
+            return res.length > 1 ? Array.from(new Set(res)) : res;
+        }
         let root = scope;
-        if (root && typeof root === "object" && "current" in root) root = root.current;
-        if (typeof root === "string" && typeof document !== "undefined") root = document.querySelector(root);
-        return toArray(q, root);
+        if (root && typeof root === "object" && (typeof window === "undefined" || root !== window) && "current" in root) {
+            root = root.current;
+            if (!root) return [];
+        }
+        if (typeof window !== "undefined" && root === window) {
+            root = root.document;
+        }
+        if (root === null || root === undefined) return [];
+
+        let roots = null;
+        if (typeof root === "string") {
+            if (typeof document === "undefined") return [];
+            roots = safeQSA(document, root);
+            if (roots.length === 0) return [];
+        } else if (typeof root.querySelectorAll === "function") {
+            roots = [root];
+        } else if (
+            Array.isArray(root) ||
+            (typeof root === "object" && (typeof root[Symbol.iterator] === "function" || (typeof root.length === "number" && root.length >= 0)))
+        ) {
+            roots = [];
+            for (const item of Array.from(root)) {
+                if (!item) continue;
+                let unwrapped = (typeof window !== "undefined" && item === window) ? item.document : item;
+                if (unwrapped && typeof unwrapped === "object" && (typeof window === "undefined" || unwrapped !== window) && "current" in unwrapped) {
+                    unwrapped = unwrapped.current;
+                }
+                if (unwrapped && typeof unwrapped.querySelectorAll === "function") {
+                    roots.push(unwrapped);
+                } else if (typeof unwrapped === "string" && typeof document !== "undefined") {
+                    roots.push(...safeQSA(document, unwrapped));
+                }
+            }
+            if (roots.length === 0) return [];
+        } else {
+            return [];
+        }
+
+        const seen = new Set();
+        const out = [];
+        if (typeof q !== "string") {
+            for (const r of roots) {
+                for (const el of toArray(q, r)) {
+                    if (el !== null && el !== undefined && !seen.has(el)) {
+                        seen.add(el);
+                        out.push(el);
+                    }
+                }
+            }
+            return out;
+        }
+
+        for (const r of roots) {
+            const matched = safeQSA(r, q);
+            for (let i = 0; i < matched.length; i++) {
+                const el = matched[i];
+                if (!seen.has(el)) {
+                    seen.add(el);
+                    out.push(el);
+                }
+            }
+        }
+        return out;
     };
 
     const distribute = (cfg = {}) => {
@@ -1317,6 +1395,9 @@ export class Observer {
         };
         this._onPointerMove = (e) => {
             if (!this._enabled || !this._isDown) return;
+            if (this.vars.preventDefault && typeof e.preventDefault === "function" && e.cancelable !== false) {
+                e.preventDefault();
+            }
             const cx = e.clientX || 0, cy = e.clientY || 0;
             if (!this._moved && Math.hypot(cx - this._startX, cy - this._startY) < this._dragMin) return;
             this._moved = true;
@@ -1333,28 +1414,62 @@ export class Observer {
             this._emit(e);
         };
         this._onPointerUp = (e) => {
-            if (!this._isDown) return;
+            if (!this._enabled || !this._isDown) return;
             this._isDown = false;
             if (!this._moved && this.vars.onClick) this.vars.onClick(this, e);
             if (this.vars.onRelease) this.vars.onRelease(this, e);
         };
+        this._onPointerCancel = (e) => {
+            if (!this._isDown) return;
+            this._isDown = false;
+            if (this._enabled && this.vars.onRelease) this.vars.onRelease(this, e);
+        };
         this._onHover = (e) => { if (this._enabled && this.vars.onHover) this.vars.onHover(this, e); };
         this._onHoverEnd = (e) => { if (this._enabled && this.vars.onHoverEnd) this.vars.onHoverEnd(this, e); };
 
-        if (this._target && typeof this._target.addEventListener === "function") {
-            const opts = { passive: !vars.preventDefault };
-            if (this._type.includes("wheel")) this._target.addEventListener("wheel", this._onWheel, opts);
-            if (this._type.includes("pointer") || this._type.includes("touch")) {
-                this._target.addEventListener("pointerdown", this._onPointerDown, opts);
-                this._target.addEventListener("pointermove", this._onPointerMove, opts);
-                this._target.addEventListener("pointerup", this._onPointerUp, opts);
-                if (this.vars.onHover) this._target.addEventListener("pointerenter", this._onHover, opts);
-                if (this.vars.onHoverEnd) this._target.addEventListener("pointerleave", this._onHoverEnd, opts);
-            }
-        }
+        this._attached = false;
+        this._killed = false;
+        this._attach();
     }
 
     static create(vars) { return new Observer(vars); }
+
+    _attach() {
+        if (this._attached || this._killed || !this._target || typeof this._target.addEventListener !== "function") return;
+        const opts = { passive: !this.vars.preventDefault };
+        if (this._type.includes("wheel")) this._target.addEventListener("wheel", this._onWheel, opts);
+        if (this._type.includes("pointer") || this._type.includes("touch")) {
+            this._target.addEventListener("pointerdown", this._onPointerDown, opts);
+            this._target.addEventListener("pointermove", this._onPointerMove, opts);
+            this._target.addEventListener("pointerup", this._onPointerUp, opts);
+            this._target.addEventListener("pointercancel", this._onPointerCancel, opts);
+            if (typeof window !== "undefined" && window !== this._target && typeof window.addEventListener === "function") {
+                window.addEventListener("pointerup", this._onPointerUp);
+                window.addEventListener("pointercancel", this._onPointerCancel);
+            }
+            if (this.vars.onHover) this._target.addEventListener("pointerenter", this._onHover, opts);
+            if (this.vars.onHoverEnd) this._target.addEventListener("pointerleave", this._onHoverEnd, opts);
+        }
+        this._attached = true;
+    }
+
+    _detach() {
+        if (!this._attached) return;
+        this._attached = false;
+        if (this._target && typeof this._target.removeEventListener === "function") {
+            this._target.removeEventListener("wheel", this._onWheel);
+            this._target.removeEventListener("pointerdown", this._onPointerDown);
+            this._target.removeEventListener("pointermove", this._onPointerMove);
+            this._target.removeEventListener("pointerup", this._onPointerUp);
+            this._target.removeEventListener("pointercancel", this._onPointerCancel);
+            this._target.removeEventListener("pointerenter", this._onHover);
+            this._target.removeEventListener("pointerleave", this._onHoverEnd);
+        }
+        if (typeof window !== "undefined" && window !== this._target && typeof window.removeEventListener === "function") {
+            window.removeEventListener("pointerup", this._onPointerUp);
+            window.removeEventListener("pointercancel", this._onPointerCancel);
+        }
+    }
 
     _emit(e) {
         const t = performance.now() / 1000;
@@ -1373,18 +1488,27 @@ export class Observer {
         if (this.deltaX < -this._tolerance && this.vars.onLeft) this.vars.onLeft(this, e);
     }
 
-    enable() { this._enabled = true; return this; }
-    disable() { this._enabled = false; return this; }
+    get isEnabled() { return this._enabled && !this._killed; }
+    enable() {
+        if (!this._killed) {
+            this._enabled = true;
+            this._attach();
+        }
+        return this;
+    }
+    disable() {
+        this._enabled = false;
+        this._isDown = false;
+        this._moved = false;
+        this._detach();
+        return this;
+    }
     kill() {
         this._enabled = false;
-        if (this._target && typeof this._target.removeEventListener === "function") {
-            this._target.removeEventListener("wheel", this._onWheel);
-            this._target.removeEventListener("pointerdown", this._onPointerDown);
-            this._target.removeEventListener("pointermove", this._onPointerMove);
-            this._target.removeEventListener("pointerup", this._onPointerUp);
-            this._target.removeEventListener("pointerenter", this._onHover);
-            this._target.removeEventListener("pointerleave", this._onHoverEnd);
-        }
+        this._isDown = false;
+        this._moved = false;
+        this._killed = true;
+        this._detach();
     }
 }
 

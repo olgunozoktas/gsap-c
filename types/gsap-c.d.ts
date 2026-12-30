@@ -483,6 +483,30 @@ export interface GsapEngine {
         refresh(): void;
         getById(id: string): ScrollTriggerHandle | undefined;
         sort(func?: (a: ScrollTriggerHandle, b: ScrollTriggerHandle) => number): ScrollTriggerHandle[];
+        observe(vars?: Record<string, unknown>): {
+            enable(): unknown;
+            disable(): unknown;
+            kill(): void;
+            isEnabled: boolean;
+            deltaX: number;
+            deltaY: number;
+            velocityX: number;
+            velocityY: number;
+        };
+        normalizeScroll(value?: boolean | {
+            allowNestedScroll?: boolean;
+            lockAxis?: boolean;
+            momentum?: number;
+            debounce?: boolean;
+            target?: unknown;
+        }): {
+            readonly isEnabled: boolean;
+            readonly target: unknown;
+            readonly config: Record<string, unknown>;
+            enable(): unknown;
+            disable(): unknown;
+            kill(): void;
+        } | null;
         clearScrollMemory(): void;
         getAll(): ScrollTriggerHandle[];
         killAll(): void;

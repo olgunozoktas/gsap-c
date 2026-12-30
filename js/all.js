@@ -87,6 +87,8 @@ function attachFullPlugins(gsap) {
     gsap.drawSVG = new DrawSVGPlugin(gsap);
     gsap.inertia = new InertiaPlugin(gsap);
     gsap.scrollTrigger = new ScrollTriggerManager(gsap);
+    gsap.Observer = Observer;
+    gsap.scrollTrigger._observerCreate = (vars) => Observer.create(vars);
     gsap.scrollTo = new ScrollToPlugin(gsap);
     gsap.flip = new Flip(gsap);
     gsap.scrambleText = new ScrambleTextPlugin(gsap);
@@ -774,6 +776,9 @@ function attachFullPlugins(gsap) {
             if (mm && typeof mm.revert === "function") mm.revert();
         }
         activeMatchMedias.clear();
+        if (gsap.scrollTrigger && typeof gsap.scrollTrigger.killAll === "function") {
+            gsap.scrollTrigger.killAll();
+        }
         if (gsap.customEase && gsap.customEase._paths) gsap.customEase._paths.clear();
         return origReset();
     };
